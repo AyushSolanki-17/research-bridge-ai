@@ -1,58 +1,63 @@
 [build-system]
-requires = ["hatchling>=1.27,<2"]
+requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
 name = "research-bridge-core"
-version = "0.1.0"
-description = "Evidence-oriented research capabilities"
+version = "0.2.0"
+description = "Find papers and follow their citations"
 readme = "README.md"
-requires-python = ">=3.13,<3.15"
-dependencies = ["httpx>=0.28,<1"]
-
+requires-python = ">=3.13"
+dependencies = ["httpx>=0.28"]
 
 [project.optional-dependencies]
-server = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
-
-[project.scripts]
-research-bridge-ai-api = "research_bridge.api.server:main"
-research-bridge = "research_bridge.cli:main"
+server = ["fastapi>=0.115", "uvicorn[standard]>=0.34"]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
-    "httpx2>=2.13,<3",
-    "pytest>=8,<10",
-    "pytest-asyncio>=1.4,<2",
-    "ruff>=0.11,<1",
-    "mypy>=1.15,<2",
+    "mypy>=2.5.0",
+    "pytest",
+    "pytest-asyncio>=1",
+    "ruff",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/research_bridge"]
-exclude = ["**/README.md"]
-
-[tool.hatch.build.targets.sdist]
-include = [
-    "/src", "/tests", "/scripts", "/contracts", "/docs", "/.agents/skills",
-    "/pyproject.toml", "/README.md", "/CONTRIBUTING.md", "/AGENTS.md",
-    "/uv.lock", "/.python-version", "/Makefile", "/.editorconfig",
-    "/Dockerfile", "/.dockerignore", "/.env.example",
-]
-exclude = ["**/__pycache__", "**/*.pyc"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-ra --import-mode=importlib"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
-target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = [
+    "E", "F", "W", "I", "UP", "B",  # errors, imports, modern Python, likely bugs
+    "N", "D1", "ANN", "ERA",        # names, docstrings, types, commented-out code
+    "C90", "PLR", "SIM", "RET",     # size and simplicity
+    "BLE", "TRY", "LOG", "G",       # errors and logs
+    "S", "ASYNC", "DTZ", "T20",     # security, async, time zones, print
+    "PT", "RUF",
+]
+ignore = [
+    "N818",          # error names say what happened, such as ReviewNotFound
+    "D105", "D107",  # the class docstring explains special methods and the constructor
+    "TRY003",        # our error messages say what happened and what to do
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-statements = 30
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "D", "S101", "PLR2004"]
+"src/research_bridge/cache.py" = ["ANN401"]  # it saves any answer
+".agents/**" = ["D102", "ERA001", "INP001"]
 
 [tool.mypy]
-python_version = "3.13"
-files = ["src"]
 strict = true
+files = ["src", ".agents/skills"]

@@ -1,105 +1,42 @@
 # Research Bridge AI
 
-Explore scholarly citations with inspectable source evidence. Search for a paper,
-review candidates, then follow outgoing, incoming or combined citation paths within
-explicit bounds through a Python library, HTTP API or CLI.
+Find papers and follow their citations, using data from [OpenAlex](https://openalex.org). Use it as a Python library or as a web server.
 
-**Python 3.13–3.14 · OpenAlex · Optional FastAPI server · Offline development tests**
+## Run
 
-Citation edges mean **citing paper → referenced paper**. Results preserve metadata,
-source attribution, observation times and incomplete acquisition status. Filters
-apply after traversal, within the acquired neighborhood.
-
-[Usage examples](docs/usage.md) · [Development](docs/development.md) ·
-[Extending the code](docs/extending.md) · [Architecture](docs/architecture.md) ·
-[Documentation index](docs/README.md)
-
-## Quickstart
-
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run from
-the repository root:
+Install [uv](https://docs.astral.sh/uv/), then:
 
 ```sh
-uv sync --frozen --extra server
-uv run --frozen --extra server pytest tests/test_complete_journey.py
-uv run --frozen --extra server research-bridge-ai-api
+cp .env.example .env
+git config core.hooksPath .githooks   # checks commit messages
+uv sync --all-extras
+uv run uvicorn research_bridge.api:app --env-file .env --reload
 ```
 
-The test journey runs against synthetic data without credentials or external
-services. The server exposes interactive docs at <http://localhost:8000/docs> and
-process health at <http://localhost:8000/health>. Python 3.13 is selected by
-`.python-version`; uv can provision it automatically.
+Open http://localhost:8000/docs to try the API. OpenAlex works without a key, but its daily allowance is small and it sometimes refuses searches without one. A [free key](https://openalex.org/settings/api) helps; put it in `.env`.
 
-With the environment installed, try the CLI:
+To serve the web app from the same server, set `WEB_DIR` to its built `dist` folder.
 
-```sh
-uv run --frozen --extra server research-bridge --help
-uv run --frozen --extra server research-bridge search 'The state of OA' --page-size 5
-uv run --frozen --extra server research-bridge explore W2741809807 --mode both --depth 2 --max-nodes 20
+## Use as a library
+
+```python
+import asyncio
+
+import httpx
+from research_bridge import FileCache, OpenAlex
+
+
+async def main():
+    async with httpx.AsyncClient(base_url="https://api.openalex.org", timeout=15) as client:
+        papers = OpenAlex(client, FileCache("cache.db"))
+        print(await papers.references("W2741809807"))
+
+
+asyncio.run(main())
 ```
 
-Search and exploration access live OpenAlex. Review search candidates and explicitly
-choose the identifier to explore. CLI results are JSON; exit code 5 means bounded
-truncation with available results preserved. Inspect `status`, `stop_reasons` and
-`unresolved` before interpreting coverage. See [all examples and exit codes](docs/usage.md).
+Run `make` to list the short commands, such as `make setup`, `make dev` and `make check`.
 
-The library and CLI also install without the `server` extra. The root project builds
-one distribution, `research-bridge-core`; its Python import is `research_bridge`.
-No database is required. Version `0.1.0` is a local development version, not a
-published release.
+## Learn more
 
-## Find the owner
-
-| Change | Start here | Responsibility |
-| --- | --- | --- |
-| Business API and composition | [bridge.py](src/research_bridge/bridge.py) | Reusable resolution, search, and exploration façade |
-| Models, ports, limits, and rules | [Core](src/research_bridge/core/README.md) | Framework-independent business behavior |
-| OpenAlex HTTP or payloads | [OpenAlex](src/research_bridge/providers/openalex/README.md) | Acquisition and canonical translation |
-| FastAPI embedding and standalone service | [API](src/research_bridge/api/README.md) | Schemas, router, errors, and application assembly |
-| CLI commands | [cli.py](src/research_bridge/cli.py) | Arguments, composition, JSON and exit codes |
-
-Library callers use `ResearchBridge`; FastAPI applications mount a router around a
-caller-owned instance. Business rules remain in `core/`, concrete acquisition stays
-in `providers/`, and transports only translate inputs and outputs. Read the
-[source map](src/research_bridge/README.md) and [worked change paths](docs/extending.md)
-before adding a module or abstraction.
-
-## Checks and packaging
-
-```sh
-make setup
-make check
-make install-check
-make smoke
-```
-
-`make check` runs Ruff lint/format checks, strict source typing, offline tests and
-OpenAPI drift. `make install-check` builds and inspects wheel/source archives, then
-checks clean core-only installations and installed consumer types. `make smoke`
-verifies API/CLI process behavior over local sockets. CI uses the same check and
-installation targets once on the default Python 3.13.
-
-Make is optional: [development commands](docs/development.md#development-loop)
-include direct uv equivalents, focused tests and debugging guidance. Use
-`PYTHON_VERSION=3.14` with Make to select the other supported interpreter.
-See [dated verification evidence](docs/verification.md) for actual outcomes and
-[known limitations](docs/next-steps.md) for remaining work.
-
-## Container
-
-```sh
-docker build -t research-bridge-ai:local .
-docker run --rm -p 127.0.0.1:8000:8000 research-bridge-ai:local
-```
-
-The image runs as an unprivileged user. See the
-[container verification guide](docs/development.md#container) for an offline smoke
-check, shutdown verification and manual inspection.
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for the change workflow and review criteria.
-[AGENTS.md](AGENTS.md) is the shared instruction source for coding agents; tools
-that do not discover it automatically should be pointed to it explicitly. Start
-with a concrete behavior and its owner, add a focused regression check, and run
-the relevant verification before reporting completion.
+[How it works](docs/README.md) · [Plan](docs/plan.md) · [Instructions for coding agents](AGENTS.md)

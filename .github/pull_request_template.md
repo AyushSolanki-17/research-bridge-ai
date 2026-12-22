@@ -1,7 +1,15 @@
-Describe the problem and resulting behavior.
+## What works now
 
-- Ownership and reuse: which capability owns the change, and what existing logic/contracts does it reuse?
-- Validation: which checks ran, and what remains unverified?
-- Compatibility: any API, migration, or consumer impact?
+<!-- What a person can do after this change. -->
 
-Use a Conventional Commit title. Explain any intentional duplication or standalone library extraction.
+## How to check it
+
+<!-- Steps to try it, and the checks you ran with their real results. -->
+
+## Look closely at
+
+<!-- Risky parts, choices to question, and anything not done. -->
+
+- [ ] The change follows the code standard in `AGENTS.md` and passed the `review-change` skill
+- [ ] Every check passes
+- [ ] The docs match the code

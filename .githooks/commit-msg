@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuses a commit message that is not a Conventional Commit.
+# Git runs this for each commit. GitHub runs it for each pull request.
+# Usage: commit-msg <file with the message>
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+first_line=$(head -n 1 "$1")
+
+# Git writes these messages itself.
+case "$first_line" in
+  "Merge "* | 'Revert "'*) exit 0 ;;
+esac
+
+if printf '%s\n' "$first_line" | grep -Eq "^($types)(\([a-z0-9._/-]+\))?!?: [^ ]"; then
+  exit 0
+fi
+
+cat >&2 <<EOF
+Refused: this message is not a Conventional Commit.
+  Yours:   $first_line
+  Write:   type(area): what changed
+  Example: feat(search): find papers by DOI
+  Types:   $(printf '%s' "$types" | tr '|' ' ')
+EOF
+exit 1

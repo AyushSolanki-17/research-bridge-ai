@@ -1,0 +1,90 @@
+"""The web server: API routes, plus the built web app when WEB_DIR is set."""
+
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Path as UrlPath
+from fastapi.responses import FileResponse, JSONResponse
+
+from research_bridge.cache import FileCache
+from research_bridge.openalex import URL, OpenAlex, OpenAlexError, Paper, PaperList
+
+PaperId = Annotated[str, UrlPath(pattern=r"^[Ww]\d+$")]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Share one HTTP client and one file of saved answers while the server runs."""
+    key = os.getenv("OPENALEX_API_KEY")
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    cache = FileCache(os.getenv("CACHE_FILE", "cache.db"))
+    async with httpx.AsyncClient(
+        base_url=URL, headers=headers, timeout=15, follow_redirects=True
+    ) as client:
+        app.state.openalex = OpenAlex(client, cache)
+        yield
+    cache.close()
+
+
+app = FastAPI(title="Research Bridge", lifespan=lifespan)
+
+
+def get_openalex(request: Request) -> OpenAlex:
+    """Give a route the shared OpenAlex reader."""
+    openalex: OpenAlex = request.app.state.openalex
+    return openalex
+
+
+Papers = Annotated[OpenAlex, Depends(get_openalex)]
+
+
+@app.exception_handler(OpenAlexError)
+async def openalex_error(_request: Request, error: OpenAlexError) -> JSONResponse:
+    """Turn a failure in OpenAlex into an answer the web app can show."""
+    return JSONResponse({"detail": str(error)}, error.status)
+
+
+@app.get("/api/search")
+async def search(
+    papers: Papers, q: Annotated[str, Query(min_length=2, max_length=300)]
+) -> PaperList:
+    """Find papers by title, topic, DOI or OpenAlex ID."""
+    return await papers.search(q)
+
+
+@app.get("/api/papers/{paper_id}")
+async def paper(papers: Papers, paper_id: PaperId) -> Paper:
+    """Return the details of one paper."""
+    return await papers.paper(paper_id)
+
+
+@app.get("/api/papers/{paper_id}/references")
+async def references(papers: Papers, paper_id: PaperId) -> PaperList:
+    """List the papers this one cites."""
+    return await papers.references(paper_id)
+
+
+@app.get("/api/papers/{paper_id}/citations")
+async def citations(
+    papers: Papers, paper_id: PaperId, page: Annotated[int, Query(ge=1, le=200)] = 1
+) -> PaperList:
+    """List one page of the papers that cite this one."""
+    return await papers.citations(paper_id, page)
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def web(path: str) -> FileResponse:
+    """Serve the web app. Unknown paths get index.html because the browser does the routing."""
+    folder = os.getenv("WEB_DIR")
+    if not folder or path.startswith("api/"):
+        raise HTTPException(404)
+    root = Path(folder).resolve()
+    file = (root / path).resolve()
+    return FileResponse(
+        file if file.is_file() and file.is_relative_to(root) else root / "index.html"
+    )

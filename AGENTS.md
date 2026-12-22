@@ -1,79 +1,67 @@
-# Repository instructions
+# Research Bridge AI: agent instructions
 
-## Start here
+The Python backend that finds papers and follows their citations. It is a library with a small web server on top.
 
-Read [next steps](docs/next-steps.md), [coding style](docs/coding-style.md), [product context](docs/product.md), [architecture](docs/architecture.md), and the affected capability README. Architecture governs placement; product context governs research semantics. This repo implements identifier resolution, title candidate search and bounded outgoing, incoming and combined citation exploration through the library, HTTP and CLI. Metadata filters apply to returned results after bounded traversal. Read README.md for runnable checks and report only verification actually performed.
+## How to work
 
-For navigation, use the [source map](src/research_bridge/README.md) and
-[extension guide](docs/extending.md). Use `make check` for the shared local/CI gate;
-[development commands](docs/development.md) include direct uv equivalents, focused
-tests and installation verification. Read historical evidence only when relevant
-to the requested behavior. These instructions apply across coding tools; there is
-no separate model-specific architecture or duplicated instruction set.
+1. Read [docs/plan.md](docs/plan.md) and take the next open item, unless the user asks for something else.
+2. Say what will work when you are done and how you will check it.
+3. Build the smallest version that works from start to finish, following the [code standard](#code-standard).
+4. Review your own change, then run every check below. Report what you ran and what failed.
+5. Update the docs, then stop. Do not start the next item without being asked.
 
-## Contribution policy
+Commit and push only when the user asks. Use Conventional Commits, such as `feat(search): find papers by DOI`. Run `git config core.hooksPath .githooks` once in a new clone to turn on the [hook](.githooks/commit-msg) that refuses other messages, and GitHub checks each pull request's title and commits. Never skip it with `--no-verify`.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for Conventional Commits and ownership/reuse review. Follow the same policy when writing commits as an agent. Repository instructions, skills and tooling are owned and edited in this clone; no external template synchronization is required.
+## Code standard
 
-## Naming and documentation requirements
+A developer who has never seen the code must be able to find and fix a bug in it at midnight. Skills in `.agents/skills/` say how. Read the one you need before you start:
 
-Name work by its concrete capability or behavior. Never include roadmap phase numbers, phase labels, milestone/stage labels or encoded planning identifiers in commit messages (including bodies and footers), branch names, PR titles/bodies, code comments, docstrings, classes, functions, variables, files, directories, tests, fixtures, schemas, configuration, documentation or generated artifacts. Do not replace a phase label with a task/step number in those names. Plain numbered task lists are allowed for ordering work; refer to tasks by their descriptive names outside that list. Technical versions and genuine domain terminology are not roadmap labels.
+| Skill | Use it |
+|---|---|
+| [build-feature](.agents/skills/build-feature/SKILL.md) | At the start of any change |
+| [design-code](.agents/skills/design-code/SKILL.md) | Before writing code: structure, classes, patterns, names, errors and logs |
+| [debug-problem](.agents/skills/debug-problem/SKILL.md) | When something behaves unexpectedly |
+| [review-change](.agents/skills/review-change/SKILL.md) | Before a commit, a pull request or a request for review |
+| [write-docs](.agents/skills/write-docs/SKILL.md) | When behaviour, structure or setup changes |
 
-Use names such as `feat/identifier-resolution`, `resolve_paper` and `fix(papers): normalize DOI identifiers`. Before completing work, inspect changed content and proposed branch/commit/PR metadata for violations and correct them. Do not rewrite existing Git history unless explicitly requested.
+- Keep rules with the data they protect, in small classes with one job. Pass in what a class needs. Prefer composition to inheritance. Use a plain function when there is no state.
+- Use a design pattern when it solves a problem you have today, and name it. No layer, setting or option for later.
+- Write for the reader: clear names, small functions, one statement on a line, types everywhere. Never write clever or squeezed code.
+- Every failure says what happened, to what, and what to do next. Never hide an error or weaken a test, a type or a lint rule to make a check pass.
+- Add a dependency only when the current work needs it. No empty folders, placeholders or dead code.
+- Test behaviour, not private details. Tests never call real services.
+- After two failed fixes for the same problem, stop and find the cause.
 
-Google-style documentation is mandatory for new or changed handwritten code: Python uses Google docstrings; TypeScript/JavaScript uses Google's JSDoc conventions. Follow [coding style](docs/coding-style.md) for language-specific requirements. Comments explain intent, constraints and non-obvious decisions, not planning history or a narration of obvious code. Documentation and naming review is a completion requirement; existing automated checks do not prove compliance.
+## Rules for this repository
 
-## Ownership and boundaries
+- This repository is public. Its files, comments, tests and commit messages must make sense on their own. Write only about features described here.
+- `openalex.py` holds all OpenAlex knowledge. `api.py` only turns web requests into calls to it.
+- The library must work without FastAPI installed. Only `api.py` may import it.
+- Unknown is not zero. Keep missing values as `None`.
+- A citation means one paper refers to another. Never call it support, agreement or influence.
+- Say when a result is incomplete. Never drop papers silently.
+- Never log API keys.
+- Speed comes from fewer and smaller requests. Move code to Rust only after a measurement shows that computing is the slow part.
 
-Keep framework-independent business values, ports and operations in
-`src/research_bridge/core/`; expose consumer orchestration through
-`src/research_bridge/bridge.py`. Concrete acquisition belongs under
-`src/research_bridge/providers/`. All FastAPI code belongs in
-`src/research_bridge/api/`: schemas, routers, error translation, app assembly and
-server startup. Core and bridge code must not import provider implementations,
-the API package, FastAPI, Pydantic, Starlette, HTTPX or Uvicorn. API routers receive
-a configured `ResearchBridge`; only standalone composition roots such as
-`api/app.py` and `cli.py` choose a concrete provider. Reserve `packages/` for a
-separately released library only when an independent lifecycle is demonstrated.
+## Knowledge base (mandatory)
 
-Follow the explicit dependency rules in the architecture document. Avoid generic
-shared buckets, circular imports, speculative services and unused abstractions.
-Use focused modules rather than ceremonial layer directories. Add dependencies and
-modules only for a concrete responsibility. Preserve provenance, typed relationships,
-source attribution and explicit inference status.
+The docs are part of the code. A change is not finished until they match it.
 
-Keep repository content self-contained: source, docs, skills, examples, generated artifacts and release notes describe only the capabilities and dependencies documented here. Do not import surrounding workspace planning files or use parent-directory packaging/build contexts.
+- Every feature has its own file in `docs/features/`, listed in [docs/README.md](docs/README.md). Use the template there.
+- Before changing a feature, read its file. After changing it, update the file in the same commit.
+- A new feature gets its file in the same commit as its first working code. A removed feature loses its file.
+- Record what the code does now, including limits and known problems. Plans belong in [docs/plan.md](docs/plan.md).
+- When a plan item is done, mark it there and link its feature file.
+- Update [docs/architecture.md](docs/architecture.md) when a file, dependency or data flow changes.
+- Add a problem that can happen again to [docs/debugging.md](docs/debugging.md).
+- Record a choice that is hard to undo as a file in `docs/decisions/`.
 
-## Focused skills
+## Checks
 
-Load only the workflow relevant to the task:
-
-- [backend-feature](.agents/skills/backend-feature/SKILL.md): Implement a backend capability across its domain, use cases, adapters and entrypoints.
-- [architecture-review](.agents/skills/architecture-review/SKILL.md): Review module dependencies, domain boundaries, research semantics and architectural complexity.
-- [api-design](.agents/skills/api-design/SKILL.md): Design or change FastAPI endpoints and versioned API contracts.
-- [persistence-change](.agents/skills/persistence-change/SKILL.md): Change persistence ports, queries, transactions, migrations and backfills.
-- [package-extraction](.agents/skills/package-extraction/SKILL.md): Extract or evolve an installable independently reusable Python library and its consumer API.
-- [production-readiness](.agents/skills/production-readiness/SKILL.md): Review release readiness, operational failures and evidence preservation.
-
-## Keep design proportional
-
-Use the simplest implementation that satisfies the current acceptance criteria. OOP, SOLID and design patterns guide decisions; they are not a quota of classes, interfaces or layers. Plain functions, direct calls and existing framework features are appropriate when sufficient.
-
-Do not build for hypothetical future consumers, scale or unapproved capabilities. Add a dependency, abstraction, service, queue, cache, database or package only when the current task demonstrates a need that existing code cannot reasonably meet. Keep the justification brief and concrete.
-
-Architecture documents describe ownership and dependency boundaries, not a checklist of directories to create. Create layers only when implemented behavior needs them. Do not proactively restructure working code, remove scaffolds, expand tooling or perform architectural cleanup unless requested or necessary for the requested behavior. Keep unrelated observations in the final report.
-
-## Implementation discipline
-
-- Before editing, state the requested behavior, existing owner, acceptance criteria and smallest useful slice. Read the affected code and tests. A plan is preparation, not a reason to stop before completing authorized work.
-- Make design choices explicit: identify object responsibilities, the invariants or state they encapsulate, and how dependencies are composed. Explain the concrete need for any chosen pattern; use the examples in `docs/coding-style.md` to keep small endpoints proportional.
-- Implement one coherent slice at a time. Inspect its diff and run focused behavioral checks before broadening it. Keep changes traceable to the task; do not add unrelated cleanup, future features or speculative dependencies.
-- Every new abstraction must solve a concrete need in this slice. Prefer direct code and composition. Do not add generic repositories, base services, factories, plugin systems, event buses or empty layers merely to demonstrate patterns or OOP. Extract shared behavior after real repetition establishes a common invariant.
-- After a repeated failure or two unsuccessful fixes to the same symptom, stop speculative edits. Reproduce the failure, inspect the relevant code and diagnostic output, state the likely cause, then test one targeted correction. Revert only your own disproven changes; preserve user work. If evidence remains insufficient, report the specific blocker instead of accumulating patches or claiming success.
-- Never weaken assertions, skip failing checks, suppress type/lint errors, fabricate results or replace real behavior with hardcoded demo output to get a green result. Fix the cause; explain any independently justified configuration change.
-- Before completion, review the diff for unused code, unnecessary indirection, duplicated rules, error handling and scope creep. Remove your abandoned approaches. Run the relevant README checks and report actual results, including failures and untested behavior.
-- Stop when acceptance criteria are met and relevant checks pass. Do not continue polishing, redesigning, expanding the roadmap or rerunning unchanged passing checks without new evidence. Mark incomplete work honestly; do not present scaffolding as a working capability.
-
-## Completion
-
-With executable changes, run the relevant checks in README.md and keep them aligned with CI. Report behavior changed, verification actually performed, compatibility/migration impact and material unresolved risks. Do not manufacture green checks for unimplemented systems.
+```sh
+make check   # runs all of these
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest
+```
