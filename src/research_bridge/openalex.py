@@ -11,6 +11,7 @@ import httpx
 from research_bridge.cache import Cache
 
 URL = "https://api.openalex.org"
+SOURCE = "OpenAlex"
 # Lists skip abstracts and reference lists, which make an answer about 1 MB larger.
 LIST_FIELDS = (
     "id,doi,display_name,publication_year,authorships,primary_location,cited_by_count,is_retracted"
@@ -44,7 +45,10 @@ class PaperSummary(TypedDict):
     cited_by_count: int | None
     retracted: bool | None
     doi: str | None
+    source: str
+    record_id: str
     source_url: str
+    fetched_at: str
 
 
 class Paper(PaperSummary):
@@ -53,7 +57,6 @@ class Paper(PaperSummary):
     abstract: str | None
     open_url: str | None
     reference_ids: list[str]
-    fetched_at: str
 
 
 class PaperList(TypedDict):
@@ -93,11 +96,17 @@ def abstract(index: dict[str, list[int]] | None) -> str | None:
     return " ".join(word for _, word in words) or None
 
 
-def to_paper(work: Json) -> PaperSummary:
+def now_iso() -> str:
+    """Return the current UTC time in ISO 8601 format."""
+    return datetime.now(UTC).isoformat()
+
+
+def to_paper(work: Json, fetched_at: str) -> PaperSummary:
     """Keep the fields we show. Missing values stay None so the page can say so."""
     place = work.get("primary_location") or {}
+    work_id = short_id(work["id"])
     return {
-        "id": short_id(work["id"]),
+        "id": work_id,
         "title": work.get("display_name"),
         "year": work.get("publication_year"),
         "authors": [a["author"]["display_name"] for a in work.get("authorships") or []],
@@ -105,7 +114,10 @@ def to_paper(work: Json) -> PaperSummary:
         "cited_by_count": work.get("cited_by_count"),
         "retracted": work.get("is_retracted"),
         "doi": work.get("doi"),
+        "source": SOURCE,
+        "record_id": work_id,
         "source_url": work["id"],
+        "fetched_at": fetched_at,
     }
 
 
@@ -142,11 +154,10 @@ class OpenAlex:
         work = await self._get(path, {"select": f"{LIST_FIELDS},{DETAIL_FIELDS}"})
         open_copy = work.get("best_oa_location") or {}
         paper: Paper = {
-            **to_paper(work),
+            **to_paper(work, now_iso()),
             "abstract": abstract(work.get("abstract_inverted_index")),
             "open_url": open_copy.get("pdf_url") or open_copy.get("landing_page_url"),
             "reference_ids": reference_ids(work),
-            "fetched_at": datetime.now(UTC).isoformat(),
         }
         await self.cache.put(key, paper)
         return paper
@@ -175,7 +186,8 @@ class OpenAlex:
                 for n in range(0, len(ids), BATCH)
             )
         )
-        papers = [to_paper(work) for answer in answers for work in answer["results"]]
+        fetched_at = now_iso()
+        papers = [to_paper(work, fetched_at) for answer in answers for work in answer["results"]]
         papers.sort(key=lambda paper: paper["cited_by_count"] or 0, reverse=True)
         result: PaperList = {"total": len(ids), "papers": papers}
         await self.cache.put(key, result)
@@ -215,9 +227,10 @@ class OpenAlex:
             },
         )
         works = answer["results"]
+        fetched_at = now_iso()
         result: LinkedPapers = {
             "total": answer["meta"]["count"],
-            "papers": [to_paper(work) for work in works],
+            "papers": [to_paper(work, fetched_at) for work in works],
             "reference_ids": {short_id(work["id"]): reference_ids(work) for work in works},
         }
         await self.cache.put(key, result)
@@ -228,9 +241,10 @@ class OpenAlex:
         if saved:
             return saved
         answer = await self._get("/works", params | {"select": LIST_FIELDS})
+        fetched_at = now_iso()
         result: PaperList = {
             "total": answer["meta"]["count"],
-            "papers": [to_paper(work) for work in answer["results"]],
+            "papers": [to_paper(work, fetched_at) for work in answer["results"]],
         }
         await self.cache.put(key, result)
         return result

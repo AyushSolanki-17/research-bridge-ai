@@ -34,9 +34,17 @@ With `both`, every step goes both ways. A two-step map can therefore hold anothe
 | `papers` | The starting paper, then the others by step, most cited first in each step |
 | `links` | Every citation between two papers in `papers` |
 
-Each paper has the same fields as in [search](search.md) results (`id`, `title`, `year`, `authors`, `venue`, `cited_by_count`, `retracted`, `doi`, `source_url`) and `step`: 0 for the starting paper, otherwise the fewest steps in which it was found. Everything except `id`, `authors`, `source_url` and `step` can be `null`.
+Each paper has the same fields as in [search](search.md) results (`id`, `title`, `year`, `authors`, `venue`, `cited_by_count`, `retracted`, `doi`, `source`, `record_id`, `source_url`, `fetched_at`) and `step`: 0 for the starting paper, otherwise the fewest steps in which it was found. Everything except `id`, `authors`, `source`, `record_id`, `source_url`, `fetched_at` and `step` can be `null`.
 
-Each link has `citing_id`, `cited_id` and `source`, which is always `OpenAlex`. The paper `citing_id` refers to the paper `cited_id`.
+Each link has:
+
+| Field | Meaning |
+|---|---|
+| `citing_id` | ID of the paper that cites the other |
+| `cited_id` | ID of the paper being cited |
+| `source` | Where the link came from, always `OpenAlex` |
+| `record_id` | ID of the OpenAlex record that reported the link (the citing paper's ID) |
+| `fetched_at` | ISO 8601 UTC time when that citing paper's record was fetched. Preserved when served from cache |
 
 | `complete` | `stopped_by` | `message` |
 |---|---|---|

@@ -8,6 +8,7 @@ from typing import Literal, TypedDict
 
 from research_bridge.openalex import (
     BATCH,
+    SOURCE,
     Direction,
     LinkedPapers,
     OpenAlex,
@@ -38,6 +39,8 @@ class Link(TypedDict):
     citing_id: str
     cited_id: str
     source: str
+    record_id: str
+    fetched_at: str
 
 
 class CitationMap(TypedDict):
@@ -84,6 +87,7 @@ class GrowingMap:
         self.limit = limit
         self.papers: dict[str, MapPaper] = {start["id"]: {**summary_of(start), "step": 0}}
         self.references = {start["id"]: start["reference_ids"]}
+        self.reference_fetched_at = {start["id"]: start["fetched_at"]}
 
     def ids_at(self, step: int) -> list[str]:
         """Return the papers first found in this step."""
@@ -93,7 +97,10 @@ class GrowingMap:
         """Add the most cited new papers. Returns why the map must stop, if it must."""
         answers = [answer for group in found for answer in group.answers]
         for answer in answers:
-            self.references.update(answer["reference_ids"])
+            fetched_by_id = {paper["id"]: paper["fetched_at"] for paper in answer["papers"]}
+            for paper_id, refs in answer["reference_ids"].items():
+                self.references[paper_id] = refs
+                self.reference_fetched_at[paper_id] = fetched_by_id[paper_id]
         ranked = _most_cited(paper for answer in answers for paper in answer["papers"])
         new = [paper for paper in ranked if paper["id"] not in self.papers]
         room = self.limit - len(self.papers)
@@ -109,7 +116,13 @@ class GrowingMap:
     def links(self) -> list[Link]:
         """Every citation between two papers on the map, also between papers of one step."""
         return [
-            {"citing_id": citing, "cited_id": cited, "source": "OpenAlex"}
+            {
+                "citing_id": citing,
+                "cited_id": cited,
+                "source": SOURCE,
+                "record_id": citing,
+                "fetched_at": self.reference_fetched_at[citing],
+            }
             for citing in self.papers
             for cited in self.references[citing]
             if cited in self.papers

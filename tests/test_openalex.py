@@ -98,3 +98,27 @@ async def test_search_drops_symbols_openalex_rejects():
     await api.search("deep | networks?")
     assert requests[0].url.params["search"] == "deep networks"
     assert await api.search("??") == {"total": 0, "papers": []}
+
+
+async def test_every_paper_carries_its_source_record_id_and_fetch_time():
+    def answer(request):
+        if request.url.path == "/works/W1":
+            return httpx.Response(200, json=work(1, referenced_works=["https://openalex.org/W2"]))
+        if request.url.params.get("filter") == "openalex:W2":
+            return httpx.Response(200, json={"results": [work(2)]})
+        return httpx.Response(200, json={"meta": {"count": 1}, "results": [work(3)]})
+
+    api, _ = openalex(answer)
+    for paper in (
+        await api.paper("W1"),
+        (await api.search("topic"))["papers"][0],
+        (await api.references("W1"))["papers"][0],
+        (await api.citations("W1"))["papers"][0],
+    ):
+        assert paper["source"] == "OpenAlex"
+        assert paper["record_id"] == paper["id"]
+        assert paper["fetched_at"]
+
+    first = await api.search("topic")
+    second = await api.search("topic")
+    assert first["papers"][0]["fetched_at"] == second["papers"][0]["fetched_at"]

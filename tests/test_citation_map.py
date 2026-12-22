@@ -83,8 +83,16 @@ async def test_the_map_follows_the_chosen_direction_and_steps(direction, steps, 
 
 async def test_links_say_which_paper_cites_which_and_who_reported_it():
     result = await citation_map(reader(FakeOpenAlex(CHAIN)), "W1", "both", 1)
+    fetched_by_id = {paper["id"]: paper["fetched_at"] for paper in result["papers"]}
     assert links_of(result) == {("W1", "W2"), ("W1", "W3"), ("W2", "W3"), ("W9", "W1")}
-    assert {link["source"] for link in result["links"]} == {"OpenAlex"}
+    for paper in result["papers"]:
+        assert paper["source"] == "OpenAlex"
+        assert paper["record_id"] == paper["id"]
+        assert paper["fetched_at"]
+    for link in result["links"]:
+        assert link["source"] == "OpenAlex"
+        assert link["record_id"] == link["citing_id"]
+        assert link["fetched_at"] == fetched_by_id[link["citing_id"]]
 
 
 async def test_each_step_is_fetched_in_batches():

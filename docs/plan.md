@@ -8,6 +8,7 @@ Work from top to bottom. Each item must work from start to finish before the nex
 - [x] Paper details. See [paper details](features/paper-details.md).
 - [x] Papers it cites and papers that cite it. See [references and citations](features/references-and-citations.md).
 - [x] Citation map for one to three steps. See [citation map](features/citation-map.md).
+- [x] Source, record ID and fetch time on every paper and link. See [search](features/search.md), [paper details](features/paper-details.md), [references and citations](features/references-and-citations.md) and [citation map](features/citation-map.md).
 - [x] Save answers. See [saved answers](features/saved-answers.md).
 
 ## Next
@@ -20,11 +21,7 @@ Done when:
 - Search passes filters to OpenAlex. The map applies them after fetching and always keeps the starting paper.
 - A paper with an unknown value is handled by one documented rule.
 
-### 2. Source of each fact
-
-Done when every paper and link carries its source, record ID and the time it was fetched, in lists as well as on the paper page.
-
-### 3. First release
+### 2. First release
 
 Done when:
 - A tagged GitHub release has the built package and its checksum.

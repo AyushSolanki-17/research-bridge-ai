@@ -9,6 +9,10 @@ Find papers by title or topic. Entering a DOI or OpenAlex ID opens that exact pa
 
 DOIs work as `10.…`, `doi:10.…` or a full link.
 
+## Route and answer
+
+`GET /api/search?q=` returns `{total, papers}`. Each paper has `id`, `title`, `year`, `authors`, `venue`, `cited_by_count`, `retracted`, `doi`, `source` (`OpenAlex`), `record_id` (the OpenAlex ID), `source_url` and `fetched_at` (ISO 8601 UTC time when the record was fetched, preserved from cache).
+
 ## Rules and limits
 
 - OpenAlex searches titles, abstracts and some full text, so totals can be very large.
