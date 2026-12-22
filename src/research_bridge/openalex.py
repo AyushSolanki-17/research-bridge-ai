@@ -4,7 +4,7 @@ import asyncio
 import re
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 import httpx
 
@@ -22,6 +22,12 @@ DOI = re.compile(r"(?:https?://(?:dx\.)?doi\.org/|doi:)?(10\.\d{4,9}/\S+)", re.I
 SEARCH_SYMBOLS = re.compile(r'[|?*~"]')  # OpenAlex rejects or reinterprets these.
 WORK_ID = re.compile(r"(?:https?://openalex\.org/)?(W\d+)", re.I)
 
+
+Direction = Literal["cites", "cited_by"]
+"""Which way to follow citations: to the papers a paper cites, or to those that cite it."""
+
+# OpenAlex names these filters from the side of the papers found, so they look reversed.
+LINK_FILTERS: dict[Direction, str] = {"cites": "cited_by", "cited_by": "cites"}
 
 Json = dict[str, Any]
 """An answer from OpenAlex, before we choose the fields we need."""
@@ -57,6 +63,12 @@ class PaperList(TypedDict):
     papers: list[PaperSummary]
 
 
+class LinkedPapers(PaperList):
+    """One page of papers found by following citations, with the IDs each of them cites."""
+
+    reference_ids: dict[str, list[str]]
+
+
 class OpenAlexError(Exception):
     """OpenAlex could not answer. The message is safe to show, and `status` is for HTTP."""
 
@@ -68,6 +80,11 @@ class OpenAlexError(Exception):
 def short_id(url: str) -> str:
     """Return W123 from https://openalex.org/W123."""
     return url.rsplit("/", 1)[-1]
+
+
+def reference_ids(work: Json) -> list[str]:
+    """Return the IDs of the papers that this record cites."""
+    return [short_id(url) for url in work.get("referenced_works") or []]
 
 
 def abstract(index: dict[str, list[int]] | None) -> str | None:
@@ -90,6 +107,12 @@ def to_paper(work: Json) -> PaperSummary:
         "doi": work.get("doi"),
         "source_url": work["id"],
     }
+
+
+def summary_of(paper: Paper) -> PaperSummary:
+    """Return only the fields shown in lists."""
+    fields = PaperSummary.__annotations__
+    return cast(PaperSummary, {name: value for name, value in paper.items() if name in fields})
 
 
 class OpenAlex:
@@ -122,7 +145,7 @@ class OpenAlex:
             **to_paper(work),
             "abstract": abstract(work.get("abstract_inverted_index")),
             "open_url": open_copy.get("pdf_url") or open_copy.get("landing_page_url"),
-            "reference_ids": [short_id(r) for r in work.get("referenced_works") or []],
+            "reference_ids": reference_ids(work),
             "fetched_at": datetime.now(UTC).isoformat(),
         }
         await self.cache.put(key, paper)
@@ -170,6 +193,35 @@ class OpenAlex:
                 "page": page,
             },
         )
+
+    async def linked(self, paper_ids: list[str], direction: Direction, page: int) -> LinkedPapers:
+        """One page of the papers that these papers cite or are cited by, most cited first.
+
+        Takes up to 100 IDs. A paper linked to several of them appears once.
+        """
+        ids = "|".join(sorted(paper_ids))
+        key = f"linked:{direction}:{ids}:{page}"
+        saved: LinkedPapers | None = await self.cache.get(key)
+        if saved:
+            return saved
+        answer = await self._get(
+            "/works",
+            {
+                "filter": f"{LINK_FILTERS[direction]}:{ids}",
+                "sort": "cited_by_count:desc",
+                "per_page": BATCH,
+                "page": page,
+                "select": f"{LIST_FIELDS},referenced_works",
+            },
+        )
+        works = answer["results"]
+        result: LinkedPapers = {
+            "total": answer["meta"]["count"],
+            "papers": [to_paper(work) for work in works],
+            "reference_ids": {short_id(work["id"]): reference_ids(work) for work in works},
+        }
+        await self.cache.put(key, result)
+        return result
 
     async def _list(self, key: str, params: Json) -> PaperList:
         saved: PaperList | None = await self.cache.get(key)

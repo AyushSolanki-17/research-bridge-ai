@@ -12,6 +12,15 @@ from fastapi import Path as UrlPath
 from fastapi.responses import FileResponse, JSONResponse
 
 from research_bridge.cache import FileCache
+from research_bridge.citation_map import (
+    DEFAULT_PAPERS,
+    MAX_PAPERS,
+    MAX_STEPS,
+    MIN_PAPERS,
+    CitationMap,
+    MapDirection,
+    citation_map,
+)
 from research_bridge.openalex import URL, OpenAlex, OpenAlexError, Paper, PaperList
 
 PaperId = Annotated[str, UrlPath(pattern=r"^[Ww]\d+$")]
@@ -75,6 +84,18 @@ async def citations(
 ) -> PaperList:
     """List one page of the papers that cite this one."""
     return await papers.citations(paper_id, page)
+
+
+@app.get("/api/papers/{paper_id}/map")
+async def paper_map(
+    papers: Papers,
+    paper_id: PaperId,
+    direction: MapDirection = "both",
+    steps: Annotated[int, Query(ge=1, le=MAX_STEPS)] = 1,
+    limit: Annotated[int, Query(ge=MIN_PAPERS, le=MAX_PAPERS)] = DEFAULT_PAPERS,
+) -> CitationMap:
+    """Follow citations from this paper and return the papers and links found."""
+    return await citation_map(papers, paper_id, direction, steps, limit)
 
 
 @app.get("/{path:path}", include_in_schema=False)
