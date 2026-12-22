@@ -122,3 +122,25 @@ async def test_every_paper_carries_its_source_record_id_and_fetch_time():
     first = await api.search("topic")
     second = await api.search("topic")
     assert first["papers"][0]["fetched_at"] == second["papers"][0]["fetched_at"]
+
+
+async def test_old_cached_answers_without_source_details_are_refetched():
+    old_paper = {"id": "W1", "title": "Old", "source_url": "https://openalex.org/W1"}
+    cache = MemoryCache()
+    cache.data["paper:W1"] = old_paper
+    cache.data["search:topic"] = {"total": 1, "papers": [old_paper]}
+
+    def answer(request):
+        if request.url.path == "/works/W1":
+            return httpx.Response(200, json=work(1))
+        return httpx.Response(200, json={"meta": {"count": 1}, "results": [work(1)]})
+
+    client = httpx.AsyncClient(base_url="https://test", transport=httpx.MockTransport(answer))
+    api = OpenAlex(client, cache)
+
+    paper = await api.paper("W1")
+    listed = (await api.search("topic"))["papers"][0]
+    for item in (paper, listed):
+        assert item["source"] == "OpenAlex"
+        assert item["record_id"] == "W1"
+        assert item["fetched_at"]

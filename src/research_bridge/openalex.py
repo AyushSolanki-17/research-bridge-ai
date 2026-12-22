@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any, Literal, TypedDict, cast
@@ -121,6 +122,11 @@ def to_paper(work: Json, fetched_at: str) -> PaperSummary:
     }
 
 
+def _has_provenance(paper: Mapping[str, Any]) -> bool:
+    """Return False for answers saved by an older version without source details."""
+    return all(key in paper for key in ("source", "record_id", "fetched_at"))
+
+
 def summary_of(paper: Paper) -> PaperSummary:
     """Return only the fields shown in lists."""
     fields = PaperSummary.__annotations__
@@ -148,7 +154,7 @@ class OpenAlex:
         is_doi = paper_id.startswith("10.")
         key = f"paper:{paper_id.lower() if is_doi else paper_id.upper()}"
         saved: Paper | None = await self.cache.get(key)
-        if saved:
+        if saved and _has_provenance(saved):
             return saved
         path = f"/works/doi:{paper_id}" if is_doi else f"/works/{paper_id.upper()}"
         work = await self._get(path, {"select": f"{LIST_FIELDS},{DETAIL_FIELDS}"})
@@ -170,7 +176,7 @@ class OpenAlex:
         """
         key = f"references:{paper_id.upper()}"
         saved: PaperList | None = await self.cache.get(key)
-        if saved:
+        if saved and all(_has_provenance(paper) for paper in saved["papers"]):
             return saved
         ids = (await self.paper(paper_id))["reference_ids"]
         answers = await asyncio.gather(
@@ -214,7 +220,7 @@ class OpenAlex:
         ids = "|".join(sorted(paper_ids))
         key = f"linked:{direction}:{ids}:{page}"
         saved: LinkedPapers | None = await self.cache.get(key)
-        if saved:
+        if saved and all(_has_provenance(paper) for paper in saved["papers"]):
             return saved
         answer = await self._get(
             "/works",
@@ -238,7 +244,7 @@ class OpenAlex:
 
     async def _list(self, key: str, params: Json) -> PaperList:
         saved: PaperList | None = await self.cache.get(key)
-        if saved:
+        if saved and all(_has_provenance(paper) for paper in saved["papers"]):
             return saved
         answer = await self._get("/works", params | {"select": LIST_FIELDS})
         fetched_at = now_iso()
