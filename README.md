@@ -42,7 +42,7 @@ OpenAlex works without a key, but its daily allowance is small and it sometimes 
 | `GET /api/papers/{id}/references` | The papers it cites |
 | `GET /api/papers/{id}/citations?page=` | The papers that cite it, 50 per page |
 
-To serve the web app from the same server, set `WEB_DIR` to its built `dist` folder.
+The web app runs on its own server and passes `/api` requests here. To serve a static web build from this server instead, set `WEB_DIR` to its folder.
 
 ## Use as a library
 

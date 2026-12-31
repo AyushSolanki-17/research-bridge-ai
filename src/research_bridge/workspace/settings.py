@@ -29,7 +29,7 @@ def read_settings(environment: Mapping[str, str]) -> Settings:
     if environment.get("APP_MODE") != _PERSONAL:
         raise SettingsInvalid(
             "APP_MODE must be 'personal'. There is no sign-in yet, so the server only runs on "
-            "a person's own computer. Start it with `make workspace` or `make workspace`."
+            "a person's own computer. Start it with `make workspace`."
         )
     if environment.get("K_SERVICE"):
         raise SettingsInvalid(
