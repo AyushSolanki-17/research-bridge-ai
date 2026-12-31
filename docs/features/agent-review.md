@@ -15,7 +15,9 @@ comment that the next agent reads first.
   add person comments stored in `ticket_comments`.
 - `read_task` returns `latest_comment` (newest first), earlier `comments`, `answers`, and
   `reports` from previous attempts.
-- `GET /api/home/decisions` returns everything waiting for the person, ordered oldest first.
+- `GET /api/home/decisions` returns everything waiting for the person (reviews, open agent
+  questions, pending suggestions, and flagged claims), ordered oldest first. Runs without news
+  are omitted until run tracking is added.
 
 ## Rules and limits
 

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from enum import StrEnum
 
 from research_bridge_server.agents.models import OpenQuestionNotice
+from research_bridge_server.claims.models import Claim
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.suggestions.models import Suggestion
@@ -23,6 +24,7 @@ class ItemKind(StrEnum):
     REVIEW = "review"
     QUESTION = "question"
     SUGGESTION = "suggestion"
+    FLAGGED_CLAIM = "flagged_claim"
     BLOCKED = "blocked"
     MILESTONE = "milestone"
     CHANGE = "change"
@@ -60,12 +62,14 @@ class HomeService:
         today: date,
         agent_questions: Sequence[OpenQuestionNotice] = (),
         suggestions: Sequence[Suggestion] = (),
+        flagged_claims: Sequence[tuple[Claim, datetime]] = (),
     ) -> None:
         self._projects = projects
         self._tickets = tickets
         self._today = today
         self._agent_questions = agent_questions
         self._suggestions = suggestions
+        self._flagged_claims = flagged_claims
 
     def show(self) -> Home:
         """Return what waits for the person, across every project. The oldest comes first."""
@@ -90,6 +94,11 @@ class HomeService:
             _suggestion_item(projects, suggestion)
             for suggestion in self._suggestions
             if suggestion.project_id in projects
+        )
+        needs_decision.extend(
+            _flagged_claim_item(projects, claim, flagged_at)
+            for claim, flagged_at in self._flagged_claims
+            if claim.project_id in projects
         )
         needs_decision.sort(key=lambda item: item.date)
         return Home(
@@ -152,3 +161,11 @@ def _suggestion_item(projects: Mapping[str, Project], suggestion: Suggestion) ->
     project = projects[suggestion.project_id]
     title = f"Suggested {suggestion.kind.value}"
     return HomeItem(ItemKind.SUGGESTION, project, title, suggestion.text, suggestion.created_at)
+
+
+def _flagged_claim_item(
+    projects: Mapping[str, Project], claim: Claim, flagged_at: datetime
+) -> HomeItem:
+    project = projects[claim.project_id]
+    reasons = ", ".join(flag.value.replace("_", " ") for flag in claim.flags)
+    return HomeItem(ItemKind.FLAGGED_CLAIM, project, claim.text, reasons, flagged_at)

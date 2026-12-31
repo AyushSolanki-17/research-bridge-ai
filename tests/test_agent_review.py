@@ -152,3 +152,17 @@ async def test_home_decisions_orders_reviews_and_questions_oldest_first(app, cli
     assert decisions[0]["text"] == "Oldest question"
     assert decisions[1]["kind"] == "review"
     assert decisions[1]["ticket_id"] == t2["id"]
+
+
+def test_home_decisions_includes_flagged_claims(client):
+    work = Work(client, kind="both")
+    claim = client.post(f"{work.path}/claims", json={"text": "Unsupported claim"}).json()
+    # A claim with no proofs is flagged (or accept without proof).
+    client.patch(
+        f"/api/claims/{claim['id']}",
+        json={"state": "accepted", "version": claim["version"]},
+    )
+    decisions = client.get("/api/home/decisions").json()
+    flagged = [item for item in decisions if item["kind"] == "flagged_claim"]
+    assert len(flagged) == 1
+    assert flagged[0]["title"] == "Unsupported claim"
