@@ -846,7 +846,7 @@ wheels = [
 ]
 
 [[package]]
-name = "research-bridge-core"
+name = "research-bridge-server"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [

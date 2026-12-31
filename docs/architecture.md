@@ -8,10 +8,10 @@ web request --> api.py --> citation_map.py --> openalex.py --> OpenAlex
 
 | File | Job |
 |---|---|
-| `src/research_bridge/openalex.py` | Builds OpenAlex requests, turns answers into papers, handles errors |
-| `src/research_bridge/citation_map.py` | Follows citations for one to three steps and says why it stopped |
-| `src/research_bridge/cache.py` | Saves answers for 7 days |
-| `src/research_bridge/api.py` | Web routes and settings. Can also serve the built web app |
+| `src/research_bridge_server/papers/openalex.py` | Builds OpenAlex requests, turns answers into papers, handles errors |
+| `src/research_bridge_server/papers/citation_map.py` | Follows citations for one to three steps and says why it stopped |
+| `src/research_bridge_server/papers/cache.py` | Saves answers for 7 days |
+| `src/research_bridge_server/papers/routes.py` | Web routes and settings. Can also serve the built web app |
 
 ## Choices
 
@@ -41,4 +41,4 @@ web app --> workspace/api.py --> paper routes (api.py)
                   `--> projects, tickets, sprints, home --> PostgreSQL
 ```
 
-`src/research_bridge/workspace/` is a second server, installed with the `workspace` extra. It adds projects, tickets and sprints to the paper routes. Each area has `routes.py` and `service.py`. An area calls another area's functions, never its tables. One request is one database transaction. The library never imports this folder. See [the workspace](features/personal-mode.md) and [decision 1](decisions/0001-database-changes.md).
+`src/research_bridge_server/` is a second server, installed with the `workspace` extra. It adds projects, tickets and sprints to the paper routes. Each area has `routes.py` and `service.py`. An area calls another area's functions, never its tables. One request is one database transaction. The library never imports this folder. See [the workspace](features/personal-mode.md) and [decision 1](decisions/0001-database-changes.md).

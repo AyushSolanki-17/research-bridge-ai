@@ -13,10 +13,10 @@ A person plans work as tickets, groups them in sprints, and moves each ticket on
 
 ## How it works
 
-1. [`service.py`](../../src/research_bridge/workspace/tickets/service.py) and [`sprint_service.py`](../../src/research_bridge/workspace/tickets/sprint_service.py) lock the project before a change. So changes to one project happen one after the other.
-2. [`models.py`](../../src/research_bridge/workspace/tickets/models.py) has the rules about one ticket, such as its steps.
-3. [`board.py`](../../src/research_bridge/workspace/tickets/board.py) reads all tickets of the project and has the rules between them: what is hidden, what can start, circles, and the state of each sprint.
-4. [`history.py`](../../src/research_bridge/workspace/tickets/history.py) saves each change as a line.
+1. [`service.py`](../../src/research_bridge_server/tickets/service.py) and [`sprint_service.py`](../../src/research_bridge_server/tickets/sprint_service.py) lock the project before a change. So changes to one project happen one after the other.
+2. [`models.py`](../../src/research_bridge_server/tickets/models.py) has the rules about one ticket, such as its steps.
+3. [`board.py`](../../src/research_bridge_server/tickets/board.py) reads all tickets of the project and has the rules between them: what is hidden, what can start, circles, and the state of each sprint.
+4. [`history.py`](../../src/research_bridge_server/tickets/history.py) saves each change as a line.
 
 ## Rules for tickets
 
@@ -51,4 +51,4 @@ Its tickets are hidden and refuse changes with 409. Nothing waits for them, beca
 
 ## Checks
 
-`tests/workspace/test_tickets.py` covers every pair of steps, each refusal, changes at once, places, filters, history, hidden parts and another organization. `tests/workspace/test_sprints.py` covers sprints.
+`tests/test_tickets.py` covers every pair of steps, each refusal, changes at once, places, filters, history, hidden parts and another organization. `tests/test_sprints.py` covers sprints.

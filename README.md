@@ -27,7 +27,7 @@ cd research-bridge-ai
 cp .env.example .env
 git config core.hooksPath .githooks   # checks commit messages
 uv sync --all-extras
-uv run uvicorn research_bridge.api:app --env-file .env --reload
+uv run uvicorn research_bridge_server.papers.routes:app --env-file .env --reload
 ```
 
 Open http://localhost:8000/docs to try the API.
@@ -92,7 +92,7 @@ make check    # lint, format, types and tests
 
 ## Workspace
 
-`make workspace` also serves projects, tickets and sprints, kept in a local PostgreSQL database. It is for one person on their own computer and has no sign-in. See [the workspace](docs/features/personal-mode.md).
+`make start` also serves projects, tickets and sprints, kept in a local PostgreSQL database. It is for one person on their own computer and has no sign-in. See [the workspace](docs/features/personal-mode.md).
 
 ## License
 

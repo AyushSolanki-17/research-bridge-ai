@@ -1,7 +1,8 @@
 import httpx
 import pytest
 
-from research_bridge import OpenAlex, OpenAlexError, citation_map
+from research_bridge_server.papers.citation_map import citation_map
+from research_bridge_server.papers.openalex import OpenAlex, OpenAlexError
 
 
 class MemoryCache:

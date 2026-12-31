@@ -4,7 +4,7 @@ Find papers by title or topic. Entering a DOI or OpenAlex ID opens that exact pa
 
 ## How it works
 
-1. `OpenAlex.search` in [openalex.py](../../src/research_bridge/openalex.py) checks whether the text is a DOI or OpenAlex ID. If so, it loads that one paper.
+1. `OpenAlex.search` in [openalex.py](../../src/research_bridge_server/papers/openalex.py) checks whether the text is a DOI or OpenAlex ID. If so, it loads that one paper.
 2. Otherwise it sends the text to OpenAlex and returns the best 20 matches, with the total number of matches.
 
 DOIs work as `10.…`, `doi:10.…` or a full link.

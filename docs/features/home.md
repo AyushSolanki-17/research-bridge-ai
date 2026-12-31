@@ -15,7 +15,7 @@ Each item has a `kind`, its `project`, a `title`, a `text` to show, a `date` and
 
 ## How it works
 
-[`service.py`](../../src/research_bridge/workspace/home/service.py) asks the services of `projects` and `tickets`. This area has no tables.
+[`service.py`](../../src/research_bridge_server/home/service.py) asks the services of `projects` and `tickets`. This area has no tables.
 
 ## Rules and limits
 
@@ -26,4 +26,4 @@ Each item has a `kind`, its `project`, a `title`, a `text` to show, a `date` and
 
 ## Checks
 
-`tests/workspace/test_home.py` covers each list, a hidden part and another organization. By hand: move a ticket to Review and find it here.
+`tests/test_home.py` covers each list, a hidden part and another organization. By hand: move a ticket to Review and find it here.

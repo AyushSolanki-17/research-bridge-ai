@@ -4,7 +4,7 @@ Show one paper: title, year, authors, venue, abstract, citation count, retractio
 
 ## How it works
 
-`OpenAlex.paper` in [openalex.py](../../src/research_bridge/openalex.py) loads the record by OpenAlex ID or DOI. `to_paper` keeps the fields we use, and `abstract` rebuilds the text from the word positions OpenAlex provides.
+`OpenAlex.paper` in [openalex.py](../../src/research_bridge_server/papers/openalex.py) loads the record by OpenAlex ID or DOI. `to_paper` keeps the fields we use, and `abstract` rebuilds the text from the word positions OpenAlex provides.
 
 ## Rules and limits
 

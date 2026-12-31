@@ -7,6 +7,7 @@ Start here to find how anything works.
 | [architecture.md](architecture.md) | How the parts fit together |
 | [plan.md](plan.md) | What is done and what comes next |
 | [debugging.md](debugging.md) | How to find out what went wrong |
+| [decisions/0002-package-names.md](decisions/0002-package-names.md) | Package names for server and library |
 
 ## Features
 

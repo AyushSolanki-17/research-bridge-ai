@@ -13,7 +13,7 @@ Start here when something is wrong. The [debug-problem skill](../.agents/skills/
 
 | To | Run |
 |---|---|
-| Start the server and see every request | `uv run uvicorn research_bridge.api:app --reload` |
+| Start the server and see every request | `uv run uvicorn research_bridge_server.papers.routes:app --reload` |
 | Try a route by hand | Open http://localhost:8000/docs while the server runs |
 | Run one test and stop in the debugger when it fails | `uv run pytest tests/test_openalex.py -k name --pdb` |
 | Find the commit that broke it | `git bisect start`, then mark commits `good` or `bad` |
@@ -40,7 +40,7 @@ The server writes no log lines of its own, and errors have no request ID.
 
 | You see | Cause | Do |
 |---|---|---|
-| `APP_MODE must be 'personal'` | The server was started directly | Use `make workspace` |
+| `APP_MODE must be 'personal'` | The server was started directly | Use `make start` |
 | `address already in use` | Another server runs on port 8000 | Find it with `lsof -nP -iTCP:8000` |
 | 403 for every request | The address is not `localhost` or `127.0.0.1` | Open the app at one of those |
 | `Cannot connect to the Docker daemon` | Docker is not running | Start Docker |

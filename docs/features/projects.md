@@ -13,9 +13,9 @@ A change to a milestone answers with the whole project, because its next deadlin
 
 ## How it works
 
-1. [`routes.py`](../../src/research_bridge/workspace/projects/routes.py) checks the input with [`inputs.py`](../../src/research_bridge/workspace/projects/inputs.py) and calls one method of [`service.py`](../../src/research_bridge/workspace/projects/service.py).
+1. [`routes.py`](../../src/research_bridge_server/projects/routes.py) checks the input with [`inputs.py`](../../src/research_bridge_server/projects/inputs.py) and calls one method of [`service.py`](../../src/research_bridge_server/projects/service.py).
 2. The service locks the project, so two changes at once happen one after the other.
-3. The rules are in [`models.py`](../../src/research_bridge/workspace/projects/models.py), and the SQL in [`store.py`](../../src/research_bridge/workspace/projects/store.py).
+3. The rules are in [`models.py`](../../src/research_bridge_server/projects/models.py), and the SQL in [`store.py`](../../src/research_bridge_server/projects/store.py).
 
 ## Rules and limits
 
@@ -29,4 +29,4 @@ A change to a milestone answers with the whole project, because its next deadlin
 
 ## Checks
 
-`tests/workspace/test_projects.py` covers the kind in both directions, limits, deadlines, milestones and another organization.
+`tests/test_projects.py` covers the kind in both directions, limits, deadlines, milestones and another organization.
