@@ -27,7 +27,7 @@ cd research-bridge-ai
 cp .env.example .env
 git config core.hooksPath .githooks   # checks commit messages
 uv sync --all-extras
-uv run uvicorn research_bridge.api:app --env-file .env --reload
+uv run uvicorn research_bridge_server.papers.routes:app --env-file .env --reload
 ```
 
 Open http://localhost:8000/docs to try the API.
@@ -92,8 +92,8 @@ make check    # lint, format, types and tests
 
 ## Workspace
 
-`make workspace` also serves projects, tickets and sprints, kept in a local PostgreSQL database. It is for one person on their own computer and has no sign-in. See [the workspace](docs/features/personal-mode.md).
+`make start` also serves projects, tickets and sprints, kept in a local PostgreSQL database. It is for one person on their own computer and has no sign-in. See [the workspace](docs/features/personal-mode.md).
 
 ## License
 
-[PolyForm Shield 1.0.0](LICENSE). You may use, change and self-host it, including at work, but not to provide a product that competes with it. The source is available, but this is not an open-source licence. Versions published earlier under Apache-2.0 stay under Apache-2.0.
+[PolyForm Shield 1.0.0](LICENSE). You may use, change and self-host it, including at work, but not to provide a product that competes with it. It is source available. Versions published earlier under Apache-2.0 stay under Apache-2.0.

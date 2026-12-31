@@ -1,0 +1,52 @@
+"""Start the server: `python -m research_bridge_server [--reload] [--port PORT]`."""
+
+import argparse
+import logging
+import logging.config
+import os
+import sys
+
+import uvicorn
+
+from research_bridge_server.database.errors import DatabaseAddressInvalid
+from research_bridge_server.logs import LOG_CONFIG
+from research_bridge_server.settings import SettingsInvalid, read_settings
+
+_ONLY_THIS_COMPUTER = "127.0.0.1"
+_DEFAULT_PORT = 8000
+
+logger = logging.getLogger("research_bridge_server")
+
+
+def main() -> int:
+    """Start the server. Returns 1 if the settings do not allow it."""
+    parser = argparse.ArgumentParser(prog="python -m research_bridge_server")
+    parser.add_argument("--reload", action="store_true", help="restart after each code change")
+    parser.add_argument(
+        "--port", type=int, default=_DEFAULT_PORT, help="port to listen on (default: 8000)"
+    )
+    arguments = parser.parse_args()
+
+    logging.config.dictConfig(LOG_CONFIG)
+    try:
+        read_settings(os.environ)
+    except (SettingsInvalid, DatabaseAddressInvalid) as error:
+        logger.error("%s", error)  # noqa: TRY400 (the message says what to do)
+        return 1
+
+    logger.info("Research Bridge is at http://%s:%s", _ONLY_THIS_COMPUTER, arguments.port)
+    uvicorn.run(
+        "research_bridge_server.api:create_app",
+        factory=True,
+        host=_ONLY_THIS_COMPUTER,
+        port=arguments.port,
+        reload=arguments.reload,
+        # RequestGate logs each request, without its query.
+        access_log=False,
+        log_config=LOG_CONFIG,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

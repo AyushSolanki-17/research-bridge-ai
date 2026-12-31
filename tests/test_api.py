@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from research_bridge.api import app
+from research_bridge_server.papers.routes import app
 
 
 def test_routes_reject_bad_input_and_only_serve_files_from_the_web_folder(tmp_path, monkeypatch):

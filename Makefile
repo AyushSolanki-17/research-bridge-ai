@@ -1,30 +1,49 @@
 # Short commands for this repository. Run `make` to list them.
 .DEFAULT_GOAL := help
 # The local database in compose.yaml. Set DATABASE_URL to use another one.
-export DATABASE_URL ?= postgresql://research_bridge:local-only@127.0.0.1:5433/research_bridge
+MAIN_DATABASE_URL := postgresql://research_bridge:local-only@127.0.0.1:5433/research_bridge
+export DATABASE_URL ?= $(MAIN_DATABASE_URL)
 
-.PHONY: help setup dev workspace db db-server backup restore migration check fix
+# Name a try database after the parent work folder (or this folder if not inside .worktrees).
+TRY_DB := $(shell python3 -c "import pathlib, re; p = pathlib.Path.cwd(); name = p.parent.name if p.parent.parent.name == '.worktrees' else p.name; slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_'); print(('try_' + slug)[:63])")
+TRY_DATABASE_URL := postgresql://research_bridge:local-only@127.0.0.1:5433/$(TRY_DB)
 
-workspace: db ## Start search, projects and tickets on port 8000. Needs Docker
-	APP_MODE=personal uv run python -m research_bridge.workspace --reload
+.PHONY: help setup start try try-clean db db-server backup restore migration check fix
+
+start: db ## Start the server on port 8000. Needs Docker
+	APP_MODE=personal uv run python -m research_bridge_server --reload
+
+try: db-server ## Start an isolated copy using a work-folder database on port 8100+
+	@DATABASE_URL="$(TRY_DATABASE_URL)" uv run python -m research_bridge_server.database
+	@port=$$(python3 -c "import socket; ports = range(8100, 8200); print(next(p for p in ports if socket.socket().connect_ex(('127.0.0.1', p)) != 0))"); \
+	echo "Starting try server on http://127.0.0.1:$$port with database $(TRY_DB)"; \
+	DATABASE_URL="$(TRY_DATABASE_URL)" APP_MODE=personal uv run python -m research_bridge_server --reload --port "$$port"
+
+try-clean: db-server ## Remove only this work folder's try database
+	@uv run python -c "import psycopg; conn = psycopg.connect('postgresql://research_bridge:local-only@127.0.0.1:5433/postgres', autocommit=True); conn.execute('DROP DATABASE IF EXISTS $(TRY_DB) WITH (FORCE)'); conn.close()"
+	@echo "Removed database $(TRY_DB)"
 
 db: db-server ## Build the local database, or upgrade it
-	uv run python -m research_bridge.workspace.database
+	@if [ -f .git ] && [ "$(DATABASE_URL)" = "$(MAIN_DATABASE_URL)" ]; then \
+		echo "Refusing to upgrade the main database from a Git worktree. Use make try instead."; \
+		exit 1; \
+	fi
+	uv run python -m research_bridge_server.database
 
 db-server: ## Start the local database server. Needs Docker
 	docker compose up --detach --wait
 
 backup: db-server ## Save the local database in ~/.research-bridge/backups
-	uv run python -m research_bridge.workspace.database backup
+	uv run python -m research_bridge_server.database backup
 
 restore: db-server ## Put a backup back: make restore file=~/.research-bridge/backups/...
 	@test -n "$(file)" || { echo 'Name the backup: make restore file=~/.research-bridge/backups/...'; exit 1; }
-	uv run python -m research_bridge.workspace.database restore "$(file)"
+	uv run python -m research_bridge_server.database restore "$(file)"
 
 migration: ## Start a database change: make migration name="add projects"
 	@test -n "$(name)" || { echo 'Give it a name: make migration name="add projects"'; exit 1; }
 	uv run alembic revision -m "$(name)"
-	uv run ruff format src/research_bridge/workspace/database/migrations
+	uv run ruff format src/research_bridge_server/database/migrations
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -33,14 +52,12 @@ setup: ## Install everything and turn on the commit message check
 	git config core.hooksPath .githooks
 	uv sync --all-extras
 
-dev: ## Start the server on port 8000 and restart it after each change
-	uv run uvicorn research_bridge.api:app --port 8000 --reload
-
-check: db-server ## Run every check: style, formatting, types and tests
+check: db-server ## Run every check: style, formatting, types and tests for server and library
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run mypy
 	uv run pytest
+	PYTHONPATH=library/src uv run pytest library/tests
 
 fix: ## Correct formatting and simple problems
 	uv run ruff check --fix .

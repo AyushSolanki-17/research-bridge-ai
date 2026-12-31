@@ -1,6 +1,6 @@
 import time
 
-from research_bridge import FileCache
+from research_bridge_server.papers.cache import FileCache
 
 
 async def test_answers_survive_a_restart_and_expire(tmp_path, monkeypatch):

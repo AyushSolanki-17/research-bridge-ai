@@ -4,8 +4,8 @@ Follow citations for one to three steps from a starting paper, and get the paper
 
 ## How it works
 
-1. `citation_map` in [citation_map.py](../../src/research_bridge/citation_map.py) loads the starting paper.
-2. For each step it asks `OpenAlex.linked` in [openalex.py](../../src/research_bridge/openalex.py) for the neighbours of all papers found in the step before, 100 papers per request. Requests of one step run together.
+1. `citation_map` in [citation_map.py](../../src/research_bridge_server/papers/citation_map.py) loads the starting paper.
+2. For each step it asks `OpenAlex.linked` in [openalex.py](../../src/research_bridge_server/papers/openalex.py) for the neighbours of all papers found in the step before, 100 papers per request. Requests of one step run together.
 3. New papers are added, most cited first, until the limit is reached.
 4. Links are read from the reference lists of the papers on the map. A paper met again in a later step keeps the record it was first shown with, so its links have the same `fetched_at` as the paper.
 

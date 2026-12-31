@@ -4,7 +4,7 @@ One person plans projects, tickets and sprints on their own computer, without si
 
 | You want to | Do this |
 |---|---|
-| Start the API: search, projects, tickets | `make workspace`. It restarts after each change. It needs Docker |
+| Start the API: search, projects, tickets | `make start`. It restarts after each change. It needs Docker |
 | Use it in a browser | Start [the web app](https://github.com/AyushSolanki-17/research-bridge-ui) and open http://localhost:3000 |
 | Only search papers, with no database | `make dev` |
 | Stop it | Ctrl+C |
@@ -13,15 +13,15 @@ One person plans projects, tickets and sprints on their own computer, without si
 
 ## How it works
 
-1. `make workspace` runs `make db` and starts [`__main__.py`](../../src/research_bridge/workspace/__main__.py).
-2. [`settings.py`](../../src/research_bridge/workspace/settings.py) reads the environment and refuses to start in the wrong place.
-3. [`api.py`](../../src/research_bridge/workspace/api.py) puts the application together, with the paper routes of [`api.py`](../../src/research_bridge/api.py).
-4. Every request passes [`requests.py`](../../src/research_bridge/workspace/requests.py). It gives an ID, refuses strangers, answers unexpected errors and logs one line.
-5. A route gets the person from [`accounts`](../../src/research_bridge/workspace/accounts/person.py) and passes it to a service. It is always the same person and organization.
+1. `make start` runs `make db` and starts [`__main__.py`](../../src/research_bridge_server/__main__.py).
+2. [`settings.py`](../../src/research_bridge_server/settings.py) reads the environment and refuses to start in the wrong place.
+3. [`api.py`](../../src/research_bridge_server/api.py) puts the application together, with the paper routes of [`api.py`](../../src/research_bridge_server/papers/routes.py).
+4. Every request passes [`requests.py`](../../src/research_bridge_server/requests.py). It gives an ID, refuses strangers, answers unexpected errors and logs one line.
+5. A route gets the person from [`accounts`](../../src/research_bridge_server/accounts/person.py) and passes it to a service. It is always the same person and organization.
 
 | Setting | Meaning |
 |---|---|
-| `APP_MODE` | Must be `personal`. `make workspace` sets it |
+| `APP_MODE` | Must be `personal`. `make start` sets it |
 | `DATABASE_URL` | The database. The Makefile names the local one |
 | `WEB_DIR` | Optional folder with a built static web app, served at every address that is not `/api` |
 | `OPENALEX_API_KEY`, `CACHE_FILE` | As for [paper search](search.md) |
@@ -50,4 +50,4 @@ Every error of a project or ticket is `{"detail": "...", "request_id": "..."}`. 
 
 ## Checks
 
-`tests/workspace/test_settings.py` covers refusing to start. `tests/workspace/test_server.py` covers each refusal, each error type, request IDs and logs.
+`tests/test_settings.py` covers refusing to start. `tests/test_server.py` covers each refusal, each error type, request IDs and logs.

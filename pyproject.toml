@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "research-bridge-core"
+name = "research-bridge-server"
 version = "0.2.0"
 description = "Find papers and follow their citations"
 readme = "README.md"
@@ -32,14 +32,15 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/research_bridge"]
+packages = ["src/research_bridge_server"]
 
-# Used by `make migration`. The product sets the same folder in workspace/database/upgrade.py.
+# Used by `make migration`. The product sets the same folder in database/upgrade.py.
 [tool.alembic]
-script_location = "%(here)s/src/research_bridge/workspace/database/migrations"
+script_location = "%(here)s/src/research_bridge_server/database/migrations"
 file_template = "%%(year)d_%%(month).2d_%%(day).2d_%%(rev)s_%%(slug)s"
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
@@ -70,9 +71,10 @@ max-statements = 30
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "D", "S101", "PLR2004"]
-"src/research_bridge/cache.py" = ["ANN401"]  # it saves any answer
+"library/tests/**" = ["ANN", "D", "S101", "PLR2004"]
+"src/research_bridge_server/papers/cache.py" = ["ANN401"]  # it saves any answer
 ".agents/**" = ["D102", "ERA001", "INP001"]
 
 [tool.mypy]
 strict = true
-files = ["src", ".agents/skills"]
+files = ["src", "library/src", ".agents/skills"]

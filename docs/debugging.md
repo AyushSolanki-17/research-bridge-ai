@@ -13,7 +13,7 @@ Start here when something is wrong. The [debug-problem skill](../.agents/skills/
 
 | To | Run |
 |---|---|
-| Start the server and see every request | `uv run uvicorn research_bridge.api:app --reload` |
+| Start the server and see every request | `uv run uvicorn research_bridge_server.papers.routes:app --reload` |
 | Try a route by hand | Open http://localhost:8000/docs while the server runs |
 | Run one test and stop in the debugger when it fails | `uv run pytest tests/test_openalex.py -k name --pdb` |
 | Find the commit that broke it | `git bisect start`, then mark commits `good` or `bad` |
@@ -40,7 +40,7 @@ The server writes no log lines of its own, and errors have no request ID.
 
 | You see | Cause | Do |
 |---|---|---|
-| `APP_MODE must be 'personal'` | The server was started directly | Use `make workspace` |
+| `APP_MODE must be 'personal'` | The server was started directly | Use `make start` |
 | `address already in use` | Another server runs on port 8000 | Find it with `lsof -nP -iTCP:8000` |
 | 403 for every request | The address is not `localhost` or `127.0.0.1` | Open the app at one of those |
 | `Cannot connect to the Docker daemon` | Docker is not running | Start Docker |
@@ -48,4 +48,5 @@ The server writes no log lines of its own, and errors have no request ID.
 | `Cannot connect to database ...` | The database is stopped, or `DATABASE_URL` is wrong | `make db-server` |
 | `a migration failed` | The last `Running upgrade` line names it. Nothing was changed | Fix that file, then `make db` |
 | `Can't locate revision` | The database was upgraded by other code | Get that code, or [rebuild it](features/database.md#rebuild-before-the-first-release) |
-| `Multiple head revisions` | Two branches added a migration after the same one | Point your `down_revision` at the other one |
+| `Multiple head revisions` | Two branches added a migration after the same one | Point your `down_revision` at the newest migration on `main` |
+| `Refusing to upgrade the main database from a Git worktree` | `make start` or `make db` was run inside a worktree | Use `make try` (isolated database and port 8100+) and `make try-clean` when done |

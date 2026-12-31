@@ -18,6 +18,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+      - run: PYTHONPATH=library/src uv run pytest library/tests
   commit-messages:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

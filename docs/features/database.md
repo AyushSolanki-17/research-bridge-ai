@@ -13,7 +13,7 @@ Docker must be running.
 | Save a copy | `make backup` |
 | Put a copy back | Stop the server, then `make restore file=<backup>` |
 | Use another database | Set `DATABASE_URL`, such as `postgresql://user:password@host:5432/name` |
-| Upgrade another database, without Docker | Set `DATABASE_URL`, then `python -m research_bridge.workspace.database` |
+| Upgrade another database, without Docker | Set `DATABASE_URL`, then `python -m research_bridge_server.database` |
 | Look inside the local one | `docker compose exec database psql -U research_bridge` |
 | Stop the local server and keep its records | `docker compose down` |
 
@@ -22,21 +22,21 @@ A **migration** is a small file with one change to the tables. The database reme
 ## How it works
 
 1. `make db` starts the server in [compose.yaml](../../compose.yaml): PostgreSQL 18 on port 5433, open only to this computer.
-2. [`__main__.py`](../../src/research_bridge/workspace/database/__main__.py) reads `DATABASE_URL`. [`address.py`](../../src/research_bridge/workspace/database/address.py) checks it.
-3. [`upgrade.py`](../../src/research_bridge/workspace/database/upgrade.py) takes a lock, creates the database if it is missing, and starts Alembic, the tool that runs migrations.
-4. Alembic runs [`migrations/env.py`](../../src/research_bridge/workspace/database/migrations/env.py), then each new file in `migrations/versions/`, in order.
+2. [`__main__.py`](../../src/research_bridge_server/database/__main__.py) reads `DATABASE_URL`. [`address.py`](../../src/research_bridge_server/database/address.py) checks it.
+3. [`upgrade.py`](../../src/research_bridge_server/database/upgrade.py) takes a lock, creates the database if it is missing, and starts Alembic, the tool that runs migrations.
+4. Alembic runs [`migrations/env.py`](../../src/research_bridge_server/database/migrations/env.py), then each new file in `migrations/versions/`, in order.
 
-`make migration` copies [`script.py.mako`](../../src/research_bridge/workspace/database/migrations/script.py.mako). Its settings are under `tool.alembic` in `pyproject.toml`.
+`make migration` copies [`script.py.mako`](../../src/research_bridge_server/database/migrations/script.py.mako). Its settings are under `tool.alembic` in `pyproject.toml`.
 
-The server uses [`connection.py`](../../src/research_bridge/workspace/database/connection.py): one transaction for each request, so everything it does is saved, or nothing.
+The server uses [`connection.py`](../../src/research_bridge_server/database/connection.py): one transaction for each request, so everything it does is saved, or nothing.
 
 ## Backups
 
 `make backup` writes a file with the date in its name to `~/.research-bridge/backups`. Only you can read it. The server may keep running. For real safety, copy the file to another disk.
 
-`make restore file=...` works in this order, in [`backup.py`](../../src/research_bridge/workspace/database/backup.py):
+`make restore file=...` works in this order, in [`backup.py`](../../src/research_bridge_server/database/backup.py):
 
-1. It stops if the server runs. The server holds a lock on a file in `~/.research-bridge/locks`, see [`in_use.py`](../../src/research_bridge/workspace/database/in_use.py), so this works even when the server has no connection open. It also stops if any other program is connected.
+1. It stops if the server runs. The server holds a lock on a file in `~/.research-bridge/locks`, see [`in_use.py`](../../src/research_bridge_server/database/in_use.py), so this works even when the server has no connection open. It also stops if any other program is connected.
 2. It restores into a new database beside the old one, and upgrades it.
 3. It swaps their names in one step. The old database is kept, and the last line says how to remove it.
 
