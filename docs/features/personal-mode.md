@@ -1,0 +1,53 @@
+# Run the workspace on your own computer
+
+One person plans projects, tickets and sprints on their own computer, without sign-in.
+
+| You want to | Do this |
+|---|---|
+| Start the API: search, projects, tickets | `make workspace`. It restarts after each change. It needs Docker |
+| Use it in a browser | Start [the web app](https://github.com/AyushSolanki-17/research-bridge-ui) and open http://localhost:3000 |
+| Only search papers, with no database | `make dev` |
+| Stop it | Ctrl+C |
+
+[Backups](database.md#backups) are in the database file.
+
+## How it works
+
+1. `make workspace` runs `make db` and starts [`__main__.py`](../../src/research_bridge/workspace/__main__.py).
+2. [`settings.py`](../../src/research_bridge/workspace/settings.py) reads the environment and refuses to start in the wrong place.
+3. [`api.py`](../../src/research_bridge/workspace/api.py) puts the application together, with the paper routes of [`api.py`](../../src/research_bridge/api.py).
+4. Every request passes [`requests.py`](../../src/research_bridge/workspace/requests.py). It gives an ID, refuses strangers, answers unexpected errors and logs one line.
+5. A route gets the person from [`accounts`](../../src/research_bridge/workspace/accounts/person.py) and passes it to a service. It is always the same person and organization.
+
+| Setting | Meaning |
+|---|---|
+| `APP_MODE` | Must be `personal`. `make workspace` sets it |
+| `DATABASE_URL` | The database. The Makefile names the local one |
+| `WEB_DIR` | Optional folder with a built static web app, served at every address that is not `/api` |
+| `OPENALEX_API_KEY`, `CACHE_FILE` | As for [paper search](search.md) |
+
+## Errors and logs
+
+Every error of a project or ticket is `{"detail": "...", "request_id": "..."}`. The ID is also in the `X-Request-ID` header and on every log line of that request.
+
+| Status | Meaning |
+|---|---|
+| 403 | Another computer, another host name, or a change from another website |
+| 404 | There is no such record or address |
+| 409 | A rule does not allow it now, or the record changed meanwhile |
+| 422 | Wrong input. The answer names the field, not the value |
+| 500 | A mistake in the code. The log has the place |
+| 503 | The database does not answer |
+
+## Rules and limits
+
+- It refuses to start without `APP_MODE=personal`, and when Cloud Run's `K_SERVICE` is set.
+- It listens on 127.0.0.1 only, and refuses other computers and other host names.
+- A change must come from the app's own address. A program that sends no `Origin`, such as `curl`, is accepted.
+- Every program on this computer can use it. There is no password.
+- Logs never hold the query, the body or the message of an unexpected error.
+- The port is 8000, the same as `make dev`, so only one of them runs at a time.
+
+## Checks
+
+`tests/workspace/test_settings.py` covers refusing to start. `tests/workspace/test_server.py` covers each refusal, each error type, request IDs and logs.

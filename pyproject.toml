@@ -13,9 +13,18 @@ dependencies = ["httpx>=0.28"]
 
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn[standard]>=0.34"]
+# Projects, tickets and sprints, kept in PostgreSQL.
+workspace = [
+    "alembic>=1.16",
+    "fastapi>=0.115",
+    "psycopg[binary]>=3.2",
+    "sqlalchemy>=2",
+    "uvicorn[standard]>=0.34",
+]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28",
     "mypy>=2.5.0",
     "pytest",
     "pytest-asyncio>=1",
@@ -24,6 +33,11 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/research_bridge"]
+
+# Used by `make migration`. The product sets the same folder in workspace/database/upgrade.py.
+[tool.alembic]
+script_location = "%(here)s/src/research_bridge/workspace/database/migrations"
+file_template = "%%(year)d_%%(month).2d_%%(day).2d_%%(rev)s_%%(slug)s"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -34,3 +34,17 @@ A request goes through `api.py`, then `openalex.py`, then `cache.py`.
 ## Not there yet
 
 The server writes no log lines of its own, and errors have no request ID.
+
+## Workspace and database
+
+| You see | Cause | Do |
+|---|---|---|
+| `APP_MODE must be 'personal'` | The server was started directly | Use `make workspace` |
+| `address already in use` | Another server runs on port 8000 | Find it with `lsof -nP -iTCP:8000` |
+| 403 for every request | The address is not `localhost` or `127.0.0.1` | Open the app at one of those |
+| `Cannot connect to the Docker daemon` | Docker is not running | Start Docker |
+| `port is already allocated` | Another program uses port 5433 | Find it with `lsof -nP -iTCP:5433` |
+| `Cannot connect to database ...` | The database is stopped, or `DATABASE_URL` is wrong | `make db-server` |
+| `a migration failed` | The last `Running upgrade` line names it. Nothing was changed | Fix that file, then `make db` |
+| `Can't locate revision` | The database was upgraded by other code | Get that code, or [rebuild it](features/database.md#rebuild-before-the-first-release) |
+| `Multiple head revisions` | Two branches added a migration after the same one | Point your `down_revision` at the other one |

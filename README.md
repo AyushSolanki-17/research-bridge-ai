@@ -88,6 +88,10 @@ make check    # lint, format, types and tests
 
 [How it works](docs/README.md) · [Architecture](docs/architecture.md) · [Plan](docs/plan.md) · [Instructions for coding agents](AGENTS.md)
 
+## Workspace
+
+`make workspace` also serves projects, tickets and sprints, kept in a local PostgreSQL database. It is for one person on their own computer and has no sign-in. See [the workspace](docs/features/personal-mode.md).
+
 ## License
 
 [Apache-2.0](LICENSE)

@@ -8,6 +8,7 @@ Work from top to bottom. Each item must work from start to finish before the nex
 - [x] Paper details. See [paper details](features/paper-details.md).
 - [x] Papers it cites and papers that cite it. See [references and citations](features/references-and-citations.md).
 - [x] Save answers. See [saved answers](features/saved-answers.md).
+- [x] Projects, tickets, sprints and a home list for one person. See [the workspace](features/personal-mode.md).
 
 ## Next
 
@@ -43,4 +44,4 @@ Done when:
 
 ## Not planned here
 
-AI models, user accounts and stored PDFs. Add a new area only after its public scope is agreed and written in this file.
+AI models, user accounts and stored PDFs. The workspace is for one person without sign-in. Add a new area only after its public scope is agreed and written in this file.

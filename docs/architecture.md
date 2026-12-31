@@ -30,3 +30,13 @@ web request --> api.py --> openalex.py --> OpenAlex
 | `GET /api/papers/{id}/citations?page=` | `{total, papers}`, papers that cite it, 50 per page |
 
 Errors return `{detail}` with a plain message: 404 for an unknown paper, 422 for bad input, 429 when OpenAlex limits requests and 502 when it fails. For 422, `detail` is FastAPI's list of problems.
+
+## Workspace server
+
+```text
+web app --> workspace/api.py --> paper routes (api.py)
+                  |
+                  `--> projects, tickets, sprints, home --> PostgreSQL
+```
+
+`src/research_bridge/workspace/` is a second server, installed with the `workspace` extra. It adds projects, tickets and sprints to the paper routes. Each area has `routes.py` and `service.py`. An area calls another area's functions, never its tables. One request is one database transaction. The library never imports this folder. See [the workspace](features/personal-mode.md) and [decision 1](decisions/0001-database-changes.md).
