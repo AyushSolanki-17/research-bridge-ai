@@ -36,6 +36,7 @@ from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
 from research_bridge_server.research.routes import router as research
+from research_bridge_server.runs.receive import router as run_receive
 from research_bridge_server.runs.routes import router as runs
 from research_bridge_server.settings import AppMode, read_settings
 from research_bridge_server.tickets.routes import router as tickets
@@ -99,6 +100,7 @@ def create_app(
 def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
     app.include_router(accounts_router)
     app.include_router(people_router)
+    app.include_router(run_receive)
     for router in (
         papers,
         home,
