@@ -127,3 +127,58 @@ def test_another_organization_cannot_manage_keys(client, stranger, project):
         == 404
     )
     assert stranger.delete(f"/api/script-keys/{key_id}").status_code == 404
+
+
+def test_qa_key_name_length_and_existing_run_cross_project_refusal(client, project):
+    too_long = "a" * 101
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/script-keys",
+            json={"name": too_long},
+        ).status_code
+        == 422
+    )
+
+    other_project = client.post(
+        "/api/projects",
+        json={"name": "Other Keys", "short_name": "OTK", "goal": "Other.", "kind": "both"},
+    ).json()
+    other_ticket = client.post(
+        f"/api/projects/{other_project['id']}/tickets",
+        json={"title": "Other ticket", "side": "engineering"},
+    ).json()
+    other_run = client.post(
+        f"/api/projects/{other_project['id']}/runs",
+        json={"ticket": other_ticket["id"]},
+    ).json()
+    project_key = client.post(
+        f"/api/projects/{project['id']}/script-keys",
+        json={"name": "Key A"},
+    ).json()["secret"]
+
+    # Key for project A cannot append events to an existing run of project B.
+    payload = {
+        "resourceLogs": [
+            {
+                "scopeLogs": [
+                    {
+                        "logRecords": [
+                            {
+                                "attributes": [
+                                    {"key": "run_id", "value": {"stringValue": other_run["id"]}},
+                                    {"key": "number", "value": {"intValue": "1"}},
+                                    {"key": "kind", "value": {"stringValue": "finish"}},
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    response = client.post(
+        "/api/otlp/v1/logs",
+        json=payload,
+        headers={"Authorization": f"Bearer {project_key}"},
+    )
+    assert response.status_code == 403

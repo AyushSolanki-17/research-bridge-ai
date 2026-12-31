@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Sequence
 from datetime import datetime
+from math import isfinite
 from typing import Any
 from uuid import uuid4
 
@@ -36,6 +37,26 @@ from research_bridge_server.runs.store import RunStore
 
 logger = logging.getLogger(__name__)
 
+_ALLOWED_MANUAL_SOURCES = frozenset({NumberSource.TYPED_BY_PERSON, NumberSource.REPORTED_BY_AGENT})
+
+
+def _validate_result_value(value: object) -> str:
+    """Reject missing values and non-finite floats (NaN, Inf, -Inf)."""
+    if value is None or isinstance(value, bool):
+        raise RunInvalid("Every result needs a valid value.")
+    if isinstance(value, float) and not isfinite(value):
+        raise RunInvalid("Result value must be a finite number (not NaN or Inf).")
+    text = str(value).strip()
+    if not text:
+        raise RunInvalid("Every result needs a valid value.")
+    try:
+        parsed = float(text)
+    except ValueError:
+        return text
+    if not isfinite(parsed):
+        raise RunInvalid("Result value must be a finite number (not NaN or Inf).")
+    return text
+
 
 class RunService:
     """Runs of the person's organization, inside one transaction."""
@@ -63,6 +84,11 @@ class RunService:
     ) -> Sequence[Run]:
         """Return runs of a project filtered by experiment, ticket, and effective state."""
         self._projects.find(project_id)
+        if state is not None and state not in {item.value for item in RunState}:
+            raise RunInvalid(
+                f"Unknown run state {state!r}. "
+                "Use running, finished, failed, no_news, or not_valid."
+            )
         rows = self._store.list_run_rows(
             project_id,
             experiment_id=experiment_id,
@@ -100,6 +126,10 @@ class RunService:
             raise RunInvalid(f"A new run cannot start in state {state.value}.")
 
         sent_by = NumberSource(new.get("sent_by", NumberSource.TYPED_BY_PERSON))
+        if sent_by not in _ALLOWED_MANUAL_SOURCES:
+            raise RunInvalid(
+                "A typed run may only use sent_by 'typed_by_person' or 'reported_by_agent'."
+            )
         run_id = str(uuid4())
         number = self._store.next_number(project_id)
         ended_at = self._now if state in (RunState.FINISHED, RunState.FAILED) else None
@@ -127,13 +157,35 @@ class RunService:
             }
         )
 
-        for item in new.get("results", []):
+        self._add_initial_results(project_id, run_id, sent_by, new.get("results", []))
+        self._add_initial_files(project_id, run_id, new.get("files", []))
+        logger.info("run created", extra={"run_id": run_id, "project_id": project_id})
+        return self.find(run_id)
+
+    def _add_initial_results(
+        self,
+        project_id: str,
+        run_id: str,
+        default_source: NumberSource,
+        items: Sequence[Any],
+    ) -> None:
+        seen_names: set[str] = set()
+        for item in items:
             name = str(item.get("name", "")).strip()
             if not name:
                 raise RunInvalid("Every result needs a name.")
-            source = NumberSource(item.get("source", sent_by))
+            if name in seen_names:
+                raise RunInvalid(f"Duplicate result name {name!r} in one run.")
+            seen_names.add(name)
+            if "value" not in item:
+                raise RunInvalid(f"Result {name!r} needs a value.")
+            value_text = _validate_result_value(item["value"])
+            source = NumberSource(item.get("source", default_source))
+            if source not in _ALLOWED_MANUAL_SOURCES:
+                raise RunInvalid(
+                    f"Result {name!r} may only use source 'typed_by_person' or 'reported_by_agent'."
+                )
             result_id = str(uuid4())
-            value_text = str(item["value"])
             self._store.add_result_with_version(
                 {
                     "id": result_id,
@@ -158,7 +210,10 @@ class RunService:
                 },
             )
 
-        for file_item in new.get("files", []):
+    def _add_initial_files(self, project_id: str, run_id: str, items: Sequence[Any]) -> None:
+        for file_item in items:
+            if int(file_item["size"]) < 0:
+                raise RunInvalid(f"File {file_item['name']!r} cannot have a negative size.")
             self._store.add_file(
                 {
                     "id": str(uuid4()),
@@ -171,9 +226,6 @@ class RunService:
                     "created_at": self._now,
                 }
             )
-
-        logger.info("run created", extra={"run_id": run_id, "project_id": project_id})
-        return self.find(run_id)
 
     def list_events(
         self,
@@ -238,7 +290,7 @@ class RunService:
         self._store.add_result_version(
             result_id=result_row.id,
             version_id=str(uuid4()),
-            value=str(value),
+            value=_validate_result_value(value),
             source=source.value,
             reason=clean_reason,
             at=self._now,
@@ -265,6 +317,10 @@ class RunService:
         if not cleaned:
             raise RunInvalid("Include at least one run ID to compare.")
         rows = self._store.list_run_rows_by_ids(project_id, cleaned)
+        found_ids = {row.id for row in rows}
+        missing = [run_id for run_id in cleaned if run_id not in found_ids]
+        if missing:
+            raise RunNotFound(f"Run not found in this project: {', '.join(missing)}.")
         runs = self._build_runs(rows)
         return compute_comparison(runs)
 

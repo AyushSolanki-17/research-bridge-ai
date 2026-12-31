@@ -152,3 +152,48 @@ def test_another_organization_cannot_import(client, stranger, project):
         files={"file": ("run.rbrun", archive, "application/zip")},
     )
     assert response.status_code == 404
+
+
+def test_qa_import_validates_columns_dedupes_csv_and_refuses_utf16(client, project, ticket):
+    csv_data = b"lr,accuracy\n0.001,0.82\n"
+    bad_col = client.post(
+        f"/api/projects/{project['id']}/runs/import?ticket={ticket['id']}&results=zzz",
+        files={"file": ("results.csv", csv_data, "text/csv")},
+    )
+    assert bad_col.status_code == 422
+
+    first = client.post(
+        f"/api/projects/{project['id']}/runs/import"
+        f"?ticket={ticket['id']}&settings=lr&results=accuracy",
+        files={"file": ("results.csv", csv_data, "text/csv")},
+    )
+    assert first.status_code == 200
+    assert first.json()["new"] == 1
+    assert first.json()["already_there"] == 0
+
+    second = client.post(
+        f"/api/projects/{project['id']}/runs/import"
+        f"?ticket={ticket['id']}&settings=lr&results=accuracy",
+        files={"file": ("results.csv", csv_data, "text/csv")},
+    )
+    assert second.status_code == 200
+    assert second.json()["new"] == 0
+    assert second.json()["already_there"] == 1
+
+    utf16 = "lr,accuracy\n0.1,0.9\n".encode("utf-16")
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs/import?preview=true",
+            files={"file": ("utf16.csv", utf16, "text/csv")},
+        ).status_code
+        == 422
+    )
+
+    damaged_zip = b"PK\x03\x04corrupted"
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs/import",
+            files={"file": ("bad.rbrun", damaged_zip, "application/zip")},
+        ).status_code
+        == 422
+    )

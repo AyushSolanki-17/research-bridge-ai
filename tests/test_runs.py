@@ -370,3 +370,66 @@ def test_another_organization_sees_and_changes_nothing(client, stranger, project
         stranger.post(f"/api/runs/{run['id']}/invalidate", json={"reason": "nope"}).status_code
         == 404
     )
+
+
+def test_qa_fixes_validation_late_events_and_protected_corrections(client, project, clock):
+    ticket = make_ticket(client, project["id"])
+    # Missing result value or duplicate result name -> 422 (never 500).
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs",
+            json={"ticket": ticket["id"], "results": [{"name": "acc"}]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs",
+            json={
+                "ticket": ticket["id"],
+                "results": [{"name": "acc", "value": 1}, {"name": "acc", "value": 2}],
+            },
+        ).status_code
+        == 422
+    )
+    # Person cannot spoof counted_again or sent_by_script.
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs",
+            json={"ticket": ticket["id"], "sent_by": "counted_again"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs",
+            json={
+                "ticket": ticket["id"],
+                "results": [{"name": "acc", "value": 1, "source": "sent_by_script"}],
+            },
+        ).status_code
+        == 422
+    )
+    # Non-finite result and negative file size -> 422.
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs",
+            json={"ticket": ticket["id"], "results": [{"name": "acc", "value": "nan"}]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"/api/projects/{project['id']}/runs",
+            json={
+                "ticket": ticket["id"],
+                "files": [
+                    {"name": "a.bin", "size": -5, "sha256": "0" * 64, "place": "local://a.bin"}
+                ],
+            },
+        ).status_code
+        == 422
+    )
+    # Unknown state filter -> 422; unknown compare id -> 404.
+    assert client.get(f"/api/projects/{project['id']}/runs?state=zzz").status_code == 422
+    assert client.get(f"/api/projects/{project['id']}/runs/compare?ids=nope").status_code == 404

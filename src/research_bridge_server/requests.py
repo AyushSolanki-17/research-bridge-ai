@@ -82,6 +82,7 @@ class RequestGate:
             )(scope, receive, send)
             return
         if _receiving_body_too_large(scope, headers):
+            await _drain_body(receive, MAX_REQUEST_BYTES * 2)
             await error_answer(
                 413,
                 "Request body exceeds the 5 MB limit. Send smaller batches.",
@@ -112,6 +113,19 @@ def _receiving_body_too_large(scope: Scope, headers: Headers) -> bool:
         return int(raw) > MAX_REQUEST_BYTES
     except ValueError:
         return False
+
+
+async def _drain_body(receive: Receive, max_bytes: int) -> None:
+    """Read and discard request body up to max_bytes so clients receive the 413 cleanly."""
+    seen = 0
+    while seen < max_bytes:
+        message = await receive()
+        if message["type"] != "http.request":
+            break
+        chunk = message.get("body", b"")
+        seen += len(chunk)
+        if not message.get("more_body", False):
+            break
 
 
 def _why_refused(scope: Scope, public_address: PublicAddress | None) -> str:

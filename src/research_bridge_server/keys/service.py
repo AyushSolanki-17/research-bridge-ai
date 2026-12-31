@@ -12,6 +12,7 @@ from research_bridge_server.keys.errors import ScriptKeyInvalid, ScriptKeyNotFou
 from research_bridge_server.keys.models import (
     DEFAULT_KEY_DAYS,
     LAST_FOUR_LENGTH,
+    MAX_KEY_NAME_LENGTH,
     CreatedScriptKey,
     ScriptKey,
     generate_secret,
@@ -55,6 +56,10 @@ class ScriptKeyService:
         clean_name = name.strip()
         if not clean_name:
             raise ScriptKeyInvalid("A script key needs a name.")
+        if len(clean_name) > MAX_KEY_NAME_LENGTH:
+            raise ScriptKeyInvalid(
+                f"A script key name may be at most {MAX_KEY_NAME_LENGTH} characters."
+            )
         today = self._now.date()
         expiry = ends_on if ends_on is not None else today + timedelta(days=DEFAULT_KEY_DAYS)
         if expiry < today:

@@ -1,13 +1,20 @@
-"""Read Git commit and environment metadata without starting any program."""
+"""Read Git commit and changed files directly from .git without starting any program."""
 
 from __future__ import annotations
 
 import importlib.metadata
+import os
 import platform
 import socket
+import struct
 import sys
 from pathlib import Path
 from typing import Any
+
+_INDEX_HEADER_SIZE = 12
+_INDEX_ENTRY_FIXED_SIZE = 62
+_EXTENDED_FLAG_BIT = 0x4000
+_NAME_MASK = 0x0FFF
 
 
 def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list[str]]:
@@ -16,7 +23,82 @@ def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list
     if git_dir is None:
         return None, False, []
     commit = _read_head_commit(git_dir)
-    return commit, False, []
+    work_tree = _work_tree_for(git_dir)
+    changed = _read_modified_files_from_index(git_dir / "index", work_tree)
+    return commit, bool(changed), changed
+
+
+def _work_tree_for(git_dir: Path) -> Path:
+    if git_dir.name == ".git":
+        return git_dir.parent
+    return Path.cwd()
+
+
+def _read_modified_files_from_index(index_path: Path, work_tree: Path) -> list[str]:
+    """Compare Git index entries (DIRC v2/v3) against working tree stats without git."""
+    data = _read_dirc_bytes(index_path)
+    if data is None:
+        return []
+    version, entry_count = struct.unpack(">II", data[4:12])
+    if version not in (2, 3):
+        return []
+    changed: list[str] = []
+    pos = _INDEX_HEADER_SIZE
+    for _ in range(entry_count):
+        if pos + _INDEX_ENTRY_FIXED_SIZE > len(data):
+            break
+        rel_path, mtime_sec, file_size, pos = _parse_index_entry(data, pos, version)
+        if rel_path is None:
+            break
+        if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size):
+            changed.append(rel_path)
+    return changed
+
+
+def _read_dirc_bytes(index_path: Path) -> bytes | None:
+    if not index_path.is_file():
+        return None
+    try:
+        data = index_path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < _INDEX_HEADER_SIZE or data[:4] != b"DIRC":
+        return None
+    return data
+
+
+def _parse_index_entry(data: bytes, pos: int, version: int) -> tuple[str | None, int, int, int]:
+    header = struct.unpack(">IIIIIIIIII20sH", data[pos : pos + _INDEX_ENTRY_FIXED_SIZE])
+    mtime_sec = int(header[2])
+    file_size = int(header[9])
+    flags = int(header[11])
+    name_start = pos + _INDEX_ENTRY_FIXED_SIZE
+    if version == 3 and (flags & _EXTENDED_FLAG_BIT):  # noqa: PLR2004
+        name_start += 2
+    name_len = flags & _NAME_MASK
+    if name_len < _NAME_MASK:
+        raw_name = data[name_start : name_start + name_len]
+        entry_end = name_start + name_len
+    else:
+        nul_pos = data.find(b"\x00", name_start)
+        if nul_pos == -1:
+            return None, 0, 0, len(data)
+        raw_name = data[name_start:nul_pos]
+        entry_end = nul_pos
+    # Entries are padded with 1-8 NUL bytes to an 8-byte boundary.
+    entry_size = ((entry_end - pos) + 8) & ~7
+    rel_path = raw_name.decode("utf-8", errors="replace")
+    return rel_path, mtime_sec, file_size, pos + entry_size
+
+
+def _is_working_file_changed(path: Path, index_mtime_sec: int, index_size: int) -> bool:
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return True
+    if stat.st_size != index_size:
+        return True
+    return int(stat.st_mtime) != index_mtime_sec
 
 
 def _find_git_dir(start: Path) -> Path | None:

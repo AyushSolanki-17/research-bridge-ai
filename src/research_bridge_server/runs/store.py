@@ -18,6 +18,7 @@ from sqlalchemy import (
     Select,
     Table,
     Text,
+    case,
     func,
     insert,
     select,
@@ -234,14 +235,20 @@ class RunStore:
         state: str | None = None,
         ended_at: datetime | None = None,
     ) -> None:
-        """Advance last_signal_at (never backwards) and optionally update state/ended_at."""
+        """Advance last_signal_at (never backwards) and update state unless not_valid."""
         values: dict[str, Any] = {
             "last_signal_at": func.greatest(_runs.c.last_signal_at, last_signal_at)
         }
         if state is not None:
-            values["state"] = state
+            values["state"] = case(
+                (_runs.c.state == "not_valid", _runs.c.state),
+                else_=state,
+            )
         if ended_at is not None:
-            values["ended_at"] = ended_at
+            values["ended_at"] = case(
+                (_runs.c.state == "not_valid", _runs.c.ended_at),
+                else_=ended_at,
+            )
         self._connection.execute(
             update(_runs)
             .where(_runs.c.organization_id == self._organization_id)

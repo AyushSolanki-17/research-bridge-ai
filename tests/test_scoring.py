@@ -152,3 +152,32 @@ def test_another_organization_cannot_read_or_delete_answers(client, stranger, ti
     _send(client, [{"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"]}])
     assert stranger.get(f"/api/runs/{run_id}/answers").status_code == 404
     assert stranger.delete(f"/api/runs/{run_id}/answers").status_code == 404
+
+
+def test_qa_delete_answers_redacts_prediction_events_and_validates_only_param(client, ticket):
+    run_id = str(uuid4())
+    _send(
+        client,
+        [
+            {"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"]},
+            {
+                "run_id": run_id,
+                "number": 2,
+                "kind": "predictions",
+                "metric": "mae",
+                "sent_score": 2.5,
+                "rows": [{"document_id": "d1", "predicted": 3, "expected": 1}],
+            },
+            {"run_id": run_id, "number": 3, "kind": "result", "name": "mae", "value": 2.5},
+        ],
+    )
+    assert client.get(f"/api/runs/{run_id}/answers?only=zzz").status_code == 422
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["recount"]["sent"] == 2.5
+    assert run["recount"]["counted"] == 2.0
+    assert run["results"][0]["unit"] != "%"
+
+    assert client.delete(f"/api/runs/{run_id}/answers").status_code == 204
+    events = client.get(f"/api/runs/{run_id}/events?kind=predictions").json()
+    assert events[0]["payload"]["rows"] == []
+    assert events[0]["payload"]["answers_deleted"] is True

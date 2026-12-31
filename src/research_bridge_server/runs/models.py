@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from math import sqrt
+from math import isfinite, sqrt
 from typing import Any
 
 NO_NEWS_AFTER = timedelta(minutes=10)
@@ -205,11 +205,12 @@ def compute_warnings(
 
 
 def parse_float(value: str) -> float | None:
-    """Parse a string result into a float, or return None if not numeric."""
+    """Parse a finite string result into a float, or return None if not numeric."""
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError:
         return None
+    return parsed if isfinite(parsed) else None
 
 
 def wilson_interval_95(correct: int, total: int) -> ResultRange | None:

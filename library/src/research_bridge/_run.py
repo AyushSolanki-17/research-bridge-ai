@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import threading
 import time
 import uuid
 import warnings
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, TextIO
 
@@ -19,6 +21,9 @@ from research_bridge._sender import EVENTS_FILE, BackgroundSender, Transport, cl
 
 _warned_no_address = False
 _warned_predictions = False
+_INT32_MIN = -2_147_483_648
+_INT32_MAX = 2_147_483_647
+_PREDICTION_CHUNK_SIZE = 500
 
 
 def _is_primary_rank() -> bool:
@@ -28,6 +33,48 @@ def _is_primary_rank() -> bool:
         if value is not None and value.strip() not in ("", "0"):
             return False
     return True
+
+
+def _json_default(obj: object) -> object:
+    """Convert Path, Decimal, numpy scalars, and other common objects for JSON."""
+    if isinstance(obj, Path):
+        return str(obj)
+    if isinstance(obj, Decimal):
+        fval = float(obj)
+        return fval if math.isfinite(fval) else str(obj)
+    item = getattr(obj, "item", None)
+    if callable(item):
+        try:
+            return item()
+        except (TypeError, ValueError):
+            pass
+    return str(obj)
+
+
+def _normalize_metric_value(value: object) -> float | int | None:
+    """Return a finite JSON number (converting Decimal/numpy scalars), or None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, (float, Decimal)):
+        fval = float(value)
+        return fval if math.isfinite(fval) else None
+    item = getattr(value, "item", None)
+    if callable(item):
+        try:
+            return _normalize_metric_value(item())
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _normalize_step(step: int | None) -> int | None:
+    if step is None or isinstance(step, bool) or not isinstance(step, int):
+        return None
+    if not (_INT32_MIN <= step <= _INT32_MAX):
+        return None
+    return step
 
 
 class Run:
@@ -55,6 +102,7 @@ class Run:
         self._lock = threading.Lock()
         self._number = 0
         self._warned_write = False
+        self._warned_value = False
         self._handle: TextIO | None = None
         self._sender: BackgroundSender | None = None
         self._run_dir = resolve_base_dir(base_dir) / "runs" / self.id
@@ -109,6 +157,11 @@ class Run:
                 stacklevel=3,
             )
 
+    def _warn_value_once(self, message: str) -> None:
+        if not self._warned_value:
+            self._warned_value = True
+            warnings.warn(message, stacklevel=3)
+
     def _can_record(self) -> bool:
         return self._active and os.getpid() == self._owner_pid
 
@@ -125,29 +178,44 @@ class Run:
             }
             event.update(data)
             try:
-                self._handle.write(json.dumps(event, separators=(",", ":")) + "\n")
-            except OSError as error:
+                line = json.dumps(event, separators=(",", ":"), default=_json_default) + "\n"
+                self._handle.write(line)
+            except (OSError, TypeError, ValueError) as error:
                 self._warn_write_once(error)
                 return
         if self._sender is not None:
             self._sender.notify()
 
     def log(self, values: dict[str, Any], step: int | None = None) -> None:
-        """Append metric values quickly and return without waiting for the network."""
+        """Append finite metric values quickly and return without waiting for the network."""
         if not self._can_record() or self._handle is None:
             return
+        safe_step = _normalize_step(step)
+        if step is not None and safe_step is None:
+            self._warn_value_once(
+                f"Step {step!r} does not fit in a 32-bit integer and was omitted."
+            )
+        step_json = "null" if safe_step is None else str(safe_step)
         now = time.time()
         with self._lock:
             try:
                 lines: list[str] = []
                 for name, value in values.items():
+                    clean_value = _normalize_metric_value(value)
+                    if clean_value is None:
+                        self._warn_value_once(
+                            f"Metric {name!r} has non-finite or non-numeric value {value!r} "
+                            "and was skipped."
+                        )
+                        continue
                     self._number += 1
                     lines.append(
                         f'{{"run_id":"{self.id}","number":{self._number},"kind":"metric",'
-                        f'"name":{json.dumps(str(name))},"step":{json.dumps(step)},'
-                        f'"value":{json.dumps(value)},"ts":{now}}}\n'
+                        f'"name":{json.dumps(str(name))},"step":{step_json},'
+                        f'"value":{clean_value},"ts":{now}}}\n'
                     )
-                self._handle.write("".join(lines))
+                if lines:
+                    self._handle.write("".join(lines))
             except (OSError, TypeError, ValueError) as error:
                 self._warn_write_once(error)
                 return
@@ -164,11 +232,14 @@ class Run:
         total_count: int | None = None,
     ) -> None:
         """Record a final named result for this run."""
+        safe_value: object = _normalize_metric_value(value)
+        if safe_value is None:
+            safe_value = _json_default(value)
         self._write_event(
             "result",
             {
                 "name": str(name),
-                "value": value,
+                "value": safe_value,
                 "unit": unit,
                 "correct_count": correct_count,
                 "total_count": total_count,
@@ -200,7 +271,7 @@ class Run:
             },
         )
 
-    def predictions(
+    def predictions(  # noqa: PLR0913
         self,
         ids: Sequence[Any],
         predicted: Sequence[Any],
@@ -209,32 +280,44 @@ class Run:
         only_right_or_wrong: bool = False,
         metric: str | None = None,
         sent_score: float | None = None,
+        missing_ids: Sequence[Any] | None = None,
     ) -> None:
-        """Send predictions so the server can recount the score."""
+        """Send predictions in safe chunks so the server can recount the score."""
         global _warned_predictions
         if not self._can_record():
+            return
+        if not (len(ids) == len(predicted) == len(expected)):
+            warnings.warn(
+                "predictions() received lists of unequal length "
+                f"({len(ids)}, {len(predicted)}, {len(expected)}); nothing was silently truncated.",
+                stacklevel=2,
+            )
             return
         if not _warned_predictions:
             _warned_predictions = True
             mode = (
                 "only document IDs and right/wrong"
                 if only_right_or_wrong
-                else ("document IDs, predicted values, and expected values")
+                else "document IDs, predicted values, and expected values"
             )
             warnings.warn(
                 f"Research Bridge will send {mode} for score recounting.",
                 stacklevel=2,
             )
         rows = _build_prediction_rows(ids, predicted, expected, only_right_or_wrong)
-        self._write_event(
-            "predictions",
-            {
-                "only_right_or_wrong": only_right_or_wrong,
-                "metric": metric,
-                "sent_score": sent_score,
-                "rows": rows,
-            },
-        )
+        for doc_id in missing_ids or ():
+            rows.append({"document_id": str(doc_id), "missing": True})
+        for offset in range(0, len(rows), _PREDICTION_CHUNK_SIZE):
+            chunk = rows[offset : offset + _PREDICTION_CHUNK_SIZE]
+            self._write_event(
+                "predictions",
+                {
+                    "only_right_or_wrong": only_right_or_wrong,
+                    "metric": metric,
+                    "sent_score": sent_score,
+                    "rows": chunk,
+                },
+            )
 
     def finish(self, *, failed: bool = False, error: str | None = None) -> None:
         """Mark the run finished or failed, flush briefly, and close the file."""
@@ -266,9 +349,9 @@ class Run:
 
 
 def _build_prediction_rows(
-    ids: Iterable[Any],
-    predicted: Iterable[Any],
-    expected: Iterable[Any],
+    ids: Sequence[Any],
+    predicted: Sequence[Any],
+    expected: Sequence[Any],
     only_right_or_wrong: bool,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []

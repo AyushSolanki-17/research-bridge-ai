@@ -1,9 +1,11 @@
 """Import .rbrun archives, .jsonl, and .csv run files safely in memory."""
 
 import csv
+import hashlib
 import io
 import json
 import zipfile
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,6 +13,7 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 from pathlib import PurePosixPath
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import Request
 from sqlalchemy import Connection
@@ -20,13 +23,14 @@ from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.runs.errors import RunInvalid
 from research_bridge_server.runs.inputs import NewRun, NewRunResult
 from research_bridge_server.runs.models import NumberSource
-from research_bridge_server.runs.receive import ingest_events
+from research_bridge_server.runs.receive import ingest_events, validate_event_dict
 from research_bridge_server.runs.service import RunService
 from research_bridge_server.runs.store import RunStore
 
 MAX_UNPACKED_BYTES = 200 * 1024 * 1024
 ALLOWED_ARCHIVE_FILES = frozenset({"events.jsonl", "sent.offset", "manifest.json"})
 CHUNK_SIZE = 65_536
+_UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +85,15 @@ def _extract_multipart_file(content_type: str, body: bytes) -> tuple[str, bytes]
     return None
 
 
+def _decode_utf8_text(data: bytes) -> str:
+    if data.startswith(_UTF16_BOMS):
+        raise RunInvalid("File appears to be UTF-16. Save it as UTF-8 and try again.")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise RunInvalid("File is not valid UTF-8 text. Save it as UTF-8 and try again.") from error
+
+
 def import_run_file(
     scope: ImportScope,
     filename: str,
@@ -118,41 +131,53 @@ def _read_zip_entry_bounded(
         raise RunInvalid("Archive unpacks to more than 200 MB.")
     chunks: list[bytes] = []
     read_total = 0
-    with archive.open(info, "r") as handle:
-        while True:
-            chunk = handle.read(CHUNK_SIZE)
-            if not chunk:
-                break
-            read_total += len(chunk)
-            if read_total > remaining:
-                raise RunInvalid("Archive unpacks to more than 200 MB.")
-            chunks.append(chunk)
+    try:
+        with archive.open(info, "r") as handle:
+            while True:
+                chunk = handle.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                read_total += len(chunk)
+                if read_total > remaining:
+                    raise RunInvalid("Archive unpacks to more than 200 MB.")
+                chunks.append(chunk)
+    except (zipfile.BadZipFile, OSError, EOFError, zlib.error, RuntimeError) as error:
+        raise RunInvalid("This .rbrun archive is damaged and could not be read.") from error
     return b"".join(chunks)
 
 
-def _parse_events_jsonl(content: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    events: list[dict[str, Any]] = []
+def _parse_events_jsonl(
+    content: bytes,
+) -> tuple[list[tuple[int, dict[str, Any]]], list[dict[str, Any]]]:
+    text = _decode_utf8_text(content)
+    events: list[tuple[int, dict[str, Any]]] = []
     errors: list[dict[str, Any]] = []
-    for line_no, raw in enumerate(content.decode("utf-8", errors="replace").splitlines(), 1):
+    for line_no, raw in enumerate(text.splitlines(), 1):
         stripped = raw.strip()
         if not stripped:
             continue
+        if "\x00" in raw:
+            errors.append({"line": line_no, "message": "Line contains a NUL byte."})
+            continue
         try:
             item = json.loads(stripped)
-        except ValueError:
+        except (ValueError, RecursionError):
             errors.append({"line": line_no, "message": "Line is not valid JSON."})
             continue
-        if not isinstance(item, dict) or "run_id" not in item or "number" not in item:
-            errors.append({"line": line_no, "message": "Event needs run_id and number."})
+        validation_error = validate_event_dict(item)
+        if validation_error is not None:
+            errors.append({"line": line_no, "message": validation_error})
             continue
-        events.append(item)
+        events.append((line_no, item))
     return events, errors
 
 
-def _read_rbrun_events(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _read_rbrun_events(
+    data: bytes,
+) -> tuple[list[tuple[int, dict[str, Any]]], list[dict[str, Any]]]:
     try:
         archive = zipfile.ZipFile(io.BytesIO(data), "r")
-    except zipfile.BadZipFile as error:
+    except (zipfile.BadZipFile, OSError, EOFError, zlib.error, RuntimeError) as error:
         raise RunInvalid("This .rbrun file is not a valid zip archive.") from error
 
     events_bytes: bytes | None = None
@@ -172,42 +197,50 @@ def _read_rbrun_events(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str
 
 
 def _import_rbrun(scope: ImportScope, data: bytes, options: ImportOptions) -> dict[str, Any]:
-    events, errors = _read_rbrun_events(data)
+    numbered_events, errors = _read_rbrun_events(data)
     if options.preview:
         store = RunStore(scope.connection, scope.person.organization_id)
-        already = _count_existing_events(store, events)
+        already = _count_existing_and_duplicate_events(
+            store, [event for _, event in numbered_events]
+        )
         return {
             "kind": "rbrun",
             "preview": True,
             "columns": [],
-            "new": len(events) - already,
+            "new": len(numbered_events) - already,
             "already_there": already,
             "errors": errors,
         }
 
-    summary = ingest_events(
-        scope.connection,
-        scope.person.organization_id,
-        events,
-        allowed_project_id=scope.project_id,
-        now=scope.now,
-        created_by=scope.person.id,
-    )
-    if summary.status_code != 200:  # noqa: PLR2004
-        raise RunInvalid(" ".join(summary.errors))
-    for message in summary.errors:
-        errors.append({"line": None, "message": message})
+    accepted = 0
+    already = 0
+    for line_no, event in numbered_events:
+        summary = ingest_events(
+            scope.connection,
+            scope.person.organization_id,
+            [event],
+            allowed_project_id=scope.project_id,
+            now=scope.now,
+            created_by=scope.person.id,
+        )
+        if summary.status_code != 200:  # noqa: PLR2004
+            errors.append({"line": line_no, "message": " ".join(summary.errors)})
+            continue
+        accepted += summary.accepted
+        already += summary.duplicates
+        for message in summary.errors:
+            errors.append({"line": line_no, "message": message})
     return {
         "kind": "rbrun",
         "preview": False,
         "columns": [],
-        "new": summary.accepted,
-        "already_there": summary.duplicates,
+        "new": accepted,
+        "already_there": already,
         "errors": errors,
     }
 
 
-def _count_existing_events(store: RunStore, events: Sequence[dict[str, Any]]) -> int:
+def _count_existing_and_duplicate_events(store: RunStore, events: Sequence[dict[str, Any]]) -> int:
     seen_runs: dict[str, set[int]] = {}
     already = 0
     for event in events:
@@ -218,38 +251,53 @@ def _count_existing_events(store: RunStore, events: Sequence[dict[str, Any]]) ->
             seen_runs[run_id] = {int(row.number) for row in rows}
         if number in seen_runs[run_id]:
             already += 1
+        else:
+            seen_runs[run_id].add(number)
     return already
 
 
 def _read_csv_rows(
     data: bytes,
 ) -> tuple[list[str], list[tuple[int, dict[str, Any]]], list[dict[str, Any]]]:
-    text = data.decode("utf-8", errors="replace")
-    reader = csv.DictReader(io.StringIO(text))
-    columns = list(reader.fieldnames or [])
-    rows: list[tuple[int, dict[str, Any]]] = []
-    errors: list[dict[str, Any]] = []
-    for line_no, row in enumerate(reader, start=2):
-        if None in row:
-            errors.append({"line": line_no, "message": "Row has more columns than header."})
-            continue
-        rows.append((line_no, dict(row)))
+    text = _decode_utf8_text(data)
+    if "\x00" in text:
+        errors: list[dict[str, Any]] = []
+        for line_no, raw in enumerate(text.splitlines(), start=1):
+            if "\x00" in raw:
+                errors.append({"line": line_no, "message": "Line contains a NUL byte."})
+        return [], [], errors
+    try:
+        reader = csv.DictReader(io.StringIO(text))
+        columns = list(reader.fieldnames or [])
+        rows: list[tuple[int, dict[str, Any]]] = []
+        errors = []
+        for line_no, row in enumerate(reader, start=2):
+            if None in row:
+                errors.append({"line": line_no, "message": "Row has more columns than header."})
+                continue
+            rows.append((line_no, dict(row)))
+    except csv.Error as error:
+        raise RunInvalid(f"CSV file could not be read: {error}") from error
     return columns, rows, errors
 
 
 def _read_jsonl_rows(
     data: bytes,
 ) -> tuple[list[str], list[tuple[int, dict[str, Any]]], list[dict[str, Any]]]:
+    text = _decode_utf8_text(data)
     columns_seen: list[str] = []
     rows: list[tuple[int, dict[str, Any]]] = []
     errors: list[dict[str, Any]] = []
-    for line_no, raw in enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1):
+    for line_no, raw in enumerate(text.splitlines(), start=1):
         stripped = raw.strip()
         if not stripped:
             continue
+        if "\x00" in raw:
+            errors.append({"line": line_no, "message": "Line contains a NUL byte."})
+            continue
         try:
             item = json.loads(stripped)
-        except ValueError:
+        except (ValueError, RecursionError):
             errors.append({"line": line_no, "message": "Line is not valid JSON."})
             continue
         if not isinstance(item, dict):
@@ -260,6 +308,46 @@ def _read_jsonl_rows(
                 columns_seen.append(str(key))
         rows.append((line_no, item))
     return columns_seen, rows, errors
+
+
+def _validate_selected_columns(columns: Sequence[str], options: ImportOptions) -> None:
+    available = set(columns)
+    missing = [
+        col for col in (*options.setting_columns, *options.result_columns) if col not in available
+    ]
+    if missing:
+        raise RunInvalid(f"Unknown column(s): {', '.join(missing)}.")
+
+
+def _tabular_run_fingerprint(
+    project_id: str,
+    options: ImportOptions,
+    settings: dict[str, Any],
+    results: list[NewRunResult],
+) -> str:
+    canonical = json.dumps(
+        {
+            "project_id": project_id,
+            "ticket": options.ticket,
+            "experiment": options.experiment,
+            "settings": settings,
+            "results": results,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return str(uuid5(NAMESPACE_URL, f"research-bridge:import:{digest}"))
+
+
+def _existing_tabular_fingerprints(store: RunStore, project_id: str) -> set[str]:
+    existing: set[str] = set()
+    for row in store.list_run_rows(project_id):
+        env = row.environment
+        if isinstance(env, dict) and isinstance(env.get("import_fingerprint"), str):
+            existing.add(env["import_fingerprint"])
+    return existing
 
 
 def _import_tabular(
@@ -280,7 +368,12 @@ def _import_tabular(
             "errors": errors,
         }
 
+    _validate_selected_columns(columns, options)
+    store = RunStore(scope.connection, scope.person.organization_id)
+    seen = _existing_tabular_fingerprints(store, scope.project_id)
     created = 0
+    already = 0
+
     for line_no, row in rows:
         settings = {col: row[col] for col in options.setting_columns if col in row}
         results: list[NewRunResult] = [
@@ -292,15 +385,21 @@ def _import_tabular(
             for col in options.result_columns
             if col in row and row[col] not in (None, "")
         ]
+        fingerprint = _tabular_run_fingerprint(scope.project_id, options, settings, results)
+        if fingerprint in seen:
+            already += 1
+            continue
         new_run: NewRun = {
             "ticket": options.ticket,
             "experiment": options.experiment,
             "settings": settings,
+            "environment": {"import_fingerprint": fingerprint},
             "results": results,
             "sent_by": NumberSource.TYPED_BY_PERSON,
         }
         try:
             scope.runs.create(scope.project_id, new_run)
+            seen.add(fingerprint)
             created += 1
         except RunInvalid as error:
             errors.append({"line": line_no, "message": str(error)})
@@ -310,6 +409,6 @@ def _import_tabular(
         "preview": False,
         "columns": columns,
         "new": created,
-        "already_there": 0,
+        "already_there": already,
         "errors": errors,
     }

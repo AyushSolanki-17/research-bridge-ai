@@ -109,3 +109,72 @@ def test_wrong_key_and_other_project_are_refused(client, project, ticket):
         headers={"Authorization": f"Bearer {other_key}"},
     )
     assert cross.status_code == 403
+
+
+def test_qa_malformed_otlp_payloads_never_500_and_late_events_respect_corrections(
+    client, project, ticket
+):
+    bad_payloads = [
+        {"resourceLogs": 5},
+        {
+            "resourceLogs": [
+                {
+                    "scopeLogs": [
+                        {
+                            "logRecords": [
+                                {
+                                    "attributes": [
+                                        {"key": "run_id", "value": {"stringValue": "r1"}},
+                                        {"key": "number", "value": {"stringValue": "abc"}},
+                                        {"key": "kind", "value": {"stringValue": "start"}},
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        encode_otlp_logs([{"run_id": "r1", "number": 1, "kind": "start", "settings": [1]}]),
+        encode_otlp_logs([{"run_id": "r1", "number": 1, "kind": "start", "changed_files": 5}]),
+        encode_otlp_logs([{"run_id": "r1", "number": 1, "kind": "file", "size": "big"}]),
+        encode_otlp_logs([{"run_id": "r1", "number": 1, "kind": "predictions", "rows": 5}]),
+    ]
+    for bad in bad_payloads:
+        resp = client.post("/api/otlp/v1/logs", json=bad)
+        assert 400 <= resp.status_code < 500, (bad, resp.status_code, resp.text)
+
+    # Correction and not_valid must survive later script result/finish events.
+    run_id = str(uuid4())
+    client.post(
+        "/api/otlp/v1/logs",
+        json=encode_otlp_logs(
+            [
+                {"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"]},
+                {"run_id": run_id, "number": 2, "kind": "result", "name": "acc", "value": "80"},
+            ]
+        ),
+    )
+    assert (
+        client.post(
+            f"/api/runs/{run_id}/correct",
+            json={"result": "acc", "value": "70", "reason": "Fixed split"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(f"/api/runs/{run_id}/invalidate", json={"reason": "Bad seed"}).status_code
+        == 200
+    )
+    client.post(
+        "/api/otlp/v1/logs",
+        json=encode_otlp_logs(
+            [
+                {"run_id": run_id, "number": 3, "kind": "result", "name": "acc", "value": "81.4"},
+                {"run_id": run_id, "number": 4, "kind": "finish"},
+            ]
+        ),
+    )
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert run["state"] == "not_valid"
+    assert run["results"][0]["value"] == "70"

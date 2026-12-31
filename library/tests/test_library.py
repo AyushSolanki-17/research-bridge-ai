@@ -169,3 +169,39 @@ def test_full_disk_warns_once_and_never_raises(tmp_path, monkeypatch):
 
     disk_warnings = [w for w in caught if "could not write" in str(w.message)]
     assert len(disk_warnings) == 1
+
+
+def test_qa_library_handles_path_decimal_nan_and_partial_lines(tmp_path):
+    from decimal import Decimal
+
+    with warnings.catch_warnings(record=True):
+        warnings.simplefilter("always")
+        with rb.start(
+            "LDM-1",
+            config={"out": tmp_path / "out"},
+            base_dir=tmp_path,
+        ) as run:
+            run.log({"dec": Decimal("1.5"), "bad": float("nan")}, step=1)
+            run.result("score", Decimal("2.25"))
+
+    lines = [
+        json.loads(line)
+        for line in (tmp_path / "runs" / run.id / "events.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    metrics = [e for e in lines if e["kind"] == "metric"]
+    assert len(metrics) == 1
+    assert metrics[0]["name"] == "dec"
+    assert metrics[0]["value"] == 1.5
+    results = [e for e in lines if e["kind"] == "result"]
+    assert results[0]["value"] == 2.25
+
+    # Half-written line is never skipped by _read_unsent_batch.
+    from research_bridge._sender import _read_unsent_batch
+
+    partial = tmp_path / "partial.jsonl"
+    partial.write_text('{"n":1}\n{"n":2', encoding="utf-8")
+    batch, next_line = _read_unsent_batch(partial, 0)
+    assert batch == [{"n": 1}]
+    assert next_line == 1
