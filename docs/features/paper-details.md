@@ -10,7 +10,8 @@ Show one paper: title, year, authors, venue, abstract, citation count, retractio
 
 - A missing value stays `None`. A citation count of `0` means OpenAlex reported zero.
 - `retracted` repeats what OpenAlex says. No mark does not prove a paper is sound.
-- `fetched_at` is when we loaded the record, which can be up to 7 days ago.
+- `source` is always `OpenAlex` and `record_id` is the OpenAlex ID of the record (`id`).
+- `fetched_at` is the ISO 8601 UTC time when we loaded the record, which can be up to 7 days ago.
 
 ## Checks
 

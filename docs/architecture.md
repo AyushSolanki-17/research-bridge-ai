@@ -1,14 +1,15 @@
 # Architecture
 
 ```text
-web request --> api.py --> openalex.py --> OpenAlex
-                               |
-                               `--> cache.py (one SQLite file)
+web request --> api.py --> citation_map.py --> openalex.py --> OpenAlex
+                  |                                 ^  |
+                  `---- search, papers, lists ------'  `--> cache.py (one SQLite file)
 ```
 
 | File | Job |
 |---|---|
 | `src/research_bridge/openalex.py` | Builds OpenAlex requests, turns answers into papers, handles errors |
+| `src/research_bridge/citation_map.py` | Follows citations for one to three steps and says why it stopped |
 | `src/research_bridge/cache.py` | Saves answers for 7 days |
 | `src/research_bridge/api.py` | Web routes and settings. Can also serve the built web app |
 
@@ -28,6 +29,7 @@ web request --> api.py --> openalex.py --> OpenAlex
 | `GET /api/papers/{id}` | One paper with its abstract and reference IDs |
 | `GET /api/papers/{id}/references` | `{total, papers}`, papers it cites |
 | `GET /api/papers/{id}/citations?page=` | `{total, papers}`, papers that cite it, 50 per page |
+| `GET /api/papers/{id}/map?direction=&steps=&limit=` | Papers and links up to 3 steps away. See [citation map](features/citation-map.md) |
 
 Errors return `{detail}` with a plain message: 404 for an unknown paper, 422 for bad input, 429 when OpenAlex limits requests and 502 when it fails. For 422, `detail` is FastAPI's list of problems.
 

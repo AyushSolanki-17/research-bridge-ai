@@ -9,6 +9,7 @@ List the papers a paper cites, and the papers that cite it. Both show the most c
 
 ## Rules and limits
 
+- Every paper in both lists carries `source` (`OpenAlex`), `record_id` (its OpenAlex ID) and `fetched_at` (ISO 8601 UTC time when it was fetched, preserved from cache).
 - OpenAlex does not return some of the papers it lists. `total` counts all of them, so the difference shows how many are missing.
 - An empty list can mean that the OpenAlex record is incomplete.
 - Citations stop at page 200, because OpenAlex stops at 10,000 results.
