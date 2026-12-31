@@ -58,6 +58,7 @@ class HistoryLine:
     kind: ChangeKind
     text: str
     changes: tuple[FieldChange, ...] = ()
+    person_name: str = "You"
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,11 +17,11 @@ One person plans projects, tickets and sprints on their own computer, without si
 2. [`settings.py`](../../src/research_bridge_server/settings.py) reads the environment and refuses to start in the wrong place.
 3. [`api.py`](../../src/research_bridge_server/api.py) puts the application together, with the paper routes of [`api.py`](../../src/research_bridge_server/papers/routes.py).
 4. Every request passes [`requests.py`](../../src/research_bridge_server/requests.py). It gives an ID, refuses strangers, answers unexpected errors and logs one line.
-5. A route gets the person from [`accounts`](../../src/research_bridge_server/accounts/person.py) and passes it to a service. It is always the same person and organization.
+5. A route gets the person from [`accounts`](../../src/research_bridge_server/accounts/person.py) and passes it to a service. In personal mode it is always the same person and organization.
 
 | Setting | Meaning |
 |---|---|
-| `APP_MODE` | Must be `personal`. `make start` sets it |
+| `APP_MODE` | `personal` here, set by `make start`. For passwords and other computers see [server mode](server-mode.md) |
 | `DATABASE_URL` | The database. The Makefile names the local one |
 | `WEB_DIR` | Optional folder with a built static web app, served at every address that is not `/api` |
 | `OPENALEX_API_KEY`, `CACHE_FILE` | As for [paper search](search.md) |
@@ -41,7 +41,7 @@ Every error of a project or ticket is `{"detail": "...", "request_id": "..."}`. 
 
 ## Rules and limits
 
-- It refuses to start without `APP_MODE=personal`, and when Cloud Run's `K_SERVICE` is set.
+- It refuses to start without `APP_MODE`, and in personal mode and when Cloud Run's `K_SERVICE` is set.
 - It listens on 127.0.0.1 only, and refuses other computers and other host names.
 - A change must come from the app's own address. A program that sends no `Origin`, such as `curl`, is accepted.
 - Every program on this computer can use it. There is no password.

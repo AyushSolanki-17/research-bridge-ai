@@ -29,6 +29,8 @@ Done when:
 - Installing it in an empty environment works with and without the `server` extra.
 - The README explains how to run the server together with the web app.
 
+Passwords for a shared server, two roles and invitations are done. See [server mode](features/server-mode.md).
+
 ## Not planned here
 
-AI models, user accounts and stored PDFs. The workspace is for one person without sign-in. Add a new area only after its public scope is agreed and written in this file.
+AI models and stored PDFs. Add a new area only after its public scope is agreed and written in this file.

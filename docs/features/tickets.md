@@ -5,7 +5,7 @@ A person plans work as tickets, groups them in sprints, and moves each ticket on
 | Address | Does |
 |---|---|
 | `GET`, `POST /api/projects/{id}/tickets` | List, with the filters `side`, `state`, `sprint` and `can_start`, or add |
-| `GET`, `PATCH /api/tickets/{id}` | Show with its history, or change fields |
+| `GET`, `PATCH /api/tickets/{id}` | Show with its history, which names who did each change (`You` in personal mode), or change fields |
 | `POST /api/tickets/{id}/move` | `{to, before, version}`: one step, or another place in the column |
 | `POST`, `DELETE /api/tickets/{id}/block` | Say why it cannot go on, or let it go on |
 | `GET`, `POST /api/projects/{id}/sprints` | List in order, or add |
