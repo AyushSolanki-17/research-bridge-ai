@@ -4,22 +4,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Column, Connection, DateTime, MetaData, Table, Text, insert, select
+from sqlalchemy import Connection, insert, select
 
-_METADATA = MetaData()
-
-COMMENTS = Table(
-    "ticket_comments",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("ticket_id", Text, nullable=False),
-    Column("author_id", Text, nullable=False),
-    Column("text", Text, nullable=False),
-    Column("kind", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-)
+from research_bridge_server.database.tables.comments import ticket_comments_table
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +50,7 @@ class CommentStore:
             created_at=now,
         )
         self._conn.execute(
-            insert(COMMENTS).values(
+            insert(ticket_comments_table).values(
                 id=item.id,
                 organization_id=self._org,
                 project_id=item.project_id,
@@ -80,12 +67,14 @@ class CommentStore:
         """Return comments for one ticket, newest first."""
         rows = (
             self._conn.execute(
-                select(COMMENTS)
+                select(ticket_comments_table)
                 .where(
-                    COMMENTS.c.organization_id == self._org,
-                    COMMENTS.c.ticket_id == ticket_id,
+                    ticket_comments_table.c.organization_id == self._org,
+                    ticket_comments_table.c.ticket_id == ticket_id,
                 )
-                .order_by(COMMENTS.c.created_at.desc(), COMMENTS.c.id.desc())
+                .order_by(
+                    ticket_comments_table.c.created_at.desc(), ticket_comments_table.c.id.desc()
+                )
             )
             .mappings()
             .all()

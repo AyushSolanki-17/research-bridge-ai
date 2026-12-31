@@ -9,85 +9,25 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import (
-    Boolean,
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
     Row,
-    Table,
-    Text,
     delete,
     func,
     insert,
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 
+from research_bridge_server.database.tables.runs import (
+    run_answers_table,
+    run_events_table,
+    run_result_versions_table,
+    run_results_table,
+    runs_table,
+)
 from research_bridge_server.runs.errors import RunInvalid
 from research_bridge_server.runs.models import NumberSource
 from research_bridge_server.runs.store import RunStore
-
-_metadata = MetaData()
-
-_answers = Table(
-    "run_answer",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("run_id", Text),
-    Column("document_id", Text),
-    Column("sequence", Integer),
-    Column("predicted", Text),
-    Column("expected", Text),
-    Column("is_right", Boolean),
-    Column("is_repeated", Boolean),
-    Column("is_missing", Boolean),
-    Column("created_at", DateTime(timezone=True)),
-)
-
-_events = Table(
-    "run_event",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("run_id", Text),
-    Column("kind", Text),
-    Column("payload", JSONB),
-)
-
-_results = Table(
-    "run_result",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("run_id", Text),
-    Column("name", Text),
-    Column("value", Text),
-    Column("source", Text),
-)
-
-_result_versions = Table(
-    "run_result_version",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("result_id", Text),
-    Column("version_number", Integer),
-    Column("value", Text),
-    Column("source", Text),
-)
-
-_runs = Table(
-    "run",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("recount", JSONB),
-)
 
 SUPPORTED_METRICS = frozenset({"accuracy", "macro_f1", "exact_match", "mae", "mean_absolute_error"})
 PERCENT_METRICS = frozenset({"accuracy", "exact_match", "macro_f1"})
@@ -259,11 +199,11 @@ def _find_script_sent_value(
 ) -> float | None:
     """Return the original script-sent value for a result, ignoring counted_again versions."""
     row = connection.execute(
-        select(_result_versions.c.value)
-        .where(_result_versions.c.organization_id == organization_id)
-        .where(_result_versions.c.result_id == result_id)
-        .where(_result_versions.c.source != NumberSource.COUNTED_AGAIN.value)
-        .order_by(_result_versions.c.version_number.asc())
+        select(run_result_versions_table.c.value)
+        .where(run_result_versions_table.c.organization_id == organization_id)
+        .where(run_result_versions_table.c.result_id == result_id)
+        .where(run_result_versions_table.c.source != NumberSource.COUNTED_AGAIN.value)
+        .order_by(run_result_versions_table.c.version_number.asc())
         .limit(1)
     ).first()
     return _as_float(row.value) if row is not None else None
@@ -281,10 +221,10 @@ def _pick_result_name(
     names = [
         str(row[0])
         for row in connection.execute(
-            select(_results.c.name)
-            .where(_results.c.organization_id == organization_id)
-            .where(_results.c.run_id == run_id)
-            .order_by(_results.c.name.asc())
+            select(run_results_table.c.name)
+            .where(run_results_table.c.organization_id == organization_id)
+            .where(run_results_table.c.run_id == run_id)
+            .order_by(run_results_table.c.name.asc())
         ).all()
     ]
     if len(names) == 1:
@@ -304,9 +244,9 @@ def record_predictions_and_recount(
     only_rw = bool(event.get("only_right_or_wrong", False))
     current_max = int(
         connection.scalar(
-            select(func.coalesce(func.max(_answers.c.sequence), 0))
-            .where(_answers.c.organization_id == scope.organization_id)
-            .where(_answers.c.run_id == scope.run_id)
+            select(func.coalesce(func.max(run_answers_table.c.sequence), 0))
+            .where(run_answers_table.c.organization_id == scope.organization_id)
+            .where(run_answers_table.c.run_id == scope.run_id)
         )
         or 0
     )
@@ -342,7 +282,7 @@ def record_predictions_and_recount(
             }
         )
     if to_insert:
-        connection.execute(insert(_answers), to_insert)
+        connection.execute(insert(run_answers_table), to_insert)
 
     if event.get("more") is True:  # the script has more answers of this call to send
         return {}
@@ -372,18 +312,18 @@ def maybe_recount_after_result(
     """If answers arrived before the result event, recount now against the script score."""
     answer_count = int(
         connection.scalar(
-            select(func.count(_answers.c.id))
-            .where(_answers.c.organization_id == scope.organization_id)
-            .where(_answers.c.run_id == scope.run_id)
+            select(func.count(run_answers_table.c.id))
+            .where(run_answers_table.c.organization_id == scope.organization_id)
+            .where(run_answers_table.c.run_id == scope.run_id)
         )
         or 0
     )
     if answer_count == 0:
         return
     previous = connection.scalar(
-        select(_runs.c.recount)
-        .where(_runs.c.organization_id == scope.organization_id)
-        .where(_runs.c.id == scope.run_id)
+        select(runs_table.c.recount)
+        .where(runs_table.c.organization_id == scope.organization_id)
+        .where(runs_table.c.id == scope.run_id)
     )
     is_other_score = isinstance(previous, dict) and previous.get("name") != result_name
     if is_other_score and result_name.lower() not in SUPPORTED_METRICS:
@@ -399,10 +339,10 @@ def maybe_recount_after_result(
 
 def _load_answer_items(connection: Connection, scope: RecountScope) -> list[AnswerItem]:
     db_rows = connection.execute(
-        select(_answers)
-        .where(_answers.c.organization_id == scope.organization_id)
-        .where(_answers.c.run_id == scope.run_id)
-        .order_by(_answers.c.sequence.asc())
+        select(run_answers_table)
+        .where(run_answers_table.c.organization_id == scope.organization_id)
+        .where(run_answers_table.c.run_id == scope.run_id)
+        .order_by(run_answers_table.c.sequence.asc())
     ).all()
     return [
         AnswerItem(
@@ -482,10 +422,10 @@ def recount_run_answers(
     dedup = deduplicate_answers(items)
     if dedup.repeated_ids:
         connection.execute(
-            update(_answers)
-            .where(_answers.c.organization_id == scope.organization_id)
-            .where(_answers.c.run_id == scope.run_id)
-            .where(_answers.c.id.in_(list(dedup.repeated_ids)))
+            update(run_answers_table)
+            .where(run_answers_table.c.organization_id == scope.organization_id)
+            .where(run_answers_table.c.run_id == scope.run_id)
+            .where(run_answers_table.c.id.in_(list(dedup.repeated_ids)))
             .values(is_repeated=True)
         )
 
@@ -498,9 +438,9 @@ def recount_run_answers(
         )
     if effective_sent is None:
         previous_recount = connection.scalar(
-            select(_runs.c.recount)
-            .where(_runs.c.organization_id == scope.organization_id)
-            .where(_runs.c.id == scope.run_id)
+            select(runs_table.c.recount)
+            .where(runs_table.c.organization_id == scope.organization_id)
+            .where(runs_table.c.id == scope.run_id)
         )
         if isinstance(previous_recount, dict) and previous_recount.get("sent") is not None:
             effective_sent = _as_float(previous_recount.get("sent"))
@@ -526,9 +466,9 @@ def recount_run_answers(
         recount_summary["message"] = message
 
     connection.execute(
-        update(_runs)
-        .where(_runs.c.organization_id == scope.organization_id)
-        .where(_runs.c.id == scope.run_id)
+        update(runs_table)
+        .where(runs_table.c.organization_id == scope.organization_id)
+        .where(runs_table.c.id == scope.run_id)
         .values(recount=recount_summary)
     )
 
@@ -571,17 +511,19 @@ def list_run_answers(
     if only is not None and only not in ALLOWED_ANSWER_FILTERS:
         raise RunInvalid(f"Unknown answer filter {only!r}. Use repeated, wrong, or missing.")
     query = (
-        select(_answers)
-        .where(_answers.c.organization_id == organization_id)
-        .where(_answers.c.run_id == run_id)
+        select(run_answers_table)
+        .where(run_answers_table.c.organization_id == organization_id)
+        .where(run_answers_table.c.run_id == run_id)
     )
     if only == "repeated":
-        query = query.where(_answers.c.is_repeated.is_(True))
+        query = query.where(run_answers_table.c.is_repeated.is_(True))
     elif only == "wrong":
-        query = query.where(_answers.c.is_right.is_(False)).where(_answers.c.is_repeated.is_(False))
+        query = query.where(run_answers_table.c.is_right.is_(False)).where(
+            run_answers_table.c.is_repeated.is_(False)
+        )
     elif only == "missing":
-        query = query.where(_answers.c.is_missing.is_(True))
-    rows = connection.execute(query.order_by(_answers.c.sequence.asc())).all()
+        query = query.where(run_answers_table.c.is_missing.is_(True))
+    rows = connection.execute(query.order_by(run_answers_table.c.sequence.asc())).all()
     return [
         {
             "id": row.id,
@@ -600,25 +542,25 @@ def list_run_answers(
 def delete_run_answers(connection: Connection, organization_id: str, run_id: str) -> int:
     """Delete private answer rows and redact prediction payloads in run_event."""
     result = connection.execute(
-        delete(_answers)
-        .where(_answers.c.organization_id == organization_id)
-        .where(_answers.c.run_id == run_id)
+        delete(run_answers_table)
+        .where(run_answers_table.c.organization_id == organization_id)
+        .where(run_answers_table.c.run_id == run_id)
     )
     # Remove raw predicted/expected answers from stored prediction event payloads too.
     event_rows = connection.execute(
-        select(_events.c.id, _events.c.payload)
-        .where(_events.c.organization_id == organization_id)
-        .where(_events.c.run_id == run_id)
-        .where(_events.c.kind == "predictions")
+        select(run_events_table.c.id, run_events_table.c.payload)
+        .where(run_events_table.c.organization_id == organization_id)
+        .where(run_events_table.c.run_id == run_id)
+        .where(run_events_table.c.kind == "predictions")
     ).all()
     for row in event_rows:
         payload = dict(row.payload or {})
         payload["rows"] = []
         payload["answers_deleted"] = True
         connection.execute(
-            update(_events)
-            .where(_events.c.organization_id == organization_id)
-            .where(_events.c.id == row.id)
+            update(run_events_table)
+            .where(run_events_table.c.organization_id == organization_id)
+            .where(run_events_table.c.id == row.id)
             .values(payload=payload)
         )
     return int(result.rowcount or 0)

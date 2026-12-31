@@ -5,22 +5,18 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
     Row,
     Select,
-    Table,
-    Text,
     insert,
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_skip
 
+from research_bridge_server.database.tables.decisions import decisions_table
+from research_bridge_server.database.tables.hypotheses import hypotheses_table
+from research_bridge_server.database.tables.questions import questions_table
 from research_bridge_server.research.models import (
     Decision,
     Hypothesis,
@@ -30,56 +26,7 @@ from research_bridge_server.research.models import (
     RefusedOption,
 )
 
-_metadata = MetaData()
-
 # The migrations own the full definition. This names only what the queries use.
-_questions = Table(
-    "questions",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("text", Text),
-    Column("state", Text),
-    Column("scope", Text),
-    Column("field", Text),
-    Column("expected_output", Text),
-    Column("assumptions", Text),
-    Column("answer", Text),
-    Column("dropped_because", Text),
-    Column("version", Integer),
-    Column("created_at", DateTime(timezone=True)),
-    Column("created_by", Text),
-)
-
-_hypotheses = Table(
-    "hypotheses",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("question_id", Text),
-    Column("text", Text),
-    Column("state", Text),
-    Column("version", Integer),
-    Column("created_at", DateTime(timezone=True)),
-    Column("created_by", Text),
-)
-
-_decisions = Table(
-    "decisions",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("question_id", Text),
-    Column("text", Text),
-    Column("reason", Text),
-    Column("refused", JSONB),
-    Column("decided_by", Text),
-    Column("decided_on", DateTime(timezone=True)),
-    Column("replaces", Text),
-)
 
 
 class ResearchStore:
@@ -92,19 +39,19 @@ class ResearchStore:
     def list_questions(self, project_id: str) -> Sequence[Question]:
         """Return every research question of a project, newest first."""
         query = (
-            select(_questions)
-            .where(_questions.c.organization_id == self._organization_id)
-            .where(_questions.c.project_id == project_id)
-            .order_by(_questions.c.created_at.desc(), _questions.c.id.desc())
+            select(questions_table)
+            .where(questions_table.c.organization_id == self._organization_id)
+            .where(questions_table.c.project_id == project_id)
+            .order_by(questions_table.c.created_at.desc(), questions_table.c.id.desc())
         )
         return [_to_question(row) for row in self._connection.execute(query)]
 
     def find_question(self, question_id: str, *, lock: bool = False) -> Question | None:
         """Return one research question, or None if missing in this organization."""
         query: Select[tuple[Any, ...]] = (
-            select(_questions)
-            .where(_questions.c.organization_id == self._organization_id)
-            .where(_questions.c.id == question_id)
+            select(questions_table)
+            .where(questions_table.c.organization_id == self._organization_id)
+            .where(questions_table.c.id == question_id)
         )
         row = self._connection.execute(query.with_for_update() if lock else query).first()
         return _to_question(row) if row else None
@@ -112,7 +59,7 @@ class ResearchStore:
     def add_question(self, question: Question, created_by: str, created_at: datetime) -> None:
         """Save a new research question."""
         self._connection.execute(
-            insert(_questions).values(
+            insert(questions_table).values(
                 id=question.id,
                 organization_id=self._organization_id,
                 project_id=question.project_id,
@@ -133,10 +80,10 @@ class ResearchStore:
     def save_question(self, question: Question, expected_version: int) -> bool:
         """Write a changed research question. Returns False if the version is old."""
         result = self._connection.execute(
-            update(_questions)
-            .where(_questions.c.organization_id == self._organization_id)
-            .where(_questions.c.id == question.id)
-            .where(_questions.c.version == expected_version)
+            update(questions_table)
+            .where(questions_table.c.organization_id == self._organization_id)
+            .where(questions_table.c.id == question.id)
+            .where(questions_table.c.version == expected_version)
             .values(
                 text=question.text,
                 state=question.state,
@@ -154,19 +101,19 @@ class ResearchStore:
     def list_hypotheses(self, project_id: str) -> Sequence[Hypothesis]:
         """Return every hypothesis of a project, newest first."""
         query = (
-            select(_hypotheses)
-            .where(_hypotheses.c.organization_id == self._organization_id)
-            .where(_hypotheses.c.project_id == project_id)
-            .order_by(_hypotheses.c.created_at.desc(), _hypotheses.c.id.desc())
+            select(hypotheses_table)
+            .where(hypotheses_table.c.organization_id == self._organization_id)
+            .where(hypotheses_table.c.project_id == project_id)
+            .order_by(hypotheses_table.c.created_at.desc(), hypotheses_table.c.id.desc())
         )
         return [_to_hypothesis(row) for row in self._connection.execute(query)]
 
     def find_hypothesis(self, hypothesis_id: str, *, lock: bool = False) -> Hypothesis | None:
         """Return one hypothesis, or None if missing in this organization."""
         query: Select[tuple[Any, ...]] = (
-            select(_hypotheses)
-            .where(_hypotheses.c.organization_id == self._organization_id)
-            .where(_hypotheses.c.id == hypothesis_id)
+            select(hypotheses_table)
+            .where(hypotheses_table.c.organization_id == self._organization_id)
+            .where(hypotheses_table.c.id == hypothesis_id)
         )
         row = self._connection.execute(query.with_for_update() if lock else query).first()
         return _to_hypothesis(row) if row else None
@@ -174,7 +121,7 @@ class ResearchStore:
     def add_hypothesis(self, hypothesis: Hypothesis, created_by: str, created_at: datetime) -> None:
         """Save a new hypothesis."""
         self._connection.execute(
-            insert(_hypotheses).values(
+            insert(hypotheses_table).values(
                 id=hypothesis.id,
                 organization_id=self._organization_id,
                 project_id=hypothesis.project_id,
@@ -190,10 +137,10 @@ class ResearchStore:
     def save_hypothesis(self, hypothesis: Hypothesis, expected_version: int) -> bool:
         """Write a changed hypothesis. Returns False if the version is old."""
         result = self._connection.execute(
-            update(_hypotheses)
-            .where(_hypotheses.c.organization_id == self._organization_id)
-            .where(_hypotheses.c.id == hypothesis.id)
-            .where(_hypotheses.c.version == expected_version)
+            update(hypotheses_table)
+            .where(hypotheses_table.c.organization_id == self._organization_id)
+            .where(hypotheses_table.c.id == hypothesis.id)
+            .where(hypotheses_table.c.version == expected_version)
             .values(
                 text=hypothesis.text,
                 state=hypothesis.state,
@@ -205,10 +152,10 @@ class ResearchStore:
     def list_decisions(self, project_id: str) -> Sequence[Decision]:
         """Return every decision of a project, newest first."""
         query = (
-            select(_decisions)
-            .where(_decisions.c.organization_id == self._organization_id)
-            .where(_decisions.c.project_id == project_id)
-            .order_by(_decisions.c.decided_on.desc(), _decisions.c.id.desc())
+            select(decisions_table)
+            .where(decisions_table.c.organization_id == self._organization_id)
+            .where(decisions_table.c.project_id == project_id)
+            .order_by(decisions_table.c.decided_on.desc(), decisions_table.c.id.desc())
         )
         rows = self._connection.execute(query).all()
         replacements = self._replacements_of([row.id for row in rows])
@@ -217,9 +164,9 @@ class ResearchStore:
     def find_decision(self, decision_id: str, *, lock: bool = False) -> Decision | None:
         """Return one decision, or None if missing in this organization."""
         query: Select[tuple[Any, ...]] = (
-            select(_decisions)
-            .where(_decisions.c.organization_id == self._organization_id)
-            .where(_decisions.c.id == decision_id)
+            select(decisions_table)
+            .where(decisions_table.c.organization_id == self._organization_id)
+            .where(decisions_table.c.id == decision_id)
         )
         row = self._connection.execute(query.with_for_update() if lock else query).first()
         if not row:
@@ -229,7 +176,7 @@ class ResearchStore:
 
     def add_decision(self, decision: Decision) -> bool:
         """Save a new decision. Returns False if it tries to replace an already-replaced one."""
-        statement = insert_or_skip(_decisions).values(
+        statement = insert_or_skip(decisions_table).values(
             id=decision.id,
             organization_id=self._organization_id,
             project_id=decision.project_id,
@@ -244,17 +191,17 @@ class ResearchStore:
         if decision.replaces is not None:
             statement = statement.on_conflict_do_nothing(
                 index_elements=["replaces"],
-                index_where=_decisions.c.replaces.is_not(None),
+                index_where=decisions_table.c.replaces.is_not(None),
             )
-        return self._connection.scalar(statement.returning(_decisions.c.id)) is not None
+        return self._connection.scalar(statement.returning(decisions_table.c.id)) is not None
 
     def _replacements_of(self, decision_ids: Sequence[str]) -> dict[str, str]:
         if not decision_ids:
             return {}
         rows = self._connection.execute(
-            select(_decisions.c.replaces, _decisions.c.id)
-            .where(_decisions.c.organization_id == self._organization_id)
-            .where(_decisions.c.replaces.in_(decision_ids))
+            select(decisions_table.c.replaces, decisions_table.c.id)
+            .where(decisions_table.c.organization_id == self._organization_id)
+            .where(decisions_table.c.replaces.in_(decision_ids))
         )
         return {row.replaces: row.id for row in rows}
 

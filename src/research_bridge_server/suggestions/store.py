@@ -3,44 +3,16 @@
 from typing import Any
 
 from sqlalchemy import (
-    Column,
     Connection,
-    DateTime,
-    MetaData,
-    Table,
-    Text,
     and_,
     insert,
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import RowMapping
 
+from research_bridge_server.database.tables.suggestions import agent_suggestions_table
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind, SuggestionState
-
-_METADATA = MetaData()
-
-SUGGESTIONS = Table(
-    "agent_suggestions",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("task_id", Text, nullable=False),
-    Column("kind", Text, nullable=False),
-    Column("text", Text, nullable=False),
-    Column("reason", Text, nullable=False),
-    Column("sources", JSONB, nullable=False),
-    Column("agent_name", Text, nullable=False),
-    Column("agent_model", Text, nullable=False),
-    Column("state", Text, nullable=False),
-    Column("refusal_reason", Text),
-    Column("created_record_id", Text),
-    Column("decided_by", Text),
-    Column("decided_at", DateTime(timezone=True)),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-)
 
 
 class SuggestionStore:
@@ -53,7 +25,7 @@ class SuggestionStore:
     def add(self, item: Suggestion) -> None:
         """Insert a pending suggestion."""
         self._conn.execute(
-            insert(SUGGESTIONS).values(
+            insert(agent_suggestions_table).values(
                 id=item.id,
                 organization_id=self._org,
                 project_id=item.project_id,
@@ -75,9 +47,9 @@ class SuggestionStore:
 
     def find(self, suggestion_id: str, *, lock: bool = False) -> Suggestion | None:
         """Find one suggestion in this organization, optionally locking it."""
-        query = select(SUGGESTIONS).where(
-            SUGGESTIONS.c.organization_id == self._org,
-            SUGGESTIONS.c.id == suggestion_id,
+        query = select(agent_suggestions_table).where(
+            agent_suggestions_table.c.organization_id == self._org,
+            agent_suggestions_table.c.id == suggestion_id,
         )
         if lock:
             query = query.with_for_update()
@@ -89,16 +61,16 @@ class SuggestionStore:
     ) -> list[Suggestion]:
         """List suggestions for one project, oldest first."""
         conditions: list[Any] = [
-            SUGGESTIONS.c.organization_id == self._org,
-            SUGGESTIONS.c.project_id == project_id,
+            agent_suggestions_table.c.organization_id == self._org,
+            agent_suggestions_table.c.project_id == project_id,
         ]
         if state is not None:
-            conditions.append(SUGGESTIONS.c.state == state.value)
+            conditions.append(agent_suggestions_table.c.state == state.value)
         rows = (
             self._conn.execute(
-                select(SUGGESTIONS)
+                select(agent_suggestions_table)
                 .where(and_(*conditions))
-                .order_by(SUGGESTIONS.c.created_at.asc())
+                .order_by(agent_suggestions_table.c.created_at.asc())
             )
             .mappings()
             .all()
@@ -109,12 +81,12 @@ class SuggestionStore:
         """List all pending suggestions in this organization, oldest first."""
         rows = (
             self._conn.execute(
-                select(SUGGESTIONS)
+                select(agent_suggestions_table)
                 .where(
-                    SUGGESTIONS.c.organization_id == self._org,
-                    SUGGESTIONS.c.state == SuggestionState.PENDING.value,
+                    agent_suggestions_table.c.organization_id == self._org,
+                    agent_suggestions_table.c.state == SuggestionState.PENDING.value,
                 )
-                .order_by(SUGGESTIONS.c.created_at.asc())
+                .order_by(agent_suggestions_table.c.created_at.asc())
             )
             .mappings()
             .all()
@@ -128,8 +100,11 @@ class SuggestionStore:
             for key, val in values.items()
         }
         self._conn.execute(
-            update(SUGGESTIONS)
-            .where(SUGGESTIONS.c.organization_id == self._org, SUGGESTIONS.c.id == suggestion_id)
+            update(agent_suggestions_table)
+            .where(
+                agent_suggestions_table.c.organization_id == self._org,
+                agent_suggestions_table.c.id == suggestion_id,
+            )
             .values(**cleaned)
         )
 

@@ -5,63 +5,24 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
     Row,
     Select,
-    Table,
-    Text,
     insert,
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 
+from research_bridge_server.database.tables.experiments import (
+    experiment_plan_versions_table,
+    experiments_table,
+)
 from research_bridge_server.experiments.models import (
     DataSource,
     Experiment,
     ExperimentOutcome,
     ExperimentState,
     Measure,
-)
-
-_metadata = MetaData()
-
-_experiments = Table(
-    "experiments",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-    Column("goal", Text),
-    Column("hypothesis_id", Text),
-    Column("method", Text),
-    Column("data", JSONB),
-    Column("settings", Text),
-    Column("measures", JSONB),
-    Column("state", Text),
-    Column("outcome", Text),
-    Column("conclusion", Text),
-    Column("plan_version", Integer),
-    Column("version", Integer),
-    Column("created_at", DateTime(timezone=True)),
-    Column("created_by", Text),
-)
-
-_plan_versions = Table(
-    "experiment_plan_versions",
-    _metadata,
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("experiment_id", Text),
-    Column("plan_version", Integer),
-    Column("snapshot", JSONB),
-    Column("saved_at", DateTime(timezone=True)),
-    Column("saved_by", Text),
 )
 
 
@@ -75,19 +36,19 @@ class ExperimentStore:
     def list_all(self, project_id: str) -> Sequence[Experiment]:
         """Return every experiment in a project, newest first."""
         query = (
-            select(_experiments)
-            .where(_experiments.c.organization_id == self._organization_id)
-            .where(_experiments.c.project_id == project_id)
-            .order_by(_experiments.c.created_at.desc(), _experiments.c.id.desc())
+            select(experiments_table)
+            .where(experiments_table.c.organization_id == self._organization_id)
+            .where(experiments_table.c.project_id == project_id)
+            .order_by(experiments_table.c.created_at.desc(), experiments_table.c.id.desc())
         )
         return [_to_experiment(row) for row in self._connection.execute(query)]
 
     def find(self, experiment_id: str, *, lock: bool = False) -> Experiment | None:
         """Return one experiment, or None if missing in this organization."""
         query: Select[tuple[Any, ...]] = (
-            select(_experiments)
-            .where(_experiments.c.organization_id == self._organization_id)
-            .where(_experiments.c.id == experiment_id)
+            select(experiments_table)
+            .where(experiments_table.c.organization_id == self._organization_id)
+            .where(experiments_table.c.id == experiment_id)
         )
         row = self._connection.execute(query.with_for_update() if lock else query).first()
         return _to_experiment(row) if row else None
@@ -95,7 +56,7 @@ class ExperimentStore:
     def add(self, experiment: Experiment, created_by: str, created_at: datetime) -> None:
         """Save a new experiment."""
         self._connection.execute(
-            insert(_experiments).values(
+            insert(experiments_table).values(
                 id=experiment.id,
                 organization_id=self._organization_id,
                 project_id=experiment.project_id,
@@ -125,10 +86,10 @@ class ExperimentStore:
     def save(self, experiment: Experiment, expected_version: int) -> bool:
         """Write an updated experiment. Returns False if the version is old."""
         result = self._connection.execute(
-            update(_experiments)
-            .where(_experiments.c.organization_id == self._organization_id)
-            .where(_experiments.c.id == experiment.id)
-            .where(_experiments.c.version == expected_version)
+            update(experiments_table)
+            .where(experiments_table.c.organization_id == self._organization_id)
+            .where(experiments_table.c.id == experiment.id)
+            .where(experiments_table.c.version == expected_version)
             .values(
                 title=experiment.title,
                 goal=experiment.goal,
@@ -160,7 +121,7 @@ class ExperimentStore:
     ) -> None:
         """Archive the previous plan snapshot when an experiment changes after starting."""
         self._connection.execute(
-            insert(_plan_versions).values(
+            insert(experiment_plan_versions_table).values(
                 organization_id=self._organization_id,
                 project_id=experiment.project_id,
                 experiment_id=experiment.id,
@@ -174,10 +135,13 @@ class ExperimentStore:
     def list_plan_versions(self, experiment_id: str) -> Sequence[dict[str, object]]:
         """Return archived plan snapshots for an experiment, oldest first."""
         rows = self._connection.execute(
-            select(_plan_versions.c.plan_version, _plan_versions.c.snapshot)
-            .where(_plan_versions.c.organization_id == self._organization_id)
-            .where(_plan_versions.c.experiment_id == experiment_id)
-            .order_by(_plan_versions.c.plan_version.asc())
+            select(
+                experiment_plan_versions_table.c.plan_version,
+                experiment_plan_versions_table.c.snapshot,
+            )
+            .where(experiment_plan_versions_table.c.organization_id == self._organization_id)
+            .where(experiment_plan_versions_table.c.experiment_id == experiment_id)
+            .order_by(experiment_plan_versions_table.c.plan_version.asc())
         )
         return [{"plan_version": row.plan_version, "snapshot": row.snapshot} for row in rows]
 

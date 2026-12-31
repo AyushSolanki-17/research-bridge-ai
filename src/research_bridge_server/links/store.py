@@ -4,14 +4,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import (
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
     Row,
-    Table,
-    Text,
     and_,
     delete,
     or_,
@@ -19,37 +13,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert as insert_or_skip
 
+from research_bridge_server.database.tables.links import links_table
+from research_bridge_server.database.tables.tickets import tickets_table
 from research_bridge_server.links.models import Link, RecordKind
 
-_metadata = MetaData()
-
 # The migrations own the full definition. This names only what the queries use.
-_links = Table(
-    "links",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("from_kind", Text),
-    Column("from_id", Text),
-    Column("to_kind", Text),
-    Column("to_id", Text),
-    Column("meaning", Text),
-    Column("created_by", Text),
-    Column("created_at", DateTime(timezone=True)),
-)
-
-_tickets = Table(
-    "tickets",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("number", Integer),
-    Column("title", Text),
-    Column("state", Text),
-    Column("reason", Text),
-)
 
 
 class LinkStore:
@@ -62,40 +30,40 @@ class LinkStore:
     def find(self, link_id: str) -> Link | None:
         """Return one link, or None if missing in this organization."""
         row = self._connection.execute(
-            select(_links)
-            .where(_links.c.organization_id == self._organization_id)
-            .where(_links.c.id == link_id)
+            select(links_table)
+            .where(links_table.c.organization_id == self._organization_id)
+            .where(links_table.c.id == link_id)
         ).first()
         return _to_link(row) if row else None
 
     def for_record(self, kind: RecordKind, record_id: str) -> Sequence[Link]:
         """Return every link touching (kind, record_id) from either side."""
         rows = self._connection.execute(
-            select(_links)
-            .where(_links.c.organization_id == self._organization_id)
+            select(links_table)
+            .where(links_table.c.organization_id == self._organization_id)
             .where(
                 or_(
-                    and_(_links.c.from_kind == kind, _links.c.from_id == record_id),
-                    and_(_links.c.to_kind == kind, _links.c.to_id == record_id),
+                    and_(links_table.c.from_kind == kind, links_table.c.from_id == record_id),
+                    and_(links_table.c.to_kind == kind, links_table.c.to_id == record_id),
                 )
             )
-            .order_by(_links.c.created_at.desc(), _links.c.id.desc())
+            .order_by(links_table.c.created_at.desc(), links_table.c.id.desc())
         )
         return [_to_link(row) for row in rows]
 
     def for_project(self, project_id: str) -> list[Link]:
         """Return every link inside one project."""
         rows = self._connection.execute(
-            select(_links)
-            .where(_links.c.organization_id == self._organization_id)
-            .where(_links.c.project_id == project_id)
+            select(links_table)
+            .where(links_table.c.organization_id == self._organization_id)
+            .where(links_table.c.project_id == project_id)
         )
         return [_to_link(row) for row in rows]
 
     def add(self, link: Link) -> bool:
         """Save a new link. Returns False if the same link already exists."""
         statement = (
-            insert_or_skip(_links)
+            insert_or_skip(links_table)
             .values(
                 id=link.id,
                 organization_id=self._organization_id,
@@ -110,25 +78,25 @@ class LinkStore:
             )
             .on_conflict_do_nothing(constraint="links_unique_pair")
         )
-        return self._connection.scalar(statement.returning(_links.c.id)) is not None
+        return self._connection.scalar(statement.returning(links_table.c.id)) is not None
 
     def delete(self, link_id: str) -> None:
         """Remove one link."""
         self._connection.execute(
-            delete(_links)
-            .where(_links.c.organization_id == self._organization_id)
-            .where(_links.c.id == link_id)
+            delete(links_table)
+            .where(links_table.c.organization_id == self._organization_id)
+            .where(links_table.c.id == link_id)
         )
 
     def has_links_for(self, kind: RecordKind, record_id: str) -> bool:
         """Return True if any link references (kind, record_id)."""
         found = self._connection.scalar(
-            select(_links.c.id)
-            .where(_links.c.organization_id == self._organization_id)
+            select(links_table.c.id)
+            .where(links_table.c.organization_id == self._organization_id)
             .where(
                 or_(
-                    and_(_links.c.from_kind == kind, _links.c.from_id == record_id),
-                    and_(_links.c.to_kind == kind, _links.c.to_id == record_id),
+                    and_(links_table.c.from_kind == kind, links_table.c.from_id == record_id),
+                    and_(links_table.c.to_kind == kind, links_table.c.to_id == record_id),
                 )
             )
             .limit(1)
@@ -139,9 +107,14 @@ class LinkStore:
         """Return ticket IDs linked to a question, hypothesis or decision."""
         reason_kinds = (RecordKind.QUESTION, RecordKind.HYPOTHESIS, RecordKind.DECISION)
         rows = self._connection.execute(
-            select(_links.c.from_kind, _links.c.from_id, _links.c.to_kind, _links.c.to_id)
-            .where(_links.c.organization_id == self._organization_id)
-            .where(_links.c.project_id == project_id)
+            select(
+                links_table.c.from_kind,
+                links_table.c.from_id,
+                links_table.c.to_kind,
+                links_table.c.to_id,
+            )
+            .where(links_table.c.organization_id == self._organization_id)
+            .where(links_table.c.project_id == project_id)
         )
         found: set[str] = set()
         for row in rows:
@@ -157,15 +130,15 @@ class LinkStore:
         """Return tickets with empty own reason and no link to a research reason."""
         rows = self._connection.execute(
             select(
-                _tickets.c.id,
-                _tickets.c.number,
-                _tickets.c.title,
-                _tickets.c.state,
-                _tickets.c.reason,
+                tickets_table.c.id,
+                tickets_table.c.number,
+                tickets_table.c.title,
+                tickets_table.c.state,
+                tickets_table.c.reason,
             )
-            .where(_tickets.c.organization_id == self._organization_id)
-            .where(_tickets.c.project_id == project_id)
-            .order_by(_tickets.c.number.desc())
+            .where(tickets_table.c.organization_id == self._organization_id)
+            .where(tickets_table.c.project_id == project_id)
+            .order_by(tickets_table.c.number.desc())
         )
         result: list[dict[str, str]] = []
         for row in rows:

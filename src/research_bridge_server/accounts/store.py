@@ -6,14 +6,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import (
-    BigInteger,
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
-    Table,
-    Text,
     delete,
     func,
     insert,
@@ -22,77 +15,17 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-_metadata = MetaData()
+from research_bridge_server.database.tables.authentication import (
+    login_failures_table,
+    password_resets_table,
+    sessions_table,
+    setup_state_table,
+)
+from research_bridge_server.database.tables.invitations import invitations_table
+from research_bridge_server.database.tables.people import people_table
+
 _ACCOUNTS_LOCK = 0x52420001
 """Names our PostgreSQL advisory lock. Any number that nothing else in the database uses."""
-
-people_table = Table(
-    "people",
-    _metadata,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("name", Text, nullable=False),
-    Column("email", Text, nullable=False),
-    Column("password_hash", Text, nullable=False),
-    Column("role", Text, nullable=False),
-    Column("joined_at", DateTime(timezone=True), nullable=False),
-    Column("last_seen_at", DateTime(timezone=True)),
-    Column("removed_at", DateTime(timezone=True)),
-)
-
-invitations_table = Table(
-    "invitations",
-    _metadata,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("name", Text, nullable=False),
-    Column("role", Text, nullable=False),
-    Column("token_hash", Text, nullable=False),
-    Column("created_by", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("expires_at", DateTime(timezone=True), nullable=False),
-    Column("used_at", DateTime(timezone=True)),
-    Column("cancelled_at", DateTime(timezone=True)),
-)
-
-sessions_table = Table(
-    "sessions",
-    _metadata,
-    Column("id", Text, primary_key=True),
-    Column("person_id", Text, nullable=False),
-    Column("token_hash", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("last_seen_at", DateTime(timezone=True), nullable=False),
-    Column("expires_at", DateTime(timezone=True), nullable=False),
-)
-
-setup_state_table = Table(
-    "setup_state",
-    _metadata,
-    Column("id", Integer, primary_key=True),
-    Column("code_hash", Text, nullable=False),
-    Column("used_at", DateTime(timezone=True)),
-)
-
-login_failures_table = Table(
-    "login_failures",
-    _metadata,
-    Column("id", BigInteger, primary_key=True),
-    Column("client_ip", Text, nullable=False),
-    Column("email_key", Text, nullable=False),
-    Column("failed_at", DateTime(timezone=True), nullable=False),
-)
-
-password_resets_table = Table(
-    "password_resets",
-    _metadata,
-    Column("id", Text, primary_key=True),
-    Column("person_id", Text, nullable=False),
-    Column("token_hash", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("expires_at", DateTime(timezone=True), nullable=False),
-    Column("used_at", DateTime(timezone=True)),
-)
 
 
 @dataclass(frozen=True, slots=True)

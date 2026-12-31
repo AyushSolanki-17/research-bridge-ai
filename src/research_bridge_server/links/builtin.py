@@ -2,110 +2,20 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import Column, Connection, MetaData, Table, Text, select
+from sqlalchemy import Connection, Table, select
 
+from research_bridge_server.database.tables.claims import claims_table
+from research_bridge_server.database.tables.decisions import decisions_table
+from research_bridge_server.database.tables.epics import epics_table
+from research_bridge_server.database.tables.experiments import experiments_table
+from research_bridge_server.database.tables.hypotheses import hypotheses_table
+from research_bridge_server.database.tables.manuscripts import manuscript_sections_table
+from research_bridge_server.database.tables.project_papers import project_papers_table
+from research_bridge_server.database.tables.questions import questions_table
+from research_bridge_server.database.tables.runs import runs_table
+from research_bridge_server.database.tables.tickets import tickets_table
 from research_bridge_server.links.models import RecordKind, RecordSummary
 from research_bridge_server.links.registry import RecordResolver, register_kind
-
-_metadata = MetaData()
-
-_questions = Table(
-    "questions",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("text", Text),
-    Column("state", Text),
-)
-
-_hypotheses = Table(
-    "hypotheses",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("text", Text),
-    Column("state", Text),
-)
-
-_decisions = Table(
-    "decisions",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("text", Text),
-)
-
-_papers = Table(
-    "project_papers",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-    Column("doi", Text),
-)
-
-_tickets = Table(
-    "tickets",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-    Column("state", Text),
-)
-
-_experiments = Table(
-    "experiments",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-    Column("state", Text),
-)
-
-_claims = Table(
-    "claims",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("text", Text),
-    Column("state", Text),
-)
-
-_sections = Table(
-    "manuscript_sections",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("name", Text),
-    Column("state", Text),
-)
-
-_epics = Table(
-    "epics",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-)
-
-_runs = Table(
-    "run",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("number", Text),
-    Column("state", Text),
-)
 
 
 def _make_resolver(
@@ -149,13 +59,13 @@ def _make_resolver(
 
 def register_builtin_kinds() -> None:
     """Register resolvers for the core record kinds already in the server."""
-    register_kind(RecordKind.QUESTION, _make_resolver(_questions, "text", "state"))
-    register_kind(RecordKind.HYPOTHESIS, _make_resolver(_hypotheses, "text", "state"))
-    register_kind(RecordKind.DECISION, _make_resolver(_decisions, "text"))
-    register_kind(RecordKind.PAPER, _make_resolver(_papers, "title", None, "doi"))
-    register_kind(RecordKind.TICKET, _make_resolver(_tickets, "title", "state"))
-    register_kind(RecordKind.EXPERIMENT, _make_resolver(_experiments, "title", "state"))
-    register_kind(RecordKind.CLAIM, _make_resolver(_claims, "text", "state"))
-    register_kind(RecordKind.SECTION, _make_resolver(_sections, "name", "state"))
-    register_kind(RecordKind.EPIC, _make_resolver(_epics, "title"))
-    register_kind(RecordKind.RUN, _make_resolver(_runs, "number", "state"))
+    register_kind(RecordKind.QUESTION, _make_resolver(questions_table, "text", "state"))
+    register_kind(RecordKind.HYPOTHESIS, _make_resolver(hypotheses_table, "text", "state"))
+    register_kind(RecordKind.DECISION, _make_resolver(decisions_table, "text"))
+    register_kind(RecordKind.PAPER, _make_resolver(project_papers_table, "title", None, "doi"))
+    register_kind(RecordKind.TICKET, _make_resolver(tickets_table, "title", "state"))
+    register_kind(RecordKind.EXPERIMENT, _make_resolver(experiments_table, "title", "state"))
+    register_kind(RecordKind.CLAIM, _make_resolver(claims_table, "text", "state"))
+    register_kind(RecordKind.SECTION, _make_resolver(manuscript_sections_table, "name", "state"))
+    register_kind(RecordKind.EPIC, _make_resolver(epics_table, "title"))
+    register_kind(RecordKind.RUN, _make_resolver(runs_table, "number", "state"))

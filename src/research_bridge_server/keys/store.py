@@ -5,39 +5,15 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    Column,
     Connection,
-    Date,
-    DateTime,
-    MetaData,
     Row,
-    Table,
-    Text,
     insert,
     select,
     update,
 )
 
+from research_bridge_server.database.tables.script_keys import script_keys_table
 from research_bridge_server.keys.models import ScriptKey
-
-_metadata = MetaData()
-
-_keys = Table(
-    "script_key",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("name", Text),
-    Column("key_hash", Text),
-    Column("last_four", Text),
-    Column("made_by", Text),
-    Column("made_at", DateTime(timezone=True)),
-    Column("ends_on", Date),
-    Column("last_used_at", DateTime(timezone=True)),
-    Column("last_used_from", Text),
-    Column("cancelled_at", DateTime(timezone=True)),
-)
 
 
 def _to_model(row: Row[Any]) -> ScriptKey:
@@ -66,27 +42,27 @@ class ScriptKeyStore:
     def list_for_project(self, project_id: str) -> Sequence[ScriptKey]:
         """Return active script keys for a project, newest first."""
         rows = self._connection.execute(
-            select(_keys)
-            .where(_keys.c.organization_id == self._organization_id)
-            .where(_keys.c.project_id == project_id)
-            .where(_keys.c.cancelled_at.is_(None))
-            .order_by(_keys.c.made_at.desc(), _keys.c.id.desc())
+            select(script_keys_table)
+            .where(script_keys_table.c.organization_id == self._organization_id)
+            .where(script_keys_table.c.project_id == project_id)
+            .where(script_keys_table.c.cancelled_at.is_(None))
+            .order_by(script_keys_table.c.made_at.desc(), script_keys_table.c.id.desc())
         ).all()
         return [_to_model(row) for row in rows]
 
     def find(self, key_id: str) -> ScriptKey | None:
         """Return one script key in this organization, or None."""
         row = self._connection.execute(
-            select(_keys)
-            .where(_keys.c.organization_id == self._organization_id)
-            .where(_keys.c.id == key_id)
+            select(script_keys_table)
+            .where(script_keys_table.c.organization_id == self._organization_id)
+            .where(script_keys_table.c.id == key_id)
         ).first()
         return _to_model(row) if row is not None else None
 
     def add(self, key: ScriptKey, key_hash: str) -> None:
         """Insert a new script key row. Only the SHA-256 hash is stored."""
         self._connection.execute(
-            insert(_keys).values(
+            insert(script_keys_table).values(
                 id=key.id,
                 organization_id=self._organization_id,
                 project_id=key.project_id,
@@ -102,19 +78,21 @@ class ScriptKeyStore:
     def cancel(self, key_id: str, at: datetime) -> bool:
         """Mark a script key cancelled so it can no longer be used."""
         result = self._connection.execute(
-            update(_keys)
-            .where(_keys.c.organization_id == self._organization_id)
-            .where(_keys.c.id == key_id)
-            .where(_keys.c.cancelled_at.is_(None))
+            update(script_keys_table)
+            .where(script_keys_table.c.organization_id == self._organization_id)
+            .where(script_keys_table.c.id == key_id)
+            .where(script_keys_table.c.cancelled_at.is_(None))
             .values(cancelled_at=at)
-            .returning(_keys.c.id)
+            .returning(script_keys_table.c.id)
         )
         return result.scalar() is not None
 
 
 def find_key_by_hash(connection: Connection, key_hash: str) -> ScriptKey | None:
     """Find a script key by its SHA-256 hash across organizations."""
-    row = connection.execute(select(_keys).where(_keys.c.key_hash == key_hash)).first()
+    row = connection.execute(
+        select(script_keys_table).where(script_keys_table.c.key_hash == key_hash)
+    ).first()
     return _to_model(row) if row is not None else None
 
 
@@ -123,7 +101,7 @@ def touch_key_usage(
 ) -> None:
     """Record when and from where a script key was last used."""
     connection.execute(
-        update(_keys)
-        .where(_keys.c.id == key_id)
+        update(script_keys_table)
+        .where(script_keys_table.c.id == key_id)
         .values(last_used_at=used_at, last_used_from=used_from)
     )

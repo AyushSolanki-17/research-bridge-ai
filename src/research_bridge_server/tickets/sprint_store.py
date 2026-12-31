@@ -4,31 +4,14 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import (
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
-    Table,
-    Text,
     insert,
     select,
     update,
 )
 
+from research_bridge_server.database.tables.sprints import sprints_table
 from research_bridge_server.tickets.sprints import Sprint
-
-_sprints = Table(
-    "sprints",
-    MetaData(),
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-    Column("goal", Text),
-    Column("position", Integer),
-    Column("created_at", DateTime(timezone=True)),
-)
 
 
 class SprintStore:
@@ -41,10 +24,10 @@ class SprintStore:
     def list_all(self, project_id: str) -> Sequence[Sprint]:
         """Return the sprints of a project, in order."""
         rows = self._connection.execute(
-            select(_sprints)
-            .where(_sprints.c.organization_id == self._organization_id)
-            .where(_sprints.c.project_id == project_id)
-            .order_by(_sprints.c.position)
+            select(sprints_table)
+            .where(sprints_table.c.organization_id == self._organization_id)
+            .where(sprints_table.c.project_id == project_id)
+            .order_by(sprints_table.c.position)
         )
         return [
             Sprint(
@@ -60,16 +43,16 @@ class SprintStore:
     def project_of(self, sprint_id: str) -> str | None:
         """Return the ID of the sprint's project, or None if there is no such sprint."""
         project_id: str | None = self._connection.scalar(
-            select(_sprints.c.project_id)
-            .where(_sprints.c.organization_id == self._organization_id)
-            .where(_sprints.c.id == sprint_id)
+            select(sprints_table.c.project_id)
+            .where(sprints_table.c.organization_id == self._organization_id)
+            .where(sprints_table.c.id == sprint_id)
         )
         return project_id
 
     def add(self, sprint: Sprint, created_at: datetime) -> None:
         """Save a new sprint."""
         self._connection.execute(
-            insert(_sprints).values(
+            insert(sprints_table).values(
                 id=sprint.id,
                 organization_id=self._organization_id,
                 project_id=sprint.project_id,
@@ -83,8 +66,8 @@ class SprintStore:
     def save(self, sprint: Sprint) -> None:
         """Write a changed sprint. Lock its project first."""
         self._connection.execute(
-            update(_sprints)
-            .where(_sprints.c.organization_id == self._organization_id)
-            .where(_sprints.c.id == sprint.id)
+            update(sprints_table)
+            .where(sprints_table.c.organization_id == self._organization_id)
+            .where(sprints_table.c.id == sprint.id)
             .values(title=sprint.title, goal=sprint.goal, position=sprint.order)
         )

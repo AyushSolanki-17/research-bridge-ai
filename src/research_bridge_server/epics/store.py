@@ -5,16 +5,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import (
-    Boolean,
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
     Row,
     Select,
-    Table,
-    Text,
     func,
     insert,
     or_,
@@ -22,62 +15,12 @@ from sqlalchemy import (
     update,
 )
 
+from research_bridge_server.database.tables.epics import epics_table
+from research_bridge_server.database.tables.links import links_table
+from research_bridge_server.database.tables.sprints import sprints_table
+from research_bridge_server.database.tables.tickets import tickets_table
 from research_bridge_server.links.models import RecordKind
 from research_bridge_server.links.registry import resolve_records
-
-_metadata = MetaData()
-
-_epics = Table(
-    "epics",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("number", Integer),
-    Column("title", Text),
-    Column("goal", Text),
-    Column("done_when", Text),
-    Column("stop_when", Text),
-    Column("stopped", Boolean),
-    Column("stopped_reason", Text),
-    Column("version", Integer),
-    Column("created_at", DateTime(timezone=True)),
-    Column("created_by", Text),
-)
-
-_tickets = Table(
-    "tickets",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("epic_id", Text),
-    Column("sprint_id", Text),
-    Column("number", Integer),
-    Column("title", Text),
-    Column("state", Text),
-)
-
-_sprints = Table(
-    "sprints",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-    Column("position", Integer),
-)
-
-_links = Table(
-    "links",
-    _metadata,
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("from_kind", Text),
-    Column("from_id", Text),
-    Column("to_kind", Text),
-    Column("to_id", Text),
-)
 
 OUTCOME_KINDS = (RecordKind.CLAIM, RecordKind.DECISION, RecordKind.ARTIFACT)
 
@@ -92,43 +35,43 @@ class EpicStore:
     def list_rows(self, project_id: str) -> Sequence[Row[tuple[Any, ...]]]:
         """Return every epic row in a project, newest first."""
         return self._connection.execute(
-            select(_epics)
-            .where(_epics.c.organization_id == self._organization_id)
-            .where(_epics.c.project_id == project_id)
-            .order_by(_epics.c.number.desc(), _epics.c.id.desc())
+            select(epics_table)
+            .where(epics_table.c.organization_id == self._organization_id)
+            .where(epics_table.c.project_id == project_id)
+            .order_by(epics_table.c.number.desc(), epics_table.c.id.desc())
         ).all()
 
     def find_row(self, epic_id: str, *, lock: bool = False) -> Row[tuple[Any, ...]] | None:
         """Return one epic row, or None if missing."""
         query: Select[tuple[Any, ...]] = (
-            select(_epics)
-            .where(_epics.c.organization_id == self._organization_id)
-            .where(_epics.c.id == epic_id)
+            select(epics_table)
+            .where(epics_table.c.organization_id == self._organization_id)
+            .where(epics_table.c.id == epic_id)
         )
         return self._connection.execute(query.with_for_update() if lock else query).first()
 
     def next_number(self, project_id: str) -> int:
         """Return the next epic number inside a project."""
         highest = self._connection.scalar(
-            select(func.max(_epics.c.number))
-            .where(_epics.c.organization_id == self._organization_id)
-            .where(_epics.c.project_id == project_id)
+            select(func.max(epics_table.c.number))
+            .where(epics_table.c.organization_id == self._organization_id)
+            .where(epics_table.c.project_id == project_id)
         )
         return int(highest or 0) + 1
 
     def add(self, values: dict[str, object]) -> None:
         """Insert a new epic row."""
         self._connection.execute(
-            insert(_epics).values(organization_id=self._organization_id, **values)
+            insert(epics_table).values(organization_id=self._organization_id, **values)
         )
 
     def save(self, epic_id: str, values: dict[str, object], expected_version: int) -> bool:
         """Update an epic row if its version matches."""
         result = self._connection.execute(
-            update(_epics)
-            .where(_epics.c.organization_id == self._organization_id)
-            .where(_epics.c.id == epic_id)
-            .where(_epics.c.version == expected_version)
+            update(epics_table)
+            .where(epics_table.c.organization_id == self._organization_id)
+            .where(epics_table.c.id == epic_id)
+            .where(epics_table.c.version == expected_version)
             .values(version=expected_version + 1, **values)
         )
         return result.rowcount == 1
@@ -138,10 +81,10 @@ class EpicStore:
         if not epic_ids:
             return {}
         rows = self._connection.execute(
-            select(_tickets)
-            .where(_tickets.c.organization_id == self._organization_id)
-            .where(_tickets.c.epic_id.in_(epic_ids))
-            .order_by(_tickets.c.number.asc())
+            select(tickets_table)
+            .where(tickets_table.c.organization_id == self._organization_id)
+            .where(tickets_table.c.epic_id.in_(epic_ids))
+            .order_by(tickets_table.c.number.asc())
         )
         grouped: dict[str, list[Row[tuple[Any, ...]]]] = defaultdict(list)
         for row in rows:
@@ -151,9 +94,9 @@ class EpicStore:
     def sprint_info(self, project_id: str) -> dict[str, tuple[int, str]]:
         """Return {sprint_id: (position, title)} for a project."""
         rows = self._connection.execute(
-            select(_sprints.c.id, _sprints.c.position, _sprints.c.title)
-            .where(_sprints.c.organization_id == self._organization_id)
-            .where(_sprints.c.project_id == project_id)
+            select(sprints_table.c.id, sprints_table.c.position, sprints_table.c.title)
+            .where(sprints_table.c.organization_id == self._organization_id)
+            .where(sprints_table.c.project_id == project_id)
         )
         return {row.id: (row.position, row.title) for row in rows}
 
@@ -163,16 +106,7 @@ class EpicStore:
         """Return {kind: [(id, title, state), ...]} for linked claims, decisions and artifacts."""
         if not ticket_ids:
             return {}
-        rows = self._connection.execute(
-            select(_links.c.from_kind, _links.c.from_id, _links.c.to_kind, _links.c.to_id)
-            .where(_links.c.organization_id == self._organization_id)
-            .where(
-                or_(
-                    (_links.c.from_kind == RecordKind.TICKET) & (_links.c.from_id.in_(ticket_ids)),
-                    (_links.c.to_kind == RecordKind.TICKET) & (_links.c.to_id.in_(ticket_ids)),
-                )
-            )
-        )
+        rows = self._links_of_tickets(ticket_ids)
         ids_by_kind: dict[RecordKind, set[str]] = defaultdict(set)
         for row in rows:
             if row.from_kind == RecordKind.TICKET and row.to_kind in OUTCOME_KINDS:
@@ -193,3 +127,22 @@ class EpicStore:
             if items:
                 outcomes[kind.value] = items
         return outcomes
+
+    def _links_of_tickets(self, ticket_ids: Sequence[str]) -> Sequence[Row[Any, Any, Any, Any]]:
+        return self._connection.execute(
+            select(
+                links_table.c.from_kind,
+                links_table.c.from_id,
+                links_table.c.to_kind,
+                links_table.c.to_id,
+            )
+            .where(links_table.c.organization_id == self._organization_id)
+            .where(
+                or_(
+                    (links_table.c.from_kind == RecordKind.TICKET)
+                    & (links_table.c.from_id.in_(ticket_ids)),
+                    (links_table.c.to_kind == RecordKind.TICKET)
+                    & (links_table.c.to_id.in_(ticket_ids)),
+                )
+            )
+        ).all()

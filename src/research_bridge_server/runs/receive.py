@@ -14,10 +14,15 @@ from uuid import uuid4
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from sqlalchemy import Column, Connection, MetaData, Table, Text, and_, func, or_, select
+from sqlalchemy import Connection, and_, func, or_, select
 
 from research_bridge_server.agents.service import link_run_to_task
 from research_bridge_server.database.connection import transaction
+from research_bridge_server.database.tables.experiments import experiments_table
+from research_bridge_server.database.tables.links import links_table
+from research_bridge_server.database.tables.projects import projects_table
+from research_bridge_server.database.tables.runs import run_events_table
+from research_bridge_server.database.tables.tickets import tickets_table
 from research_bridge_server.dependencies import current_time
 from research_bridge_server.error_answers import error_answer
 from research_bridge_server.keys.models import (
@@ -52,53 +57,6 @@ _PROTECTED_SOURCES = frozenset(
 _INT32_MIN = -2_147_483_648
 _INT32_MAX = 2_147_483_647
 _MAX_EVENT_TIMESTAMP = 4_102_444_800.0  # Year 2100.
-
-_metadata = MetaData()
-
-_projects = Table(
-    "projects",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("short_name", Text),
-    Column("state", Text),
-)
-
-_tickets = Table(
-    "tickets",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("number", Text),
-)
-
-_experiments = Table(
-    "experiments",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-)
-
-_links = Table(
-    "links",
-    _metadata,
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("from_kind", Text),
-    Column("from_id", Text),
-    Column("to_kind", Text),
-    Column("to_id", Text),
-)
-
-_events_table = Table(
-    "run_event",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("run_id", Text),
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,9 +224,9 @@ def _decode_otlp_value(value: dict[str, Any]) -> tuple[str | int | float | bool 
 
 def _project_is_active(connection: Connection, organization_id: str, project_id: str) -> bool:
     state = connection.scalar(
-        select(_projects.c.state)
-        .where(_projects.c.organization_id == organization_id)
-        .where(_projects.c.id == project_id)
+        select(projects_table.c.state)
+        .where(projects_table.c.organization_id == organization_id)
+        .where(projects_table.c.id == project_id)
     )
     return bool(state == "active")
 
@@ -278,20 +236,25 @@ def _find_experiment_for_ticket(
 ) -> str | None:
     """Find an experiment linked to this ticket (in either direction)."""
     row = connection.execute(
-        select(_links.c.from_kind, _links.c.from_id, _links.c.to_kind, _links.c.to_id)
-        .where(_links.c.organization_id == organization_id)
-        .where(_links.c.project_id == project_id)
+        select(
+            links_table.c.from_kind,
+            links_table.c.from_id,
+            links_table.c.to_kind,
+            links_table.c.to_id,
+        )
+        .where(links_table.c.organization_id == organization_id)
+        .where(links_table.c.project_id == project_id)
         .where(
             or_(
                 and_(
-                    _links.c.from_kind == "ticket",
-                    _links.c.from_id == ticket_id,
-                    _links.c.to_kind == "experiment",
+                    links_table.c.from_kind == "ticket",
+                    links_table.c.from_id == ticket_id,
+                    links_table.c.to_kind == "experiment",
                 ),
                 and_(
-                    _links.c.from_kind == "experiment",
-                    _links.c.to_kind == "ticket",
-                    _links.c.to_id == ticket_id,
+                    links_table.c.from_kind == "experiment",
+                    links_table.c.to_kind == "ticket",
+                    links_table.c.to_id == ticket_id,
                 ),
             )
         )
@@ -319,9 +282,9 @@ def _resolve_target(
         experiment_id = _find_experiment_for_ticket(connection, organization_id, proj_id, ticket_id)
         return proj_id, ticket_id, experiment_id
     exp_row = connection.execute(
-        select(_experiments.c.project_id, _experiments.c.id)
-        .where(_experiments.c.organization_id == organization_id)
-        .where(_experiments.c.id == clean)
+        select(experiments_table.c.project_id, experiments_table.c.id)
+        .where(experiments_table.c.organization_id == organization_id)
+        .where(experiments_table.c.id == clean)
     ).first()
     if exp_row is not None:
         return str(exp_row.project_id), None, str(exp_row.id)
@@ -332,9 +295,9 @@ def _find_ticket_by_id_or_key(
     connection: Connection, organization_id: str, target: str
 ) -> tuple[str, str] | None:
     by_id = connection.execute(
-        select(_tickets.c.project_id, _tickets.c.id)
-        .where(_tickets.c.organization_id == organization_id)
-        .where(_tickets.c.id == target)
+        select(tickets_table.c.project_id, tickets_table.c.id)
+        .where(tickets_table.c.organization_id == organization_id)
+        .where(tickets_table.c.id == target)
     ).first()
     if by_id is not None:
         return str(by_id.project_id), str(by_id.id)
@@ -344,17 +307,17 @@ def _find_ticket_by_id_or_key(
     if not num_text.isdigit():
         return None
     found = connection.execute(
-        select(_tickets.c.project_id, _tickets.c.id)
+        select(tickets_table.c.project_id, tickets_table.c.id)
         .join(
-            _projects,
+            projects_table,
             and_(
-                _projects.c.id == _tickets.c.project_id,
-                _projects.c.organization_id == _tickets.c.organization_id,
+                projects_table.c.id == tickets_table.c.project_id,
+                projects_table.c.organization_id == tickets_table.c.organization_id,
             ),
         )
-        .where(_tickets.c.organization_id == organization_id)
-        .where(func.upper(_projects.c.short_name) == short_name.upper())
-        .where(_tickets.c.number == int(num_text))
+        .where(tickets_table.c.organization_id == organization_id)
+        .where(func.upper(projects_table.c.short_name) == short_name.upper())
+        .where(tickets_table.c.number == int(num_text))
     ).first()
     return (str(found.project_id), str(found.id)) if found is not None else None
 
@@ -587,9 +550,9 @@ def ingest_events(  # noqa: PLR0915
         if count is None:
             count = int(
                 connection.scalar(
-                    select(func.count(_events_table.c.id))
-                    .where(_events_table.c.organization_id == organization_id)
-                    .where(_events_table.c.run_id == run_id)
+                    select(func.count(run_events_table.c.id))
+                    .where(run_events_table.c.organization_id == organization_id)
+                    .where(run_events_table.c.run_id == run_id)
                 )
                 or 0
             )

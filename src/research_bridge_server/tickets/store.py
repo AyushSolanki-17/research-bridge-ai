@@ -5,15 +5,8 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import (
-    ARRAY,
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
     Row,
-    Table,
-    Text,
     delete,
     func,
     insert,
@@ -22,6 +15,8 @@ from sqlalchemy import (
     update,
 )
 
+from research_bridge_server.database.tables.epics import epics_table
+from research_bridge_server.database.tables.tickets import ticket_needs_table, tickets_table
 from research_bridge_server.tickets.models import (
     Block,
     Priority,
@@ -31,50 +26,7 @@ from research_bridge_server.tickets.models import (
     TicketState,
 )
 
-_metadata = MetaData()
-
 # The migrations own the full definition. This names only what the queries use.
-tickets_table = Table(
-    "tickets",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("number", Integer),
-    Column("title", Text),
-    Column("description", Text),
-    Column("side", Text),
-    Column("checks", ARRAY(Text)),
-    Column("priority", Text),
-    Column("reason", Text),
-    Column("parent_id", Text),
-    Column("sprint_id", Text),
-    Column("epic_id", Text),
-    Column("state", Text),
-    Column("state_since", DateTime(timezone=True)),
-    Column("block_note", Text),
-    Column("blocked_since", DateTime(timezone=True)),
-    Column("position", Integer),
-    Column("version", Integer),
-    Column("created_at", DateTime(timezone=True)),
-    Column("created_by", Text),
-)
-_epics = Table(
-    "epics",
-    _metadata,
-    Column("id", Text),
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("title", Text),
-)
-_needs = Table(
-    "ticket_needs",
-    _metadata,
-    Column("organization_id", Text),
-    Column("project_id", Text),
-    Column("ticket_id", Text),
-    Column("needed_id", Text),
-)
 
 
 class TicketStore:
@@ -154,18 +106,18 @@ class TicketStore:
             .values(**_changeable_columns(ticket))
         )
         self._connection.execute(
-            delete(_needs)
-            .where(_needs.c.organization_id == self._organization_id)
-            .where(_needs.c.ticket_id == ticket.id)
+            delete(ticket_needs_table)
+            .where(ticket_needs_table.c.organization_id == self._organization_id)
+            .where(ticket_needs_table.c.ticket_id == ticket.id)
         )
         self._add_needs(ticket)
 
     def epic_titles(self, project_id: str) -> dict[str, str]:
         """Return {epic_id: title} for the epics a ticket of this project can join."""
         rows = self._connection.execute(
-            select(_epics.c.id, _epics.c.title)
-            .where(_epics.c.organization_id == self._organization_id)
-            .where(_epics.c.project_id == project_id)
+            select(epics_table.c.id, epics_table.c.title)
+            .where(epics_table.c.organization_id == self._organization_id)
+            .where(epics_table.c.project_id == project_id)
         )
         return {row.id: row.title for row in rows}
 
@@ -193,7 +145,7 @@ class TicketStore:
         if not ticket.needs:
             return
         self._connection.execute(
-            insert(_needs),
+            insert(ticket_needs_table),
             [
                 {
                     "organization_id": self._organization_id,
@@ -207,10 +159,10 @@ class TicketStore:
 
     def _needs_in(self, project_id: str) -> dict[str, list[str]]:
         rows = self._connection.execute(
-            select(_needs.c.ticket_id, _needs.c.needed_id)
-            .join(tickets_table, tickets_table.c.id == _needs.c.needed_id)
-            .where(_needs.c.organization_id == self._organization_id)
-            .where(_needs.c.project_id == project_id)
+            select(ticket_needs_table.c.ticket_id, ticket_needs_table.c.needed_id)
+            .join(tickets_table, tickets_table.c.id == ticket_needs_table.c.needed_id)
+            .where(ticket_needs_table.c.organization_id == self._organization_id)
+            .where(ticket_needs_table.c.project_id == project_id)
             .order_by(tickets_table.c.number)
         )
         needs: dict[str, list[str]] = defaultdict(list)

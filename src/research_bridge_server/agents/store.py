@@ -5,20 +5,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    Boolean,
-    Column,
     Connection,
-    DateTime,
-    Integer,
-    MetaData,
-    Table,
-    Text,
     and_,
     insert,
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import RowMapping
 
 from research_bridge_server.agents.models import (
@@ -35,122 +27,14 @@ from research_bridge_server.agents.models import (
     TaskState,
     WorkReport,
 )
-
-_METADATA = MetaData()
-
-CONNECTIONS = Table(
-    "agent_connections",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("name", Text, nullable=False),
-    Column("token_hash", Text, nullable=False),
-    Column("project_ids", JSONB, nullable=False),
-    Column("expires_at", DateTime(timezone=True), nullable=False),
-    Column("revoked_at", DateTime(timezone=True)),
-    Column("last_seen_at", DateTime(timezone=True)),
-    Column("created_by", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
+from research_bridge_server.database.tables.agent_connections import agent_connections_table
+from research_bridge_server.database.tables.agent_tasks import (
+    agent_activity_table,
+    agent_attempts_table,
+    agent_questions_table,
+    agent_tasks_table,
 )
-
-TASKS = Table(
-    "agent_tasks",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("ticket_id", Text, nullable=False),
-    Column("state", Text, nullable=False),
-    Column("repository", Text, nullable=False),
-    Column("branch", Text, nullable=False),
-    Column("for_agent", Text),
-    Column("attachments", JSONB, nullable=False),
-    Column("limits", JSONB, nullable=False),
-    Column("agent_name", Text),
-    Column("agent_model", Text),
-    Column("agent_computer", Text),
-    Column("connection_id", Text),
-    Column("last_word", Text, nullable=False),
-    Column("last_seen_at", DateTime(timezone=True)),
-    Column("version", Integer, nullable=False),
-    Column("created_by", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("changed_files", JSONB, nullable=False),
-    Column("file_warnings", JSONB, nullable=False),
-)
-
-ATTEMPTS = Table(
-    "agent_attempts",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("task_id", Text, nullable=False),
-    Column("connection_id", Text),
-    Column("agent_name", Text, nullable=False),
-    Column("agent_model", Text, nullable=False),
-    Column("agent_computer", Text, nullable=False),
-    Column("branch", Text, nullable=False),
-    Column("started_at", DateTime(timezone=True), nullable=False),
-    Column("ended_at", DateTime(timezone=True)),
-    Column("summary", Text, nullable=False),
-    Column("status", Text, nullable=False),
-    Column("commits", JSONB, nullable=False),
-    Column("checks", JSONB, nullable=False),
-    Column("no_checks_reason", Text, nullable=False),
-    Column("problems", Text, nullable=False),
-    Column("not_done", JSONB, nullable=False),
-    Column("runs", JSONB, nullable=False),
-    Column("artifacts", JSONB, nullable=False),
-    Column("pull_requests", JSONB, nullable=False),
-    Column("source", Text, nullable=False),
-)
-
-ACTIVITY = Table(
-    "agent_activity",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("task_id", Text, nullable=False),
-    Column("attempt_id", Text),
-    Column("kind", Text, nullable=False),
-    Column("agent_name", Text, nullable=False),
-    Column("agent_model", Text, nullable=False),
-    Column("text", Text, nullable=False),
-    Column("at", DateTime(timezone=True), nullable=False),
-)
-
-QUESTIONS = Table(
-    "agent_questions",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("task_id", Text, nullable=False),
-    Column("question", Text, nullable=False),
-    Column("answer", Text),
-    Column("answered_by", Text),
-    Column("answered_at", DateTime(timezone=True)),
-    Column("seen_by_agent_at", DateTime(timezone=True)),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-)
-
-_TICKETS = Table(
-    "tickets",
-    _METADATA,
-    Column("id", Text, primary_key=True),
-    Column("organization_id", Text, nullable=False),
-    Column("project_id", Text, nullable=False),
-    Column("number", Integer, nullable=False),
-    Column("title", Text, nullable=False),
-    Column("state", Text, nullable=False),
-    Column("priority", Text, nullable=False),
-    Column("description", Text, nullable=False),
-    Column("reason", Text, nullable=False),
-    Column("checks", JSONB, nullable=False),
-    Column("deleted", Boolean, nullable=True),
-)
+from research_bridge_server.database.tables.tickets import tickets_table
 
 
 class AgentStore:
@@ -163,7 +47,7 @@ class AgentStore:
     def add_connection(self, item: AgentConnection, token_hash: str) -> None:
         """Save a new agent connection."""
         self._conn.execute(
-            insert(CONNECTIONS).values(
+            insert(agent_connections_table).values(
                 id=item.id,
                 organization_id=self._org,
                 name=item.name,
@@ -181,9 +65,9 @@ class AgentStore:
         """List all connections for this organization, newest first."""
         rows = (
             self._conn.execute(
-                select(CONNECTIONS)
-                .where(CONNECTIONS.c.organization_id == self._org)
-                .order_by(CONNECTIONS.c.created_at.desc())
+                select(agent_connections_table)
+                .where(agent_connections_table.c.organization_id == self._org)
+                .order_by(agent_connections_table.c.created_at.desc())
             )
             .mappings()
             .all()
@@ -194,9 +78,9 @@ class AgentStore:
         """Find one connection by ID within this organization."""
         row = (
             self._conn.execute(
-                select(CONNECTIONS).where(
-                    CONNECTIONS.c.organization_id == self._org,
-                    CONNECTIONS.c.id == connection_id,
+                select(agent_connections_table).where(
+                    agent_connections_table.c.organization_id == self._org,
+                    agent_connections_table.c.id == connection_id,
                 )
             )
             .mappings()
@@ -207,11 +91,11 @@ class AgentStore:
     def revoke_connection(self, connection_id: str, now: datetime) -> bool:
         """Mark a connection as revoked. Returns whether a row was updated."""
         result = self._conn.execute(
-            update(CONNECTIONS)
+            update(agent_connections_table)
             .where(
-                CONNECTIONS.c.organization_id == self._org,
-                CONNECTIONS.c.id == connection_id,
-                CONNECTIONS.c.revoked_at.is_(None),
+                agent_connections_table.c.organization_id == self._org,
+                agent_connections_table.c.id == connection_id,
+                agent_connections_table.c.revoked_at.is_(None),
             )
             .values(revoked_at=now)
         )
@@ -220,13 +104,15 @@ class AgentStore:
     def touch_connection(self, connection_id: str, now: datetime) -> None:
         """Record when a connection was last used."""
         self._conn.execute(
-            update(CONNECTIONS).where(CONNECTIONS.c.id == connection_id).values(last_seen_at=now)
+            update(agent_connections_table)
+            .where(agent_connections_table.c.id == connection_id)
+            .values(last_seen_at=now)
         )
 
     def add_task(self, task: AgentTaskRow) -> None:
         """Insert a queued task."""
         self._conn.execute(
-            insert(TASKS).values(
+            insert(agent_tasks_table).values(
                 id=task.id,
                 organization_id=self._org,
                 project_id=task.project_id,
@@ -253,7 +139,9 @@ class AgentStore:
 
     def find_task(self, task_id: str, *, for_update: bool = False) -> AgentTaskRow | None:
         """Find one task by ID within this organization, optionally locking its row."""
-        query = select(TASKS).where(TASKS.c.organization_id == self._org, TASKS.c.id == task_id)
+        query = select(agent_tasks_table).where(
+            agent_tasks_table.c.organization_id == self._org, agent_tasks_table.c.id == task_id
+        )
         if for_update:
             query = query.with_for_update()
         row = self._conn.execute(query).mappings().first()
@@ -266,14 +154,16 @@ class AgentStore:
         state: TaskState | None = None,
     ) -> list[AgentTaskRow]:
         """List tasks in this organization with optional project and state filters."""
-        conditions: list[Any] = [TASKS.c.organization_id == self._org]
+        conditions: list[Any] = [agent_tasks_table.c.organization_id == self._org]
         if project_ids is not None:
-            conditions.append(TASKS.c.project_id.in_(list(project_ids)))
+            conditions.append(agent_tasks_table.c.project_id.in_(list(project_ids)))
         if state is not None:
-            conditions.append(TASKS.c.state == state.value)
+            conditions.append(agent_tasks_table.c.state == state.value)
         rows = (
             self._conn.execute(
-                select(TASKS).where(and_(*conditions)).order_by(TASKS.c.created_at.asc())
+                select(agent_tasks_table)
+                .where(and_(*conditions))
+                .order_by(agent_tasks_table.c.created_at.asc())
             )
             .mappings()
             .all()
@@ -284,12 +174,12 @@ class AgentStore:
         """Find the newest task for a ticket within this organization."""
         row = (
             self._conn.execute(
-                select(TASKS)
+                select(agent_tasks_table)
                 .where(
-                    TASKS.c.organization_id == self._org,
-                    TASKS.c.ticket_id == ticket_id,
+                    agent_tasks_table.c.organization_id == self._org,
+                    agent_tasks_table.c.ticket_id == ticket_id,
                 )
-                .order_by(TASKS.c.created_at.desc())
+                .order_by(agent_tasks_table.c.created_at.desc())
             )
             .mappings()
             .first()
@@ -300,9 +190,12 @@ class AgentStore:
         """Set what a person decided about the newest attempt, if it reached them."""
         latest = (
             self._conn.execute(
-                select(ATTEMPTS.c.id, ATTEMPTS.c.status)
-                .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.task_id == task_id)
-                .order_by(ATTEMPTS.c.started_at.desc())
+                select(agent_attempts_table.c.id, agent_attempts_table.c.status)
+                .where(
+                    agent_attempts_table.c.organization_id == self._org,
+                    agent_attempts_table.c.task_id == task_id,
+                )
+                .order_by(agent_attempts_table.c.started_at.desc())
             )
             .mappings()
             .first()
@@ -311,8 +204,11 @@ class AgentStore:
         if latest is None or str(latest["status"]) not in reached:
             return
         self._conn.execute(
-            update(ATTEMPTS)
-            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == str(latest["id"]))
+            update(agent_attempts_table)
+            .where(
+                agent_attempts_table.c.organization_id == self._org,
+                agent_attempts_table.c.id == str(latest["id"]),
+            )
             .values(status=status.value)
         )
 
@@ -322,26 +218,28 @@ class AgentStore:
         Tasks without a named repository are compared within their project.
         """
         conditions: list[Any] = [
-            TASKS.c.organization_id == self._org,
-            TASKS.c.repository == task.repository,
-            TASKS.c.id != task.id,
-            TASKS.c.state.in_(
+            agent_tasks_table.c.organization_id == self._org,
+            agent_tasks_table.c.repository == task.repository,
+            agent_tasks_table.c.id != task.id,
+            agent_tasks_table.c.state.in_(
                 [TaskState.TAKEN.value, TaskState.ASKING.value, TaskState.IN_REVIEW.value]
             ),
         ]
         if not task.repository:
-            conditions.append(TASKS.c.project_id == task.project_id)
-        rows = self._conn.execute(select(TASKS).where(and_(*conditions))).mappings().all()
+            conditions.append(agent_tasks_table.c.project_id == task.project_id)
+        rows = (
+            self._conn.execute(select(agent_tasks_table).where(and_(*conditions))).mappings().all()
+        )
         return [_to_task(row) for row in rows]
 
     def is_branch_in_use(self, repository: str, branch: str) -> bool:
         """Whether an unfinished task already has this branch in this repository."""
         row = self._conn.execute(
-            select(TASKS.c.id).where(
-                TASKS.c.organization_id == self._org,
-                TASKS.c.repository == repository,
-                TASKS.c.branch == branch,
-                TASKS.c.state != TaskState.APPROVED.value,
+            select(agent_tasks_table.c.id).where(
+                agent_tasks_table.c.organization_id == self._org,
+                agent_tasks_table.c.repository == repository,
+                agent_tasks_table.c.branch == branch,
+                agent_tasks_table.c.state != TaskState.APPROVED.value,
             )
         ).first()
         return row is not None
@@ -349,11 +247,11 @@ class AgentStore:
     def revoke_connections_by(self, person_id: str, now: datetime) -> None:
         """Cancel every connection that one person made."""
         self._conn.execute(
-            update(CONNECTIONS)
+            update(agent_connections_table)
             .where(
-                CONNECTIONS.c.organization_id == self._org,
-                CONNECTIONS.c.created_by == person_id,
-                CONNECTIONS.c.revoked_at.is_(None),
+                agent_connections_table.c.organization_id == self._org,
+                agent_connections_table.c.created_by == person_id,
+                agent_connections_table.c.revoked_at.is_(None),
             )
             .values(revoked_at=now)
         )
@@ -361,10 +259,10 @@ class AgentStore:
     def has_open_task_for_ticket(self, ticket_id: str) -> bool:
         """Whether there is already a non-approved task for this ticket."""
         row = self._conn.execute(
-            select(TASKS.c.id).where(
-                TASKS.c.organization_id == self._org,
-                TASKS.c.ticket_id == ticket_id,
-                TASKS.c.state != TaskState.APPROVED.value,
+            select(agent_tasks_table.c.id).where(
+                agent_tasks_table.c.organization_id == self._org,
+                agent_tasks_table.c.ticket_id == ticket_id,
+                agent_tasks_table.c.state != TaskState.APPROVED.value,
             )
         ).first()
         return row is not None
@@ -375,15 +273,17 @@ class AgentStore:
             key: (val.value if isinstance(val, TaskState) else val) for key, val in values.items()
         }
         self._conn.execute(
-            update(TASKS)
-            .where(TASKS.c.organization_id == self._org, TASKS.c.id == task_id)
-            .values(version=TASKS.c.version + 1, **cleaned)
+            update(agent_tasks_table)
+            .where(
+                agent_tasks_table.c.organization_id == self._org, agent_tasks_table.c.id == task_id
+            )
+            .values(version=agent_tasks_table.c.version + 1, **cleaned)
         )
 
     def add_attempt(self, attempt: AgentAttempt) -> None:
         """Insert a new attempt row."""
         self._conn.execute(
-            insert(ATTEMPTS).values(
+            insert(agent_attempts_table).values(
                 id=attempt.id,
                 organization_id=self._org,
                 project_id=attempt.project_id,
@@ -416,10 +316,10 @@ class AgentStore:
         """Find the currently active attempt for a task, if any."""
         row = (
             self._conn.execute(
-                select(ATTEMPTS).where(
-                    ATTEMPTS.c.organization_id == self._org,
-                    ATTEMPTS.c.task_id == task_id,
-                    ATTEMPTS.c.status == AttemptStatus.ACTIVE.value,
+                select(agent_attempts_table).where(
+                    agent_attempts_table.c.organization_id == self._org,
+                    agent_attempts_table.c.task_id == task_id,
+                    agent_attempts_table.c.status == AttemptStatus.ACTIVE.value,
                 )
             )
             .mappings()
@@ -434,8 +334,11 @@ class AgentStore:
             return
         merged = list(dict.fromkeys([*active.runs, *new_runs]))
         self._conn.execute(
-            update(ATTEMPTS)
-            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
+            update(agent_attempts_table)
+            .where(
+                agent_attempts_table.c.organization_id == self._org,
+                agent_attempts_table.c.id == active.id,
+            )
             .values(runs=merged)
         )
 
@@ -446,8 +349,11 @@ class AgentStore:
             return
         merged = list(dict.fromkeys([*active.commits, *new_commits]))
         self._conn.execute(
-            update(ATTEMPTS)
-            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
+            update(agent_attempts_table)
+            .where(
+                agent_attempts_table.c.organization_id == self._org,
+                agent_attempts_table.c.id == active.id,
+            )
             .values(commits=merged)
         )
 
@@ -455,13 +361,13 @@ class AgentStore:
         """List every attempt across all tasks for one ticket, oldest first."""
         rows = (
             self._conn.execute(
-                select(ATTEMPTS)
-                .join(TASKS, TASKS.c.id == ATTEMPTS.c.task_id)
+                select(agent_attempts_table)
+                .join(agent_tasks_table, agent_tasks_table.c.id == agent_attempts_table.c.task_id)
                 .where(
-                    ATTEMPTS.c.organization_id == self._org,
-                    TASKS.c.ticket_id == ticket_id,
+                    agent_attempts_table.c.organization_id == self._org,
+                    agent_tasks_table.c.ticket_id == ticket_id,
                 )
-                .order_by(ATTEMPTS.c.started_at.asc())
+                .order_by(agent_attempts_table.c.started_at.asc())
             )
             .mappings()
             .all()
@@ -478,8 +384,11 @@ class AgentStore:
         merged_runs = list(dict.fromkeys([*active.runs, *report.runs]))
         merged_commits = list(dict.fromkeys([*active.commits, *report.commits]))
         self._conn.execute(
-            update(ATTEMPTS)
-            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
+            update(agent_attempts_table)
+            .where(
+                agent_attempts_table.c.organization_id == self._org,
+                agent_attempts_table.c.id == active.id,
+            )
             .values(
                 status=AttemptStatus.REPORTED.value,
                 ended_at=now,
@@ -503,7 +412,7 @@ class AgentStore:
     def add_activity(self, item: AgentActivity) -> None:
         """Record an agent activity line for a project."""
         self._conn.execute(
-            insert(ACTIVITY).values(
+            insert(agent_activity_table).values(
                 id=item.id,
                 organization_id=self._org,
                 project_id=item.project_id,
@@ -520,14 +429,16 @@ class AgentStore:
     def list_activity(self, project_id: str, after: datetime | None = None) -> list[AgentActivity]:
         """List agent activity for one project, optionally strictly after a timestamp."""
         conditions: list[Any] = [
-            ACTIVITY.c.organization_id == self._org,
-            ACTIVITY.c.project_id == project_id,
+            agent_activity_table.c.organization_id == self._org,
+            agent_activity_table.c.project_id == project_id,
         ]
         if after is not None:
-            conditions.append(ACTIVITY.c.at > after)
+            conditions.append(agent_activity_table.c.at > after)
         rows = (
             self._conn.execute(
-                select(ACTIVITY).where(and_(*conditions)).order_by(ACTIVITY.c.at.asc())
+                select(agent_activity_table)
+                .where(and_(*conditions))
+                .order_by(agent_activity_table.c.at.asc())
             )
             .mappings()
             .all()
@@ -551,9 +462,12 @@ class AgentStore:
         """List attempts for a task, oldest first."""
         rows = (
             self._conn.execute(
-                select(ATTEMPTS)
-                .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.task_id == task_id)
-                .order_by(ATTEMPTS.c.started_at.asc())
+                select(agent_attempts_table)
+                .where(
+                    agent_attempts_table.c.organization_id == self._org,
+                    agent_attempts_table.c.task_id == task_id,
+                )
+                .order_by(agent_attempts_table.c.started_at.asc())
             )
             .mappings()
             .all()
@@ -568,11 +482,11 @@ class AgentStore:
         if summary is not None:
             values["summary"] = summary
         self._conn.execute(
-            update(ATTEMPTS)
+            update(agent_attempts_table)
             .where(
-                ATTEMPTS.c.organization_id == self._org,
-                ATTEMPTS.c.task_id == task_id,
-                ATTEMPTS.c.status == AttemptStatus.ACTIVE.value,
+                agent_attempts_table.c.organization_id == self._org,
+                agent_attempts_table.c.task_id == task_id,
+                agent_attempts_table.c.status == AttemptStatus.ACTIVE.value,
             )
             .values(**values)
         )
@@ -580,7 +494,7 @@ class AgentStore:
     def add_question(self, question: AgentQuestion) -> None:
         """Insert a new question from an agent."""
         self._conn.execute(
-            insert(QUESTIONS).values(
+            insert(agent_questions_table).values(
                 id=question.id,
                 organization_id=self._org,
                 project_id=question.project_id,
@@ -598,9 +512,9 @@ class AgentStore:
         """Find a question by ID within this organization."""
         row = (
             self._conn.execute(
-                select(QUESTIONS).where(
-                    QUESTIONS.c.organization_id == self._org,
-                    QUESTIONS.c.id == question_id,
+                select(agent_questions_table).where(
+                    agent_questions_table.c.organization_id == self._org,
+                    agent_questions_table.c.id == question_id,
                 )
             )
             .mappings()
@@ -612,9 +526,12 @@ class AgentStore:
         """List questions for a task, oldest first."""
         rows = (
             self._conn.execute(
-                select(QUESTIONS)
-                .where(QUESTIONS.c.organization_id == self._org, QUESTIONS.c.task_id == task_id)
-                .order_by(QUESTIONS.c.created_at.asc())
+                select(agent_questions_table)
+                .where(
+                    agent_questions_table.c.organization_id == self._org,
+                    agent_questions_table.c.task_id == task_id,
+                )
+                .order_by(agent_questions_table.c.created_at.asc())
             )
             .mappings()
             .all()
@@ -626,11 +543,11 @@ class AgentStore:
     ) -> bool:
         """Save a person's answer. Returns False if it was answered before."""
         result = self._conn.execute(
-            update(QUESTIONS)
+            update(agent_questions_table)
             .where(
-                QUESTIONS.c.organization_id == self._org,
-                QUESTIONS.c.id == question_id,
-                QUESTIONS.c.answered_at.is_(None),
+                agent_questions_table.c.organization_id == self._org,
+                agent_questions_table.c.id == question_id,
+                agent_questions_table.c.answered_at.is_(None),
             )
             .values(answer=answer, answered_by=answered_by, answered_at=now)
         )
@@ -640,14 +557,14 @@ class AgentStore:
         """Return answered questions the agent has not seen yet and mark them seen."""
         rows = (
             self._conn.execute(
-                select(QUESTIONS)
+                select(agent_questions_table)
                 .where(
-                    QUESTIONS.c.organization_id == self._org,
-                    QUESTIONS.c.task_id == task_id,
-                    QUESTIONS.c.answer.is_not(None),
-                    QUESTIONS.c.seen_by_agent_at.is_(None),
+                    agent_questions_table.c.organization_id == self._org,
+                    agent_questions_table.c.task_id == task_id,
+                    agent_questions_table.c.answer.is_not(None),
+                    agent_questions_table.c.seen_by_agent_at.is_(None),
                 )
-                .order_by(QUESTIONS.c.answered_at.asc())
+                .order_by(agent_questions_table.c.answered_at.asc())
             )
             .mappings()
             .all()
@@ -655,8 +572,11 @@ class AgentStore:
         if rows:
             ids = [str(row["id"]) for row in rows]
             self._conn.execute(
-                update(QUESTIONS)
-                .where(QUESTIONS.c.organization_id == self._org, QUESTIONS.c.id.in_(ids))
+                update(agent_questions_table)
+                .where(
+                    agent_questions_table.c.organization_id == self._org,
+                    agent_questions_table.c.id.in_(ids),
+                )
                 .values(seen_by_agent_at=now)
             )
         return [_to_question(row) for row in rows]
@@ -666,31 +586,31 @@ class AgentStore:
         rows = (
             self._conn.execute(
                 select(
-                    QUESTIONS.c.id,
-                    QUESTIONS.c.task_id,
-                    QUESTIONS.c.project_id,
-                    QUESTIONS.c.question,
-                    QUESTIONS.c.created_at,
-                    _TICKETS.c.id.label("ticket_id"),
-                    _TICKETS.c.number.label("ticket_number"),
-                    _TICKETS.c.title.label("ticket_title"),
+                    agent_questions_table.c.id,
+                    agent_questions_table.c.task_id,
+                    agent_questions_table.c.project_id,
+                    agent_questions_table.c.question,
+                    agent_questions_table.c.created_at,
+                    tickets_table.c.id.label("ticket_id"),
+                    tickets_table.c.number.label("ticket_number"),
+                    tickets_table.c.title.label("ticket_title"),
                 )
-                .join(TASKS, TASKS.c.id == QUESTIONS.c.task_id)
-                .join(_TICKETS, _TICKETS.c.id == TASKS.c.ticket_id)
+                .join(agent_tasks_table, agent_tasks_table.c.id == agent_questions_table.c.task_id)
+                .join(tickets_table, tickets_table.c.id == agent_tasks_table.c.ticket_id)
                 .join(
-                    ATTEMPTS,
+                    agent_attempts_table,
                     and_(
-                        ATTEMPTS.c.task_id == QUESTIONS.c.task_id,
-                        ATTEMPTS.c.started_at <= QUESTIONS.c.created_at,
-                        ATTEMPTS.c.status.in_(
+                        agent_attempts_table.c.task_id == agent_questions_table.c.task_id,
+                        agent_attempts_table.c.started_at <= agent_questions_table.c.created_at,
+                        agent_attempts_table.c.status.in_(
                             [AttemptStatus.ACTIVE.value, AttemptStatus.REPORTED.value]
                         ),
                     ),
                 )
                 .where(
-                    QUESTIONS.c.organization_id == self._org,
-                    QUESTIONS.c.answered_at.is_(None),
-                    TASKS.c.state.in_(
+                    agent_questions_table.c.organization_id == self._org,
+                    agent_questions_table.c.answered_at.is_(None),
+                    agent_tasks_table.c.state.in_(
                         [
                             TaskState.TAKEN.value,
                             TaskState.ASKING.value,
@@ -698,7 +618,7 @@ class AgentStore:
                         ]
                     ),
                 )
-                .order_by(QUESTIONS.c.created_at.asc())
+                .order_by(agent_questions_table.c.created_at.asc())
             )
             .mappings()
             .all()
@@ -723,7 +643,11 @@ def find_connection_by_token_hash(
 ) -> AgentConnection | None:
     """Look up an agent connection across organizations by its hashed bearer token."""
     row = (
-        connection.execute(select(CONNECTIONS).where(CONNECTIONS.c.token_hash == token_hash))
+        connection.execute(
+            select(agent_connections_table).where(
+                agent_connections_table.c.token_hash == token_hash
+            )
+        )
         .mappings()
         .first()
     )
