@@ -69,4 +69,4 @@ The last word of the second line is the database's name. The backup keeps the ol
 
 ## Checks
 
-`uv run pytest tests/test_database.py` covers building, upgrading with records, repeating, a failed upgrade, two at once, newer databases, missing permission and wrong addresses. It uses the real local server. Each test makes its own database and removes it, and never uses `DATABASE_URL`. `tests/test_backup.py` makes real backups and restores, also with a running server, half a file and a wrong file. `make check` starts the server first. If you run `pytest` alone, run `make db-server` before it.
+`uv run pytest tests/test_database.py` covers building, upgrading with records, repeating, a failed upgrade, two at once, newer databases, missing permission and wrong addresses. It uses the real local server. Each test makes its own database and removes it, and never uses `DATABASE_URL`. `tests/workspace/test_backup.py` makes real backups and restores, also with a running server, half a file and a wrong file. `make check` starts the server first. If you run `pytest` alone, run `make db-server` before it.

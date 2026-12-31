@@ -29,4 +29,4 @@ A change to a milestone answers with the whole project, because its next deadlin
 
 ## Checks
 
-`tests/test_projects.py` covers the kind in both directions, limits, deadlines, milestones and another organization.
+`tests/workspace/test_projects.py` covers the kind in both directions, limits, deadlines, milestones and another organization.

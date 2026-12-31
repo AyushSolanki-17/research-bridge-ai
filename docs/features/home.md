@@ -26,4 +26,4 @@ Each item has a `kind`, its `project`, a `title`, a `text` to show, a `date` and
 
 ## Checks
 
-`tests/test_home.py` covers each list, a hidden part and another organization. By hand: move a ticket to Review and find it here.
+`tests/workspace/test_home.py` covers each list, a hidden part and another organization. By hand: move a ticket to Review and find it here.

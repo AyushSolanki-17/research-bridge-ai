@@ -51,4 +51,4 @@ Its tickets are hidden and refuse changes with 409. Nothing waits for them, beca
 
 ## Checks
 
-`tests/test_tickets.py` covers every pair of steps, each refusal, changes at once, places, filters, history, hidden parts and another organization. `tests/workspace/test_sprints.py` covers sprints.
+`tests/workspace/test_tickets.py` covers every pair of steps, each refusal, changes at once, places, filters, history, hidden parts and another organization. `tests/workspace/test_sprints.py` covers sprints.
