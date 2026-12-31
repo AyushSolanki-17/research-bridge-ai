@@ -129,7 +129,12 @@ async def test_agent_full_lifecycle_through_real_mcp_client(app, client, clock):
 
         reported = _call_json(
             await session.call_tool(
-                "report_result", {"task_id": task["id"], "summary": "Parser implemented."}
+                "report_result",
+                {
+                    "task_id": task["id"],
+                    "summary": "Parser implemented.",
+                    "checks": [{"name": "unit tests", "result": "passed", "note": "all green"}],
+                },
             )
         )
         assert reported["state"] == "in_review"

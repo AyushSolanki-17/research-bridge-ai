@@ -116,9 +116,7 @@ def _plan_mcp_json(path: Path, mcp_url: str, *, remove: bool) -> FileChange | No
     if servers is None:
         servers = {}
     if not isinstance(servers, dict):
-        raise TypeError(
-            f"{path} has a non-object 'mcpServers' field. Fix it before running again."
-        )
+        raise TypeError(f"{path} has a non-object 'mcpServers' field. Fix it before running again.")
 
     if remove:
         if SERVER_NAME not in servers:

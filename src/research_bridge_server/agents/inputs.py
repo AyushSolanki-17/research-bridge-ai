@@ -5,11 +5,14 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from research_bridge_server.agents.models import (
+    AgentActivity,
     AgentAttempt,
     AgentConnection,
     AgentQuestion,
     AgentTask,
     AttemptStatus,
+    CheckResult,
+    ReportedCheck,
     TaskState,
     TaskTicketSummary,
 )
@@ -137,6 +140,19 @@ class QuestionAnswer(BaseModel):
         )
 
 
+class ReportedCheckAnswer(BaseModel):
+    """One check reported by an agent."""
+
+    name: str
+    result: CheckResult
+    note: str = ""
+
+    @classmethod
+    def from_model(cls, item: ReportedCheck) -> "ReportedCheckAnswer":
+        """Build from a domain model."""
+        return cls(name=item.name, result=item.result, note=item.note)
+
+
 class AttemptAnswer(BaseModel):
     """One attempt on a task."""
 
@@ -147,7 +163,16 @@ class AttemptAnswer(BaseModel):
     branch: str
     started_at: datetime
     ended_at: datetime | None
+    commits: list[str]
+    checks: list[ReportedCheckAnswer]
+    no_checks_reason: str
     summary: str
+    problems: str
+    not_done: list[str]
+    runs: list[str]
+    artifacts: list[str]
+    pull_requests: list[str]
+    source: str
     status: AttemptStatus
 
     @classmethod
@@ -161,8 +186,52 @@ class AttemptAnswer(BaseModel):
             branch=item.branch,
             started_at=item.started_at,
             ended_at=item.ended_at,
+            commits=list(item.commits),
+            checks=[ReportedCheckAnswer.from_model(c) for c in item.checks],
+            no_checks_reason=item.no_checks_reason,
             summary=item.summary,
+            problems=item.problems,
+            not_done=list(item.not_done),
+            runs=list(item.runs),
+            artifacts=list(item.artifacts),
+            pull_requests=list(item.pull_requests),
+            source=item.source,
             status=item.status,
+        )
+
+
+class TicketWorkAnswer(BaseModel):
+    """Every attempt recorded for a ticket."""
+
+    attempts: list[AttemptAnswer]
+
+
+class AgentActivityAnswer(BaseModel):
+    """One event in a project's agent activity feed."""
+
+    id: str
+    project_id: str
+    task_id: str
+    attempt_id: str | None
+    kind: str
+    agent: str
+    model: str
+    text: str
+    at: datetime
+
+    @classmethod
+    def from_model(cls, item: AgentActivity) -> "AgentActivityAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=item.id,
+            project_id=item.project_id,
+            task_id=item.task_id,
+            attempt_id=item.attempt_id,
+            kind=item.kind,
+            agent=item.agent_name,
+            model=item.agent_model,
+            text=item.text,
+            at=item.at,
         )
 
 

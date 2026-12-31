@@ -1,16 +1,20 @@
 """Web routes for managing the agent queue, connections, and questions."""
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from research_bridge_server.agents.inputs import (
+    AgentActivityAnswer,
     AnswerQuestionBody,
+    AttemptAnswer,
     ConnectionAnswer,
     CreateConnectionBody,
     CreatedConnectionAnswer,
     CreateTasksBody,
     TaskAnswer,
+    TicketWorkAnswer,
 )
 from research_bridge_server.agents.models import TaskState
 from research_bridge_server.agents.service import AgentService, NewTaskOptions
@@ -53,6 +57,22 @@ def create_tasks(project_id: str, body: CreateTasksBody, agents: Agents) -> list
         project_id, ticket_id=body.ticket_id, sprint_id=body.sprint_id, options=opts
     )
     return [TaskAnswer.from_model(task) for task in created]
+
+
+@router.get("/tickets/{ticket_id}/work")
+def get_ticket_work(ticket_id: str, agents: Agents) -> TicketWorkAnswer:
+    """Return every recorded agent attempt for a ticket."""
+    attempts = agents.ticket_work(ticket_id)
+    return TicketWorkAnswer(attempts=[AttemptAnswer.from_model(item) for item in attempts])
+
+
+@router.get("/projects/{project_id}/agent-activity")
+def get_project_agent_activity(
+    project_id: str, agents: Agents, after: datetime | None = None
+) -> list[AgentActivityAnswer]:
+    """Return agent activity for a project, optionally after a timestamp."""
+    items = agents.project_activity(project_id, after=after)
+    return [AgentActivityAnswer.from_model(item) for item in items]
 
 
 @router.get("/tasks/{task_id}")

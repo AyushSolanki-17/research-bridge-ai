@@ -22,13 +22,18 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import RowMapping
 
 from research_bridge_server.agents.models import (
+    ATTEMPT_SOURCE,
+    AgentActivity,
     AgentAttempt,
     AgentConnection,
     AgentQuestion,
     AgentTaskRow,
     AttemptStatus,
+    CheckResult,
     OpenQuestionNotice,
+    ReportedCheck,
     TaskState,
+    WorkReport,
 )
 
 _METADATA = MetaData()
@@ -88,6 +93,30 @@ ATTEMPTS = Table(
     Column("ended_at", DateTime(timezone=True)),
     Column("summary", Text, nullable=False),
     Column("status", Text, nullable=False),
+    Column("commits", JSONB, nullable=False),
+    Column("checks", JSONB, nullable=False),
+    Column("no_checks_reason", Text, nullable=False),
+    Column("problems", Text, nullable=False),
+    Column("not_done", JSONB, nullable=False),
+    Column("runs", JSONB, nullable=False),
+    Column("artifacts", JSONB, nullable=False),
+    Column("pull_requests", JSONB, nullable=False),
+    Column("source", Text, nullable=False),
+)
+
+ACTIVITY = Table(
+    "agent_activity",
+    _METADATA,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("project_id", Text, nullable=False),
+    Column("task_id", Text, nullable=False),
+    Column("attempt_id", Text),
+    Column("kind", Text, nullable=False),
+    Column("agent_name", Text, nullable=False),
+    Column("agent_model", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False),
 )
 
 QUESTIONS = Table(
@@ -286,8 +315,142 @@ class AgentStore:
                 ended_at=attempt.ended_at,
                 summary=attempt.summary,
                 status=attempt.status.value,
+                commits=list(attempt.commits),
+                checks=[
+                    {"name": c.name, "result": c.result.value, "note": c.note}
+                    for c in attempt.checks
+                ],
+                no_checks_reason=attempt.no_checks_reason,
+                problems=attempt.problems,
+                not_done=list(attempt.not_done),
+                runs=list(attempt.runs),
+                artifacts=list(attempt.artifacts),
+                pull_requests=list(attempt.pull_requests),
+                source=attempt.source,
             )
         )
+
+    def find_active_attempt(self, task_id: str) -> AgentAttempt | None:
+        """Find the currently active attempt for a task, if any."""
+        row = (
+            self._conn.execute(
+                select(ATTEMPTS).where(
+                    ATTEMPTS.c.organization_id == self._org,
+                    ATTEMPTS.c.task_id == task_id,
+                    ATTEMPTS.c.status == AttemptStatus.ACTIVE.value,
+                )
+            )
+            .mappings()
+            .first()
+        )
+        return _to_attempt(row) if row else None
+
+    def append_runs_to_active_attempt(self, task_id: str, new_runs: Sequence[str]) -> None:
+        """Attach run IDs reported during progress updates to the active attempt."""
+        active = self.find_active_attempt(task_id)
+        if active is None or not new_runs:
+            return
+        merged = list(dict.fromkeys([*active.runs, *new_runs]))
+        self._conn.execute(
+            update(ATTEMPTS)
+            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
+            .values(runs=merged)
+        )
+
+    def list_attempts_for_ticket(self, ticket_id: str) -> list[AgentAttempt]:
+        """List every attempt across all tasks for one ticket, oldest first."""
+        rows = (
+            self._conn.execute(
+                select(ATTEMPTS)
+                .join(TASKS, TASKS.c.id == ATTEMPTS.c.task_id)
+                .where(
+                    ATTEMPTS.c.organization_id == self._org,
+                    TASKS.c.ticket_id == ticket_id,
+                )
+                .order_by(ATTEMPTS.c.started_at.asc())
+            )
+            .mappings()
+            .all()
+        )
+        return [_to_attempt(row) for row in rows]
+
+    def close_active_attempt_with_report(
+        self, task_id: str, report: WorkReport, now: datetime
+    ) -> AgentAttempt | None:
+        """Close the active attempt with a full structured work report."""
+        active = self.find_active_attempt(task_id)
+        if active is None:
+            return None
+        merged_runs = list(dict.fromkeys([*active.runs, *report.runs]))
+        self._conn.execute(
+            update(ATTEMPTS)
+            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
+            .values(
+                status=AttemptStatus.REPORTED.value,
+                ended_at=now,
+                summary=report.summary,
+                commits=list(report.commits),
+                checks=[
+                    {"name": c.name, "result": c.result.value, "note": c.note}
+                    for c in report.checks
+                ],
+                no_checks_reason=report.no_checks_reason,
+                problems=report.problems,
+                not_done=list(report.not_done),
+                runs=merged_runs,
+                artifacts=list(report.artifacts),
+                pull_requests=list(report.pull_requests),
+                source=ATTEMPT_SOURCE,
+            )
+        )
+        return active
+
+    def add_activity(self, item: AgentActivity) -> None:
+        """Record an agent activity line for a project."""
+        self._conn.execute(
+            insert(ACTIVITY).values(
+                id=item.id,
+                organization_id=self._org,
+                project_id=item.project_id,
+                task_id=item.task_id,
+                attempt_id=item.attempt_id,
+                kind=item.kind,
+                agent_name=item.agent_name,
+                agent_model=item.agent_model,
+                text=item.text,
+                at=item.at,
+            )
+        )
+
+    def list_activity(self, project_id: str, after: datetime | None = None) -> list[AgentActivity]:
+        """List agent activity for one project, optionally strictly after a timestamp."""
+        conditions: list[Any] = [
+            ACTIVITY.c.organization_id == self._org,
+            ACTIVITY.c.project_id == project_id,
+        ]
+        if after is not None:
+            conditions.append(ACTIVITY.c.at > after)
+        rows = (
+            self._conn.execute(
+                select(ACTIVITY).where(and_(*conditions)).order_by(ACTIVITY.c.at.asc())
+            )
+            .mappings()
+            .all()
+        )
+        return [
+            AgentActivity(
+                id=str(row["id"]),
+                project_id=str(row["project_id"]),
+                task_id=str(row["task_id"]),
+                attempt_id=str(row["attempt_id"]) if row["attempt_id"] is not None else None,
+                kind=str(row["kind"]),
+                agent_name=str(row["agent_name"]),
+                agent_model=str(row["agent_model"]),
+                text=str(row["text"]),
+                at=row["at"],
+            )
+            for row in rows
+        ]
 
     def list_attempts(self, task_id: str) -> list[AgentAttempt]:
         """List attempts for a task, oldest first."""
@@ -489,6 +652,15 @@ def _to_task(row: RowMapping) -> AgentTaskRow:
 
 
 def _to_attempt(row: RowMapping) -> AgentAttempt:
+    raw_checks = row.get("checks") or []
+    checks = tuple(
+        ReportedCheck(
+            name=str(item["name"]),
+            result=CheckResult(str(item["result"])),
+            note=str(item.get("note", "")),
+        )
+        for item in raw_checks
+    )
     return AgentAttempt(
         id=str(row["id"]),
         task_id=str(row["task_id"]),
@@ -502,6 +674,15 @@ def _to_attempt(row: RowMapping) -> AgentAttempt:
         ended_at=row["ended_at"],
         summary=str(row["summary"]),
         status=AttemptStatus(str(row["status"])),
+        commits=tuple(str(item) for item in (row.get("commits") or [])),
+        checks=checks,
+        no_checks_reason=str(row.get("no_checks_reason") or ""),
+        problems=str(row.get("problems") or ""),
+        not_done=tuple(str(item) for item in (row.get("not_done") or [])),
+        runs=tuple(str(item) for item in (row.get("runs") or [])),
+        artifacts=tuple(str(item) for item in (row.get("artifacts") or [])),
+        pull_requests=tuple(str(item) for item in (row.get("pull_requests") or [])),
+        source=str(row.get("source") or ATTEMPT_SOURCE),
     )
 
 

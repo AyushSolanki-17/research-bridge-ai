@@ -19,6 +19,9 @@ from research_bridge_server.agents.errors import (
     TaskRefused,
 )
 from research_bridge_server.agents.models import (
+    MAX_COMMITS,
+    MAX_TEXT_LENGTH,
+    AgentActivity,
     AgentAttempt,
     AgentCaller,
     AgentConnection,
@@ -29,6 +32,7 @@ from research_bridge_server.agents.models import (
     OpenQuestionNotice,
     TaskState,
     TaskTicketSummary,
+    WorkReport,
     effective_task_state,
 )
 from research_bridge_server.agents.store import AgentStore, find_connection_by_token_hash
@@ -284,6 +288,7 @@ class AgentService:
             status=AttemptStatus.ACTIVE,
         )
         self._store.add_attempt(attempt)
+        self._record_activity(row, attempt.id, "taken", f"Taken by {agent_name} ({model_name}).")
         answers = self._consume_answers(row.id)
         refreshed = self._hydrate(self._require_task(row.id))
         return {
@@ -323,13 +328,17 @@ class AgentService:
             "answers": answers,
         }
 
-    def add_progress(self, task_id: str, note: str) -> dict[str, object]:
+    def add_progress(
+        self, task_id: str, note: str, *, runs: Sequence[str] = ()
+    ) -> dict[str, object]:
         """Record a short progress update from the agent holding the task."""
-        cleaned = note.strip()
-        if not cleaned:
-            raise InputInvalid("Progress note must not be empty.")
+        cleaned = _check_text(note, "Progress note", required=True)
         row = self._require_active_holder(task_id)
+        if runs:
+            self._store.append_runs_to_active_attempt(row.id, runs)
         self._store.update_task(row.id, last_word=cleaned, last_seen_at=self._now)
+        active = self._store.find_active_attempt(row.id)
+        self._record_activity(row, active.id if active else None, "progress", cleaned)
         answers = self._consume_answers(row.id)
         return {"task_id": row.id, "state": row.state.value, "saved": True, "answers": answers}
 
@@ -357,6 +366,8 @@ class AgentService:
             last_word=f"Question: {cleaned[:200]}",
             last_seen_at=self._now,
         )
+        active = self._store.find_active_attempt(row.id)
+        self._record_activity(row, active.id if active else None, "question", cleaned)
         answers = self._consume_answers(row.id)
         return {
             "task_id": row.id,
@@ -381,11 +392,9 @@ class AgentService:
             self._store.update_task(row.id, state=TaskState.TAKEN, last_word="Question answered.")
         return self._hydrate(self._require_task(row.id))
 
-    def report_result(self, task_id: str, summary: str) -> dict[str, object]:
-        """Finish the agent's attempt and move the ticket to Review."""
-        cleaned = summary.strip()
-        if not cleaned:
-            raise InputInvalid("Summary must not be empty.")
+    def report_result(self, task_id: str, report: WorkReport) -> dict[str, object]:
+        """Finish the agent's attempt with a structured work report and move ticket to Review."""
+        validated = _validate_report(report)
         row = self._require_active_holder(task_id)
         on_board = self._tickets.find(row.ticket_id)
         if on_board.ticket.state is TicketState.IN_PROGRESS:
@@ -395,13 +404,14 @@ class AgentService:
                 )
             except MoveRefused as error:
                 raise TaskRefused(str(error)) from error
-        self._store.close_active_attempt(row.id, AttemptStatus.REPORTED, self._now, summary=cleaned)
+        closed = self._store.close_active_attempt_with_report(row.id, validated, self._now)
         self._store.update_task(
             row.id,
             state=TaskState.IN_REVIEW,
-            last_word=cleaned[:300],
+            last_word=validated.summary[:300],
             last_seen_at=self._now,
         )
+        self._record_activity(row, closed.id if closed else None, "reported", validated.summary)
         answers = self._consume_answers(row.id)
         return {
             "task_id": row.id,
@@ -409,6 +419,18 @@ class AgentService:
             "ticket_state": TicketState.REVIEW.value,
             "answers": answers,
         }
+
+    def ticket_work(self, ticket_id: str) -> list[AgentAttempt]:
+        """Return every recorded agent attempt for one ticket."""
+        self._tickets.find(ticket_id)
+        return self._store.list_attempts_for_ticket(ticket_id)
+
+    def project_activity(
+        self, project_id: str, after: datetime | None = None
+    ) -> list[AgentActivity]:
+        """Return agent activity events for one project."""
+        self._projects.find(project_id)
+        return self._store.list_activity(project_id, after=after)
 
     def give_back_task(self, task_id: str, reason: str = "") -> dict[str, object]:
         """Return a taken task to the queue so another agent can take it."""
@@ -488,6 +510,23 @@ class AgentService:
             raise AgentForbidden("Another agent holds this task.")
         return row
 
+    def _record_activity(
+        self, row: AgentTaskRow, attempt_id: str | None, kind: str, text: str
+    ) -> None:
+        self._store.add_activity(
+            AgentActivity(
+                id=str(uuid4()),
+                project_id=row.project_id,
+                task_id=row.id,
+                attempt_id=attempt_id,
+                kind=kind,
+                agent_name=row.agent_name or "",
+                agent_model=row.agent_model or "",
+                text=text[:MAX_TEXT_LENGTH],
+                at=self._now,
+            )
+        )
+
     def _touch_if_holder(self, row: AgentTaskRow) -> None:
         if row.state in _ACTIVE_STATES and (
             self._connection_id is None or row.connection_id == self._connection_id
@@ -545,3 +584,40 @@ class AgentService:
             questions=questions,
             attempts=attempts,
         )
+
+
+def _check_text(value: str, label: str, *, required: bool = False) -> str:
+    cleaned = value.strip()
+    if required and not cleaned:
+        raise InputInvalid(f"{label} must not be empty.")
+    if len(cleaned) > MAX_TEXT_LENGTH:
+        raise InputInvalid(f"{label} must be at most {MAX_TEXT_LENGTH} characters.")
+    return cleaned
+
+
+def _validate_report(report: WorkReport) -> WorkReport:
+    summary = _check_text(report.summary, "Summary", required=True)
+    problems = _check_text(report.problems, "Problems")
+    no_checks_reason = _check_text(report.no_checks_reason, "Reason for no checks")
+    if not report.checks and not no_checks_reason:
+        raise InputInvalid(
+            "report_result requires at least one check, or a no_checks_reason explaining why."
+        )
+    if len(report.commits) > MAX_COMMITS:
+        raise InputInvalid(f"At most {MAX_COMMITS} commits may be listed in one report.")
+    for item in report.not_done:
+        _check_text(item, "not_done item")
+    for check in report.checks:
+        _check_text(check.name, "Check name", required=True)
+        _check_text(check.note, "Check note")
+    return WorkReport(
+        summary=summary,
+        checks=report.checks,
+        no_checks_reason=no_checks_reason,
+        commits=tuple(c.strip() for c in report.commits if c.strip()),
+        problems=problems,
+        not_done=tuple(item.strip() for item in report.not_done if item.strip()),
+        runs=tuple(r.strip() for r in report.runs if r.strip()),
+        artifacts=tuple(a.strip() for a in report.artifacts if a.strip()),
+        pull_requests=tuple(p.strip() for p in report.pull_requests if p.strip()),
+    )

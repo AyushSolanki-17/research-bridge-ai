@@ -7,6 +7,9 @@ from enum import StrEnum
 from research_bridge_server.accounts.person import Person
 
 NO_NEWS_AFTER = timedelta(hours=2)
+MAX_TEXT_LENGTH = 10_000
+MAX_COMMITS = 200
+ATTEMPT_SOURCE = "reported by the agent"
 
 
 class TaskState(StrEnum):
@@ -77,6 +80,53 @@ class AgentQuestion:
     created_at: datetime
 
 
+class CheckResult(StrEnum):
+    """Outcome of one check reported by an agent."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    NOT_RUN = "not_run"
+
+
+@dataclass(frozen=True, slots=True)
+class ReportedCheck:
+    """One check reported by an agent."""
+
+    name: str
+    result: CheckResult
+    note: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class AgentActivity:
+    """One recorded event on an agent task in a project."""
+
+    id: str
+    project_id: str
+    task_id: str
+    attempt_id: str | None
+    kind: str
+    agent_name: str
+    agent_model: str
+    text: str
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class WorkReport:
+    """Structured result submitted by an agent when finishing an attempt."""
+
+    summary: str
+    checks: tuple[ReportedCheck, ...] = ()
+    no_checks_reason: str = ""
+    commits: tuple[str, ...] = ()
+    problems: str = ""
+    not_done: tuple[str, ...] = ()
+    runs: tuple[str, ...] = ()
+    artifacts: tuple[str, ...] = ()
+    pull_requests: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class AgentAttempt:
     """One run by an agent on a task."""
@@ -93,6 +143,15 @@ class AgentAttempt:
     ended_at: datetime | None
     summary: str
     status: AttemptStatus
+    commits: tuple[str, ...] = ()
+    checks: tuple[ReportedCheck, ...] = ()
+    no_checks_reason: str = ""
+    problems: str = ""
+    not_done: tuple[str, ...] = ()
+    runs: tuple[str, ...] = ()
+    artifacts: tuple[str, ...] = ()
+    pull_requests: tuple[str, ...] = ()
+    source: str = ATTEMPT_SOURCE
 
 
 @dataclass(frozen=True, slots=True)

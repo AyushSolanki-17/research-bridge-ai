@@ -19,7 +19,13 @@ from starlette.types import Receive, Scope, Send
 
 from research_bridge_server.accounts.person import LOCAL_PERSON, Person, current_person
 from research_bridge_server.agents.errors import AgentUnauthorized
-from research_bridge_server.agents.models import AgentCaller, TaskState
+from research_bridge_server.agents.models import (
+    AgentCaller,
+    CheckResult,
+    ReportedCheck,
+    TaskState,
+    WorkReport,
+)
 from research_bridge_server.agents.service import AgentService, authenticate_agent_token
 from research_bridge_server.database.connection import transaction
 from research_bridge_server.dependencies import current_time
@@ -187,9 +193,11 @@ def _register_write_tools(
         )
 
     @mcp.tool()
-    def add_progress(task_id: str, note: str) -> dict[str, object]:
-        """Add a short progress note to a task you hold."""
-        return run(lambda service: service.add_progress(task_id, note))  # type: ignore[return-value]
+    def add_progress(task_id: str, note: str, runs: list[str] | None = None) -> dict[str, object]:
+        """Add a short progress note and optional run IDs to a task you hold."""
+        return run(  # type: ignore[return-value]
+            lambda service: service.add_progress(task_id, note, runs=runs or ())
+        )
 
     @mcp.tool()
     def ask_question(task_id: str, question: str) -> dict[str, object]:
@@ -197,14 +205,55 @@ def _register_write_tools(
         return run(lambda service: service.ask_question(task_id, question))  # type: ignore[return-value]
 
     @mcp.tool()
-    def report_result(task_id: str, summary: str) -> dict[str, object]:
+    def report_result(  # noqa: PLR0913, PLR0917 (MCP tool schema exposes flat fields for agents)
+        task_id: str,
+        summary: str,
+        checks: list[dict[str, str]] | None = None,
+        no_checks_reason: str = "",
+        commits: list[str] | None = None,
+        problems: str = "",
+        not_done: list[str] | None = None,
+        runs: list[str] | None = None,
+        artifacts: list[str] | None = None,
+        pull_requests: list[str] | None = None,
+    ) -> dict[str, object]:
         """Report your work and move the ticket to Review. Only a person can mark it Done."""
-        return run(lambda service: service.report_result(task_id, summary))  # type: ignore[return-value]
+        report = WorkReport(
+            summary=summary,
+            checks=_parse_checks(checks or ()),
+            no_checks_reason=no_checks_reason,
+            commits=tuple(commits or ()),
+            problems=problems,
+            not_done=tuple(not_done or ()),
+            runs=tuple(runs or ()),
+            artifacts=tuple(artifacts or ()),
+            pull_requests=tuple(pull_requests or ()),
+        )
+        return run(lambda service: service.report_result(task_id, report))  # type: ignore[return-value]
 
     @mcp.tool()
     def give_back_task(task_id: str, reason: str = "") -> dict[str, object]:
         """Return a task you hold back to the queue."""
         return run(lambda service: service.give_back_task(task_id, reason))  # type: ignore[return-value]
+
+
+def _parse_checks(raw_checks: object) -> tuple[ReportedCheck, ...]:
+    parsed: list[ReportedCheck] = []
+    if not isinstance(raw_checks, (list, tuple)):
+        raise ToolError("checks must be a list of {name, result, note} objects.")
+    for entry in raw_checks:
+        if not isinstance(entry, dict) or "name" not in entry or "result" not in entry:
+            raise ToolError("Each check needs a name and a result (passed, failed, or not_run).")
+        try:
+            outcome = CheckResult(str(entry["result"]))
+        except ValueError as error:
+            raise ToolError(
+                f"Unknown check result '{entry['result']}'. Use passed, failed, or not_run."
+            ) from error
+        parsed.append(
+            ReportedCheck(name=str(entry["name"]), result=outcome, note=str(entry.get("note", "")))
+        )
+    return tuple(parsed)
 
 
 def _parse_state(raw: str | None) -> TaskState | None:
