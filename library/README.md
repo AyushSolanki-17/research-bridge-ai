@@ -1,6 +1,6 @@
 # research-bridge
 
-Lightweight, zero-dependency Python library for recording experiment and engineering runs to Research Bridge. Requires Python 3.9 or newer.
+Lightweight, zero-dependency Python library for recording experiment and engineering runs to Research Bridge. Requires Python 3.11 or newer.
 
 ## Quick start
 

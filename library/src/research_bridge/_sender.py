@@ -10,8 +10,9 @@ import urllib.error
 import urllib.request
 import warnings
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Optional, Tuple  # noqa: UP035
+from typing import Any
 
 from research_bridge._config import resolve_base_dir, resolve_connection
 from research_bridge._otlp import encode_otlp_logs
@@ -24,9 +25,8 @@ BATCH_SIZE = 200
 MAX_BATCH_BYTES = 4 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 10.0
 
-# Use typing.Tuple/Optional here so Python 3.9 can evaluate module-level aliases.
-SendResult = Tuple[bool, Optional[int], str]  # noqa: UP006, UP045
-Transport = Callable[[str, Optional[str], bytes], SendResult]  # noqa: UP045
+SendResult = tuple[bool, int | None, str]
+Transport = Callable[[str, str | None, bytes], SendResult]
 
 
 def default_transport(url: str, key: str | None, body: bytes) -> SendResult:

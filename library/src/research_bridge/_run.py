@@ -363,8 +363,7 @@ def _build_prediction_rows(
     only_right_or_wrong: bool,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    # zip(..., strict=...) requires Python 3.10+, and this library supports 3.9+.
-    for doc_id, pred, exp in zip(ids, predicted, expected):  # noqa: B905
+    for doc_id, pred, exp in zip(ids, predicted, expected, strict=True):
         right = pred == exp
         if only_right_or_wrong:
             rows.append({"document_id": str(doc_id), "right": bool(right)})
