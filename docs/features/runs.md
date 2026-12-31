@@ -21,6 +21,8 @@ The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
   - `POST /api/runs/{run_id}/invalidate`
   - `GET /api/runs/{run_id}/answers?only=repeated|wrong|missing`
   - `DELETE /api/runs/{run_id}/answers`
+  - `POST /api/projects/{project_id}/runs/import?preview=true`
+- [imports.py](../../src/research_bridge_server/runs/imports.py) imports `.rbrun`, `.jsonl`, and `.csv` files in memory (never unpacking to disk), rejects unsafe paths, unknown archive entries, and archives over 200 MB unpacked, and passes `.rbrun` events through `ingest_events`.
 - [scoring.py](../../src/research_bridge_server/runs/scoring.py) stores prediction answers privately in `run_answer`, deduplicates repeats (keeping the last answer per document), recounts supported metrics (`accuracy`, `macro_f1`, `exact_match`, `mae`), and saves a `counted_again` version when the score differs beyond rounding.
 
 ## Rules and limits
