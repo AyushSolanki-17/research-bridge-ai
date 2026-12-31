@@ -23,6 +23,12 @@ PROJECT_TABLES: tuple[str, ...] = (
     "manuscripts",
     "claim_proofs",
     "claims",
+    "run_answer",
+    "run_file",
+    "run_result",
+    "run_event",
+    "run",
+    "script_key",
     "experiment_plan_versions",
     "experiments",
     "links",
@@ -63,6 +69,13 @@ def purge_expired_projects(engine: Engine, now: datetime) -> list[str]:
         for table, trigger in _FINAL_TRIGGERS.items():
             connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
         try:
+            connection.execute(
+                text(
+                    "DELETE FROM run_result_version WHERE result_id IN "
+                    "(SELECT id FROM run_result WHERE project_id = ANY(:ids))"
+                ),
+                {"ids": ids},
+            )
             for table in PROJECT_TABLES:
                 statement = text(f"DELETE FROM {table} WHERE project_id = ANY(:ids)")  # noqa: S608
                 connection.execute(statement, {"ids": ids})

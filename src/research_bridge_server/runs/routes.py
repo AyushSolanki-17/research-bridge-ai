@@ -1,5 +1,6 @@
 """The web addresses of runs."""
 
+import json
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -28,6 +29,7 @@ from research_bridge_server.runs.models import (
     RunWarning,
     SeriesPoint,
 )
+from research_bridge_server.runs.notebook import build_notebook
 from research_bridge_server.runs.scoring import delete_run_answers, list_run_answers
 from research_bridge_server.runs.service import RunService
 
@@ -424,3 +426,22 @@ async def import_runs(  # noqa: PLR0913, PLR0917
         result_columns=tuple(c.strip() for c in results.split(",") if c.strip()),
     )
     return import_run_file(scope, name, data, options)
+
+
+@router.get("/projects/{project_id}/notebook")
+def download_notebook(
+    project_id: str,
+    projects: Projects,
+    ticket: str = "",
+    platform: Annotated[str, Query(alias="for")] = "colab",
+) -> Response:
+    """Return a ready-to-run Colab or Kaggle .ipynb file without embedding any key."""
+    project = projects.find(project_id)
+    ticket_key = ticket.strip() or f"{project.short_name}-1"
+    notebook = build_notebook(platform=platform, ticket_key=ticket_key)
+    filename = f"{ticket_key.lower()}-{platform.lower()}.ipynb"
+    return Response(
+        content=json.dumps(notebook, indent=2),
+        media_type="application/x-ipynb+json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

@@ -42,6 +42,16 @@ python -m research_bridge send
 python -m research_bridge pack <run-id> -o run.rbrun
 ```
 
+## Colab and Kaggle
+
+Download a pre-filled notebook from `GET /api/projects/{project_id}/notebook?ticket=&for=colab|kaggle`.
+
+- On Colab, store `RESEARCH_BRIDGE_URL` and `RESEARCH_BRIDGE_KEY` in Secrets (`google.colab.userdata`).
+- On Kaggle, store them in **Add-ons -> Secrets** (`kaggle_secrets.UserSecretsClient`) and turn **Internet ON** for live sending. If internet is off, pack the run with `python -m research_bridge pack <run-id>` and import the `.rbrun` file.
+- Never paste a script key into a notebook cell.
+- If the address is `localhost` or unreachable, the notebook warns and writes to disk only.
+- When Colab deletes a runtime, numbers from the last seconds can be lost before uploading finishes.
+
 ## License
 
 [Apache-2.0](LICENSE)
