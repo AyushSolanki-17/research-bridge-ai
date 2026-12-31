@@ -72,7 +72,12 @@ class LibraryService:
         return found
 
     async def add_paper(
-        self, project_id: str, new: NewProjectPaper, openalex: OpenAlex
+        self,
+        project_id: str,
+        new: NewProjectPaper,
+        openalex: OpenAlex,
+        *,
+        suggested_by: str | None = None,
     ) -> ProjectPaper:
         """Look up a paper by DOI in OpenAlex and save it to the project.
 
@@ -104,6 +109,7 @@ class LibraryService:
             added_at=self._now,
             version=1,
             retracted=bool(fetched["retracted"]),
+            suggested_by=suggested_by,
         )
         await asyncio.to_thread(self._save_new_paper, paper)
         return paper
@@ -148,6 +154,7 @@ class LibraryService:
             question_id=question_id,
             note_count=current.note_count,
             added_at=current.added_at,
+            suggested_by=current.suggested_by,
             version=current.version + 1,
             retracted=current.retracted,
         )

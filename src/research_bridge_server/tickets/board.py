@@ -64,6 +64,18 @@ class Board:
         """Return the keys of needed tickets that are not Done."""
         return [self.key(need) for need in self._unfinished_needs(ticket)]
 
+    def open_needs_ahead_of(self, ticket: Ticket) -> list[str]:
+        """As `open_needs_of`, but a needed ticket in Review in the same sprint is enough."""
+        return [
+            self.key(need)
+            for need in self._unfinished_needs(ticket)
+            if not _is_in_review_beside(need, ticket)
+        ]
+
+    def has_sprint(self, sprint_id: str) -> bool:
+        """Whether the sprint belongs to this project."""
+        return sprint_id in self._sprints
+
     def can_start(self, ticket: Ticket) -> bool:
         """Whether a person can start it now."""
         return ticket.can_start(self.open_needs_of(ticket))
@@ -179,3 +191,9 @@ def _find_circle(needs: Mapping[str, Iterable[str]]) -> list[str]:
         circle: list[str] = error.args[1]
         return circle[::-1]
     return []
+
+
+def _is_in_review_beside(need: Ticket, ticket: Ticket) -> bool:
+    if ticket.sprint_id is None or need.sprint_id != ticket.sprint_id:
+        return False
+    return need.state is TicketState.REVIEW

@@ -9,6 +9,9 @@ from research_bridge_server.accounts.person import Person
 NO_NEWS_AFTER = timedelta(hours=2)
 MAX_TEXT_LENGTH = 10_000
 MAX_COMMITS = 200
+MAX_NAME_LENGTH = 200
+MAX_ITEMS = 1000
+MAX_ATTACHMENTS = 100
 ATTEMPT_SOURCE = "reported by the agent"
 
 

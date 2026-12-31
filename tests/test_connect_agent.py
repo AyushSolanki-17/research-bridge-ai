@@ -71,6 +71,9 @@ async def test_connection_test_reports_never_called_then_last_seen(app, client, 
     assert "cancelled" in revoked["message"].lower()
 
 
+URL = "http://127.0.0.1:8000/mcp"
+
+
 def test_connect_empty_repo_twice_and_remove(tmp_path):
     url = "http://127.0.0.1:8000/mcp"
     changes = plan_repo_connect(tmp_path, "LDM", url)
@@ -125,3 +128,28 @@ def test_connect_refuses_broken_mcp_json_without_changing_it(tmp_path):
         plan_repo_connect(tmp_path, "LDM", "http://127.0.0.1:8000/mcp")
 
     assert path.read_text(encoding="utf-8") == broken
+
+
+def test_a_damaged_section_is_refused_and_no_text_is_lost(tmp_path):
+    agents = tmp_path / "AGENTS.md"
+    before = f"keep\n{SECTION_START}\nno end\n\nmy own notes\n"
+    agents.write_text(before)
+    for remove in (False, True):
+        with pytest.raises(ValueError, match="damaged"):
+            plan_repo_connect(tmp_path, "LDM", URL, remove=remove)
+    assert agents.read_text() == before
+
+
+def test_adding_and_removing_keeps_the_line_endings(tmp_path):
+    agents = tmp_path / "AGENTS.md"
+    agents.write_bytes(b"# Mine\r\n\r\nText.\r\n")
+    apply_changes(plan_repo_connect(tmp_path, "LDM", URL))
+    assert agents.read_bytes().count(b"\n") == agents.read_bytes().count(b"\r\n")
+    apply_changes(plan_repo_connect(tmp_path, "LDM", URL, remove=True))
+    assert agents.read_bytes() == b"# Mine\r\n\r\nText.\r\n"
+
+
+def test_every_setup_sends_a_token(client):
+    for agent in ("claude-code", "codex", "antigravity", "cursor"):
+        setup = client.get("/api/agents/setup", params={"agent": agent}).json()
+        assert "Bearer YOUR_TOKEN" in setup["text"] or "bearer_token_env_var" in setup["text"]

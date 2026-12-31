@@ -73,18 +73,15 @@ class SuggestionStore:
             )
         )
 
-    def find(self, suggestion_id: str) -> Suggestion | None:
-        """Find one suggestion in this organization."""
-        row = (
-            self._conn.execute(
-                select(SUGGESTIONS).where(
-                    SUGGESTIONS.c.organization_id == self._org,
-                    SUGGESTIONS.c.id == suggestion_id,
-                )
-            )
-            .mappings()
-            .first()
+    def find(self, suggestion_id: str, *, lock: bool = False) -> Suggestion | None:
+        """Find one suggestion in this organization, optionally locking it."""
+        query = select(SUGGESTIONS).where(
+            SUGGESTIONS.c.organization_id == self._org,
+            SUGGESTIONS.c.id == suggestion_id,
         )
+        if lock:
+            query = query.with_for_update()
+        row = self._conn.execute(query).mappings().first()
         return _to_suggestion(row) if row else None
 
     def list_for_project(

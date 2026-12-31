@@ -1,6 +1,7 @@
 """Setup commands and safe repository file updates for connecting agents."""
 
 import argparse
+import difflib
 import json
 import re
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ from pathlib import Path
 
 CHECKED_ON = "2026-12-31"
 SERVER_NAME = "research-bridge"
+TOKEN_PLACEHOLDER = "YOUR_TOKEN"  # noqa: S105 (the person puts their own here)
+TOKEN_VARIABLE = "RESEARCH_BRIDGE_TOKEN"  # noqa: S105 (a name, not a token)
 SECTION_START = "<!-- research-bridge:start -->"
 SECTION_END = "<!-- research-bridge:end -->"
 
@@ -42,44 +45,37 @@ class FileChange:
 
 
 def build_setup(agent: SetupAgent, mcp_url: str) -> SetupInstruction:
-    """Return the documented command and settings text for connecting an agent."""
+    """Return the documented command and settings text for connecting an agent.
+
+    The person replaces YOUR_TOKEN with the token of a new connection. An empty command means the
+    agent has none for this, so the text goes into the file.
+    """
     url = mcp_url.rstrip("/")
+    bearer = {"Authorization": f"Bearer {TOKEN_PLACEHOLDER}"}
     if agent is SetupAgent.CLAUDE_CODE:
-        text = json.dumps(
-            {"mcpServers": {SERVER_NAME: {"type": "streamable-http", "url": url}}},
-            indent=2,
+        entry: dict[str, object] = {"type": "http", "url": url, "headers": bearer}
+        command = (
+            f"claude mcp add --transport http {SERVER_NAME} {url} "
+            f'--header "Authorization: Bearer {TOKEN_PLACEHOLDER}"'
         )
-        return SetupInstruction(
-            command=f"claude mcp add --transport http {SERVER_NAME} {url}",
-            file=".mcp.json",
-            text=text,
-            checked_on=CHECKED_ON,
-        )
+        return _json_instruction(command, ".mcp.json", entry)
     if agent is SetupAgent.CODEX:
-        return SetupInstruction(
-            command=f"codex mcp add {SERVER_NAME} --url {url}",
-            file="~/.codex/config.toml",
-            text=f'[mcp_servers.{SERVER_NAME}]\nurl = "{url}"\n',
-            checked_on=CHECKED_ON,
+        command = f"codex mcp add {SERVER_NAME} --url {url} --bearer-token-env-var {TOKEN_VARIABLE}"
+        text = (
+            f'[mcp_servers.{SERVER_NAME}]\nurl = "{url}"\n'
+            f'bearer_token_env_var = "{TOKEN_VARIABLE}"\n\n'
+            f"# Set this where you start Codex:\n# export {TOKEN_VARIABLE}={TOKEN_PLACEHOLDER}\n"
         )
+        return SetupInstruction(command, "~/.codex/config.toml", text, CHECKED_ON)
     if agent is SetupAgent.ANTIGRAVITY:
-        text = json.dumps(
-            {"mcpServers": {SERVER_NAME: {"serverUrl": url}}},
-            indent=2,
-        )
-        return SetupInstruction(
-            command="",
-            file=".agents/mcp_config.json",
-            text=text,
-            checked_on=CHECKED_ON,
-        )
-    text = json.dumps({"mcpServers": {SERVER_NAME: {"url": url}}}, indent=2)
-    return SetupInstruction(
-        command="",
-        file=".cursor/mcp.json",
-        text=text,
-        checked_on=CHECKED_ON,
-    )
+        entry = {"serverUrl": url, "headers": bearer}
+        return _json_instruction("", ".agents/mcp_config.json", entry)
+    return _json_instruction("", ".cursor/mcp.json", {"url": url, "headers": bearer})
+
+
+def _json_instruction(command: str, file: str, entry: dict[str, object]) -> SetupInstruction:
+    text = json.dumps({"mcpServers": {SERVER_NAME: entry}}, indent=2)
+    return SetupInstruction(command, file, text, CHECKED_ON)
 
 
 def plan_repo_connect(
@@ -106,11 +102,19 @@ def apply_changes(changes: list[FileChange]) -> None:
             if change.path.exists():
                 change.path.unlink()
         else:
-            change.path.write_text(change.after, encoding="utf-8")
+            change.path.write_text(change.after, encoding="utf-8", newline="")
+
+
+def _read(path: Path) -> str | None:
+    """Read a file with its own line endings, or None if it does not exist."""
+    if not path.exists():
+        return None
+    with path.open(encoding="utf-8", newline="") as handle:
+        return handle.read()
 
 
 def _plan_mcp_json(path: Path, mcp_url: str, *, remove: bool) -> FileChange | None:
-    before = path.read_text(encoding="utf-8") if path.exists() else None
+    before = _read(path)
     data = _parse_mcp_json(path, before)
     servers = data.get("mcpServers")
     if servers is None:
@@ -128,7 +132,12 @@ def _plan_mcp_json(path: Path, mcp_url: str, *, remove: bool) -> FileChange | No
         after = json.dumps(updated_data, indent=2) + "\n" if updated_data else None
         return FileChange(path=path, before=before, after=after)
 
-    entry = {"type": "streamable-http", "url": mcp_url.rstrip("/")}
+    # Claude Code fills the token in from the variable, so no token is written into the folder.
+    entry = {
+        "type": "http",
+        "url": mcp_url.rstrip("/"),
+        "headers": {"Authorization": f"Bearer ${{{TOKEN_VARIABLE}:-}}"},
+    }
     if servers.get(SERVER_NAME) == entry:
         return None
     updated_data = {**data, "mcpServers": {**servers, SERVER_NAME: entry}}
@@ -151,36 +160,62 @@ def _parse_mcp_json(path: Path, content: str | None) -> dict[str, object]:
 
 
 def _plan_agents_md(path: Path, project_key: str, *, remove: bool) -> FileChange | None:
-    before = path.read_text(encoding="utf-8") if path.exists() else None
+    before = _read(path)
     text = before or ""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    _require_whole_section(path, text)
     pattern = re.compile(
-        rf"\n*{re.escape(SECTION_START)}.*?{re.escape(SECTION_END)}\n*",
+        rf"(?:\r?\n)*{re.escape(SECTION_START)}.*?{re.escape(SECTION_END)}(?:\r?\n)?",
         re.DOTALL,
     )
     if remove:
         if SECTION_START not in text:
             return None
-        cleaned = pattern.sub("\n\n", text).strip()
-        after = f"{cleaned}\n" if cleaned else None
-        return FileChange(path=path, before=before, after=after)
+        cleaned = pattern.sub(newline, text)
+        if cleaned.strip():
+            return FileChange(path=path, before=before, after=cleaned.lstrip("\r\n"))
+        return FileChange(path=path, before=before, after=None)
 
-    section = (
-        f"{SECTION_START}\n"
-        f"## Research Bridge ({project_key})\n\n"
+    lines = (
+        SECTION_START,
+        f"## Research Bridge ({project_key})",
+        "",
         "Before starting work, take a task from the `research-bridge` MCP server with "
         "`list_tasks` and `take_task`. If there is no queued task for you, stop and tell the "
-        "person.\n"
-        f"{SECTION_END}\n"
+        "person.",
+        SECTION_END,
     )
-    if SECTION_START in text and SECTION_END in text:
-        replaced = pattern.sub(f"\n\n{section}", text).lstrip("\n")
+    section = newline.join(lines) + newline
+    if SECTION_START in text:
+        separator = newline * 2 if text.index(SECTION_START) else ""
+        replaced = pattern.sub(lambda _: separator + section, text)
         if replaced == text:
             return None
         return FileChange(path=path, before=before, after=replaced)
 
-    prefix = f"{text.rstrip()}\n\n" if text.strip() else ""
-    after = f"{prefix}{section}"
-    return FileChange(path=path, before=before, after=after)
+    kept = text.rstrip("\r\n")
+    prefix = kept + newline * 2 if kept else ""
+    return FileChange(path=path, before=before, after=prefix + section)
+
+
+def _require_whole_section(path: Path, text: str) -> None:
+    """Refuse a damaged section, so that no text of the person is taken for ours."""
+    starts = text.count(SECTION_START)
+    ends = text.count(SECTION_END)
+    in_order = starts == 0 or text.find(SECTION_START) < text.find(SECTION_END)
+    if starts != ends or starts > 1 or not in_order:
+        raise ValueError(
+            f"{path} has a damaged Research Bridge section. Remove the lines that hold "
+            "'research-bridge:start' or 'research-bridge:end' and run again."
+        )
+
+
+def _describe(change: FileChange) -> str:
+    before = (change.before or "").splitlines()
+    after = (change.after or "").splitlines()
+    target = "removed" if change.after is None else str(change.path)
+    diff = difflib.unified_diff(before, after, str(change.path), target, lineterm="")
+    return "\n".join(diff)
 
 
 def main() -> int:
@@ -196,22 +231,33 @@ def main() -> int:
     repo = Path(args.repo).expanduser().resolve()
     if not repo.is_dir():
         raise SystemExit(f"Folder does not exist: {repo}")
-    changes = plan_repo_connect(repo, args.project, args.url, remove=args.remove)
+    try:
+        changes = plan_repo_connect(repo, args.project, args.url, remove=args.remove)
+    except (OSError, TypeError, ValueError) as error:
+        raise SystemExit(f"Nothing was changed. {error}") from error
     if not changes:
         print("No changes needed.")  # noqa: T201
         return 0
     for change in changes:
-        action = "DELETE" if change.after is None else "UPDATE"
-        print(f"--- {action} {change.path} ---")  # noqa: T201
-        print(change.after or "")  # noqa: T201
-    if not args.yes:
-        reply = input("Apply these changes? [y/N] ").strip().lower()
-        if reply not in {"y", "yes"}:
-            print("Cancelled. No files changed.")  # noqa: T201
-            return 0
+        print(_describe(change))  # noqa: T201
+    if not args.yes and not _confirmed():
+        print("Cancelled. No files changed.")  # noqa: T201
+        return 0
     apply_changes(changes)
     print("Done.")  # noqa: T201
+    if not args.remove:
+        print(  # noqa: T201
+            f"Make a connection token and set {TOKEN_VARIABLE} to it where you start the agent."
+        )
     return 0
+
+
+def _confirmed() -> bool:
+    try:
+        reply = input("Apply these changes? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return reply.strip().lower() in {"y", "yes"}
 
 
 if __name__ == "__main__":

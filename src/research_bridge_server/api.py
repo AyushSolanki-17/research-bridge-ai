@@ -18,6 +18,7 @@ from research_bridge_server.accounts.person import current_person
 from research_bridge_server.accounts.routes import router as accounts_router
 from research_bridge_server.accounts.service import ensure_setup_code
 from research_bridge_server.agents.routes import router as agents
+from research_bridge_server.agents.service import follow_board_move
 from research_bridge_server.claims.routes import router as claims
 from research_bridge_server.database.connection import open_engine, transaction
 from research_bridge_server.database.in_use import server_runs
@@ -107,6 +108,7 @@ def _configure_app(
     app.state.public_address = public_address
     app.state.engine = engine
     app.state.accounts = accounts
+    app.state.after_ticket_move = (follow_board_move,)
     app.add_middleware(RequestGate, public_address=public_address)  # type: ignore[arg-type]
     add_error_answers(app)
     app.add_exception_handler(OpenAlexError, openalex_error)  # type: ignore[arg-type]

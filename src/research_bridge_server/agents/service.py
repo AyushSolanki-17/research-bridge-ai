@@ -1,5 +1,6 @@
 """Rules and actions for the agent queue, shared by web routes and MCP tools."""
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -20,7 +21,10 @@ from research_bridge_server.agents.errors import (
     TaskRefused,
 )
 from research_bridge_server.agents.models import (
+    MAX_ATTACHMENTS,
     MAX_COMMITS,
+    MAX_ITEMS,
+    MAX_NAME_LENGTH,
     MAX_TEXT_LENGTH,
     AgentActivity,
     AgentAttempt,
@@ -39,14 +43,18 @@ from research_bridge_server.agents.models import (
 )
 from research_bridge_server.agents.store import AgentStore, find_connection_by_token_hash
 from research_bridge_server.errors import InputInvalid
-from research_bridge_server.projects.models import Project
+from research_bridge_server.projects.errors import PartTurnedOff, ProjectNotFound
+from research_bridge_server.projects.models import Project, ProjectState
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.tickets.comments import CommentStore, TicketComment
 from research_bridge_server.tickets.errors import MoveRefused
 from research_bridge_server.tickets.models import Ticket, TicketState
-from research_bridge_server.tickets.service import TicketFilter, TicketOnBoard, TicketService
+from research_bridge_server.tickets.service import TicketFilter, TicketService
 
 _ACTIVE_STATES = frozenset({TaskState.TAKEN, TaskState.ASKING, TaskState.NO_NEWS})
+_WORKABLE_STATES = frozenset({TicketState.TODO, TicketState.IN_PROGRESS})
+_BRANCH_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]|/(?![./]))*")
+_TICKET_KEY = re.compile(r"\b[A-Za-z]{2,5}-[0-9]+\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +66,20 @@ class NewTaskOptions:
     for_agent: str | None = None
     attachments: tuple[str, ...] = ()
     limits: dict[str, object] | None = None
+
+
+def revoke_connections_made_by(
+    connection: Connection, organization_id: str, person_id: str, now: datetime
+) -> None:
+    """Cancel the agent tokens of a person who loses access to the organization."""
+    AgentStore(connection, organization_id).revoke_connections_by(person_id, now)
+
+
+def follow_board_move(
+    connection: Connection, person: Person, now: datetime, ticket_id: str
+) -> None:
+    """Keep a ticket's task in step after a person moved the ticket on the board."""
+    AgentService(connection, person, now).follow_ticket(ticket_id)
 
 
 def authenticate_agent_token(connection: Connection, raw_token: str, now: datetime) -> AgentCaller:
@@ -186,50 +208,76 @@ class AgentService:
         sprint_id: str | None = None,
         options: NewTaskOptions | None = None,
     ) -> list[AgentTask]:
-        """Queue one ticket or every open ticket in a sprint."""
+        """Queue one ticket, or every To do ticket in a sprint. A queued ticket is left out.
+
+        Raises TaskRefused for a ticket past In progress and for a branch that another task has.
+        """
         opts = options or NewTaskOptions()
-        project = self._projects.find(project_id)
+        _check_options(opts)
+        project = self._projects.lock(project_id)
         if ticket_id is not None:
-            on_board = self._tickets.find(ticket_id)
-            if on_board.ticket.project_id != project.id:
-                raise AgentTaskNotFound("That ticket does not belong to this project.")
-            tickets = [on_board.ticket]
+            ticket = self._queueable_ticket(project, ticket_id)
+            tickets = [] if self._store.has_open_task_for_ticket(ticket.id) else [ticket]
         elif sprint_id is not None:
-            found = self._tickets.find_all(project.id, TicketFilter(sprint=sprint_id))
-            tickets = [entry.ticket for entry in found if entry.ticket.state is TicketState.TODO]
+            tickets = self._queueable_in_sprint(project, sprint_id, opts)
         else:
             raise InputInvalid("Provide either ticket_id or sprint_id.")
+        return [self._queue(project, ticket, opts) for ticket in tickets]
 
-        created: list[AgentTask] = []
-        for ticket in tickets:
-            if self._store.has_open_task_for_ticket(ticket.id):
-                continue
-            task_id = str(uuid4())
-            branch = opts.branch.strip() or _branch_from_title(ticket.title, task_id)
-            row = AgentTaskRow(
-                id=task_id,
-                organization_id=self._person.organization_id,
-                project_id=project.id,
-                ticket_id=ticket.id,
-                state=TaskState.QUEUED,
-                repository=opts.repository.strip(),
-                branch=branch,
-                for_agent=opts.for_agent.strip() if opts.for_agent else None,
-                attachments=tuple(opts.attachments),
-                limits=dict(opts.limits or {}),
-                agent_name=None,
-                agent_model=None,
-                agent_computer=None,
-                connection_id=None,
-                last_word="",
-                last_seen_at=None,
-                version=1,
-                created_by=self._person.id,
-                created_at=self._now,
+    def _queueable_ticket(self, project: Project, ticket_id: str) -> Ticket:
+        ticket = self._tickets.find(ticket_id).ticket
+        if ticket.project_id != project.id:
+            raise AgentTaskNotFound("That ticket does not belong to this project.")
+        if ticket.state not in _WORKABLE_STATES:
+            raise TaskRefused(
+                f"This ticket is in {ticket.state.label}. Move it back to In progress to queue it."
             )
-            self._store.add_task(row)
-            created.append(self._hydrate(row, project, ticket))
-        return created
+        return ticket
+
+    def _queueable_in_sprint(
+        self, project: Project, sprint_id: str, opts: NewTaskOptions
+    ) -> list[Ticket]:
+        if not self._tickets.has_sprint(project.id, sprint_id):
+            raise AgentTaskNotFound("There is no such sprint in this project.")
+        if opts.branch.strip():
+            raise InputInvalid("Leave branch empty for a sprint. Every task gets its own branch.")
+        found = self._tickets.find_all(project.id, TicketFilter(sprint=sprint_id))
+        return [
+            entry.ticket
+            for entry in found
+            if entry.ticket.state is TicketState.TODO
+            and not self._store.has_open_task_for_ticket(entry.ticket.id)
+        ]
+
+    def _queue(self, project: Project, ticket: Ticket, opts: NewTaskOptions) -> AgentTask:
+        task_id = str(uuid4())
+        repository = opts.repository.strip()
+        branch = opts.branch.strip() or _branch_from_title(ticket.title, task_id)
+        if self._store.is_branch_in_use(repository, branch):
+            raise TaskRefused("Another task already has this branch. Choose another one.")
+        row = AgentTaskRow(
+            id=task_id,
+            organization_id=self._person.organization_id,
+            project_id=project.id,
+            ticket_id=ticket.id,
+            state=TaskState.QUEUED,
+            repository=repository,
+            branch=branch,
+            for_agent=opts.for_agent.strip() if opts.for_agent else None,
+            attachments=tuple(opts.attachments),
+            limits=dict(opts.limits or {}),
+            agent_name=None,
+            agent_model=None,
+            agent_computer=None,
+            connection_id=None,
+            last_word="",
+            last_seen_at=None,
+            version=1,
+            created_by=self._person.id,
+            created_at=self._now,
+        )
+        self._store.add_task(row)
+        return self._hydrate(row, project, ticket)
 
     def list_queue(
         self, *, project_id: str | None = None, state: TaskState | None = None
@@ -239,7 +287,7 @@ class AgentService:
         if allowed is not None and not allowed:
             return []
         rows = self._store.list_tasks(project_ids=allowed)
-        tasks = [self._hydrate(row) for row in rows]
+        tasks = [self._hydrate(row) for row in rows if self._is_shown(row)]
         if state is not None:
             return [task for task in tasks if task.state is state]
         return tasks
@@ -255,31 +303,25 @@ class AgentService:
         """Atomically claim a queued task for an agent and exact model."""
         agent_name = agent.strip()
         model_name = model.strip()
+        computer_name = computer.strip()
         if not agent_name or not model_name:
             raise InputInvalid("take_task requires both the agent name and its exact model.")
-        row = self._require_task(task_id, for_update=True)
+        if max(len(agent_name), len(model_name), len(computer_name)) > MAX_NAME_LENGTH:
+            raise InputInvalid(f"Each name must be at most {MAX_NAME_LENGTH} characters.")
+        row = self._lock_task(task_id)
         if row.state not in {TaskState.QUEUED, TaskState.SENT_BACK}:
             holder = row.agent_name or "another agent"
             raise TaskAlreadyTaken(
                 f"This task cannot be taken because it is currently '{row.state.value}' "
                 f"(held by {holder}). Pick a queued task instead."
             )
-        on_board = self._tickets.find(row.ticket_id)
-        if on_board.ticket.state is TicketState.TODO:
-            try:
-                self._tickets.move(
-                    row.ticket_id,
-                    {"to": TicketState.IN_PROGRESS, "version": on_board.ticket.version},
-                )
-            except MoveRefused as error:
-                if not self._sprint_needs_in_review(on_board):
-                    raise TaskRefused(str(error)) from error
+        self._start_ticket(row.ticket_id)
         self._store.update_task(
             row.id,
             state=TaskState.TAKEN,
             agent_name=agent_name,
             agent_model=model_name,
-            agent_computer=computer.strip(),
+            agent_computer=computer_name,
             connection_id=self._connection_id,
             last_seen_at=self._now,
             last_word=f"Taken by {agent_name} ({model_name}).",
@@ -291,7 +333,7 @@ class AgentService:
             connection_id=self._connection_id,
             agent_name=agent_name,
             agent_model=model_name,
-            agent_computer=computer.strip(),
+            agent_computer=computer_name,
             branch=row.branch,
             started_at=self._now,
             ended_at=None,
@@ -299,28 +341,49 @@ class AgentService:
             status=AttemptStatus.ACTIVE,
         )
         self._store.add_attempt(attempt)
-        self._record_activity(row, attempt.id, "taken", f"Taken by {agent_name} ({model_name}).")
-        answers = self._consume_answers(row.id)
-        refreshed = self._hydrate(self._require_task(row.id))
+        refreshed = self._require_task(row.id)
+        self._record_activity(
+            refreshed, attempt.id, "taken", f"Taken by {agent_name} ({model_name})."
+        )
+        task = self._hydrate(refreshed)
         return {
-            "task_id": refreshed.id,
-            "ticket_key": refreshed.ticket.key,
-            "title": refreshed.ticket.title,
-            "state": refreshed.state.value,
+            "task_id": task.id,
+            "ticket_key": task.ticket.key,
+            "title": task.ticket.title,
+            "state": task.state.value,
             "attempt_id": attempt.id,
-            "answers": answers,
+            "answers": self._consume_answers(row.id),
         }
 
-    def read_task(self, task_id: str) -> dict[str, object]:
+    def _start_ticket(self, ticket_id: str) -> None:
+        ticket = self._tickets.find(ticket_id).ticket
+        if ticket.block:
+            raise TaskRefused("This ticket is blocked. Take another task.")
+        if ticket.state is TicketState.TODO:
+            try:
+                self._tickets.start_in_sprint(ticket.id, ticket.version)
+            except MoveRefused as error:
+                raise TaskRefused(str(error)) from error
+        elif ticket.state is not TicketState.IN_PROGRESS:
+            raise TaskRefused(
+                f"This ticket is in {ticket.state.label}, so there is nothing to do on it."
+            )
+
+    def read_task(self, task_id: str, attempt_id: str | None = None) -> dict[str, object]:
         """Return only what the agent needs for this task, and name what was left out."""
         row = self._require_task(task_id)
-        self._touch_if_holder(row)
+        active = self._store.find_active_attempt(row.id)
+        is_token_holder = (
+            self._connection_id is not None and row.connection_id == self._connection_id
+        )
+        is_holder = active is not None and (is_token_holder or attempt_id == active.id)
+        if is_holder:
+            self._store.update_task(row.id, last_seen_at=self._now)
         on_board = self._tickets.find(row.ticket_id)
         ticket = on_board.ticket
         comments = self._comments.list_for_ticket(ticket.id)
         history = self._tickets.history_of(ticket.id)
         attempts = self._store.list_attempts(row.id)
-        latest_comment = comments[0].text if comments else (history[0].text if history else None)
         earlier_comments = [
             {"id": c.id, "text": c.text, "kind": c.kind, "created_at": c.created_at.isoformat()}
             for c in comments[1:]
@@ -331,17 +394,19 @@ class AgentService:
                 "agent": a.agent_name,
                 "model": a.agent_model,
                 "status": a.status.value,
+                "not_done": list(a.not_done),
                 "summary": a.summary,
+                "problems": a.problems,
             }
             for a in attempts
             if a.summary
         ]
         left_out: list[str] = ["other tickets", "unrelated history", "other projects"]
-        if len(history) > 1:
-            left_out.append(f"{len(history) - 1} earlier history lines")
-        answers = self._consume_answers(row.id)
+        if history:
+            left_out.append(f"{len(history)} history lines")
         branch = row.branch or _branch_from_title(ticket.title, row.id)
-        return {
+        answered = [q for q in self._store.list_questions(row.id) if q.answer is not None]
+        task: dict[str, object] = {
             "task_id": row.id,
             "ticket_key": on_board.board.key(ticket),
             "title": ticket.title,
@@ -353,17 +418,45 @@ class AgentService:
             "worktree_command": f"git worktree add .worktrees/{branch} -b {branch}",
             "worktree_note": (
                 "Work in your own Git worktree on this branch. Run the command yourself; "
-                "the app never creates folders or branches."
+                "the app never creates folders or branches. If the branch exists already, run "
+                f"git worktree add .worktrees/{branch} {branch}"
             ),
             "file_warnings": list(row.file_warnings),
             "attachments": list(row.attachments),
             "limits": row.limits,
-            "latest_comment": latest_comment,
+            "latest_comment": comments[0].text if comments else None,
             "comments": earlier_comments,
             "reports": reports,
             "left_out": left_out,
-            "answers": answers,
+            "answers": [_answer_entry(q) for q in answered],
         }
+        if is_holder and active is not None:
+            task["attempt_id"] = active.id
+        return task
+
+    def hold_task(self, task_id: str, attempt_id: str) -> AgentTaskRow:
+        """Return the task, locked, if this attempt is the one that holds it now.
+
+        Raises AgentTaskNotFound, TaskRefused or AgentForbidden.
+        """
+        row = self._lock_task(task_id)
+        if row.state not in _ACTIVE_STATES:
+            raise TaskRefused(
+                f"This task is '{row.state.value}'. Take a queued task before updating it."
+            )
+        if self._connection_id is not None and row.connection_id != self._connection_id:
+            raise AgentForbidden("Another agent holds this task.")
+        active = self._store.find_active_attempt(row.id)
+        if active is None or active.id != attempt_id:
+            raise AgentForbidden(
+                "This attempt_id no longer holds the task. It was taken back and given to "
+                "another attempt. Stop work on it."
+            )
+        return row
+
+    def visible_task(self, task_id: str) -> AgentTaskRow:
+        """Return the task if the caller may see it. Raises AgentTaskNotFound."""
+        return self._require_task(task_id)
 
     def list_comments(self, ticket_id: str) -> list[TicketComment]:
         """List comments on a ticket, newest first."""
@@ -390,12 +483,18 @@ class AgentService:
         if decision not in {"approve", "send_back"}:
             raise InputInvalid("decision must be 'approve' or 'send_back'.")
         cleaned_comment = _check_text(comment, "Comment", required=(decision == "send_back"))
-        on_board = self._tickets.find(ticket_id)
+        ticket = self._tickets.find(ticket_id).ticket
+        ticket.require_version(version)
+        if ticket.state is not TicketState.REVIEW:
+            raise TaskRefused(
+                f"Only a ticket in Review can be approved or sent back. This one is in "
+                f"{ticket.state.label}."
+            )
         target_state = TicketState.DONE if decision == "approve" else TicketState.IN_PROGRESS
         moved = self._tickets.move(ticket_id, {"to": target_state, "version": version})
         if cleaned_comment:
             self._comments.add(
-                project_id=on_board.ticket.project_id,
+                project_id=ticket.project_id,
                 ticket_id=ticket_id,
                 author_id=self._person.id,
                 text=cleaned_comment,
@@ -415,6 +514,19 @@ class AgentService:
             "task_state": new_task_state,
             "warnings": warnings,
         }
+
+    def follow_ticket(self, ticket_id: str) -> None:
+        """Keep the ticket's task in step after a person moved the ticket on the board."""
+        row = self._store.find_latest_task_for_ticket(ticket_id)
+        if row is None or row.state is TaskState.APPROVED:
+            return
+        state = self._tickets.find(ticket_id).ticket.state
+        if state is TicketState.DONE:
+            self._apply_review_to_task(row, "approve", "")
+        elif row.state is TaskState.IN_REVIEW and state in _WORKABLE_STATES:
+            self._apply_review_to_task(row, "send_back", "Moved back on the board.")
+        elif row.state in _ACTIVE_STATES and state is TicketState.TODO:
+            self.take_back_task(row.id)
 
     def _review_warnings(self, task_id: str) -> list[str]:
         warnings: list[str] = []
@@ -442,9 +554,7 @@ class AgentService:
                 last_word=comment[:300] or "Approved by person.",
             )
             return TaskState.APPROVED.value
-        self._store.close_active_attempt(
-            row.id, AttemptStatus.SENT_BACK, self._now, summary=comment
-        )
+        self._store.close_active_attempt(row.id, AttemptStatus.SENT_BACK, self._now)
         self._store.update_latest_attempt_status(row.id, AttemptStatus.SENT_BACK)
         self._store.update_task(
             row.id,
@@ -460,6 +570,7 @@ class AgentService:
     def add_progress(
         self,
         task_id: str,
+        attempt_id: str,
         note: str,
         *,
         runs: Sequence[str] = (),
@@ -468,30 +579,30 @@ class AgentService:
     ) -> dict[str, object]:
         """Record a short progress update from the agent holding the task."""
         cleaned = _check_text(note, "Progress note", required=True)
-        row = self._require_active_holder(task_id)
+        runs = _check_items(runs, "runs")
+        commits = _check_items(commits, "commits")
+        changed_files = _check_items(changed_files, "changed_files")
+        row = self.hold_task(task_id, attempt_id)
+        self._check_commit_total(row.id, commits)
         if runs:
             self._store.append_runs_to_active_attempt(row.id, runs)
         if commits:
             self._store.append_commits_to_active_attempt(row.id, commits)
         warnings = self._merge_changed_files(row, changed_files)
         self._store.update_task(row.id, last_word=cleaned, last_seen_at=self._now)
-        active = self._store.find_active_attempt(row.id)
-        self._record_activity(row, active.id if active else None, "progress", cleaned)
-        answers = self._consume_answers(row.id)
+        self._record_activity(row, attempt_id, "progress", cleaned)
         return {
             "task_id": row.id,
             "state": row.state.value,
             "saved": True,
             "warnings": warnings,
-            "answers": answers,
+            "answers": self._consume_answers(row.id),
         }
 
-    def ask_question(self, task_id: str, question: str) -> dict[str, object]:
+    def ask_question(self, task_id: str, attempt_id: str, question: str) -> dict[str, object]:
         """Pause the task with a question that appears on the person's home page."""
-        cleaned = question.strip()
-        if not cleaned:
-            raise InputInvalid("Question must not be empty.")
-        row = self._require_active_holder(task_id)
+        cleaned = _check_text(question, "Question", required=True)
+        row = self.hold_task(task_id, attempt_id)
         item = AgentQuestion(
             id=str(uuid4()),
             task_id=row.id,
@@ -510,62 +621,68 @@ class AgentService:
             last_word=f"Question: {cleaned[:200]}",
             last_seen_at=self._now,
         )
-        active = self._store.find_active_attempt(row.id)
-        self._record_activity(row, active.id if active else None, "question", cleaned)
-        answers = self._consume_answers(row.id)
+        self._record_activity(row, attempt_id, "question", cleaned)
         return {
             "task_id": row.id,
             "question_id": item.id,
             "state": TaskState.ASKING.value,
-            "answers": answers,
+            "answers": self._consume_answers(row.id),
         }
 
     def answer_question(self, question_id: str, answer: str) -> AgentTask:
         """Save a person's answer and let the agent resume on its next call."""
-        cleaned = answer.strip()
-        if not cleaned:
-            raise InputInvalid("Answer must not be empty.")
+        cleaned = _check_text(answer, "Answer", required=True)
         question = self._store.find_question(question_id)
         if question is None:
             raise AgentQuestionNotFound(
                 "There is no such agent question. It may be in another organization."
             )
-        self._store.answer_question(question.id, cleaned, self._person.id, self._now)
-        row = self._require_task(question.task_id)
-        if row.state is TaskState.ASKING:
+        row = self._lock_task(question.task_id)
+        if not self._store.answer_question(question.id, cleaned, self._person.id, self._now):
+            raise TaskRefused("This question was answered already. Load the task again.")
+        waiting = any(q.answered_at is None for q in self._store.list_questions(row.id))
+        if row.state is TaskState.ASKING and not waiting:
             self._store.update_task(row.id, state=TaskState.TAKEN, last_word="Question answered.")
         return self._hydrate(self._require_task(row.id))
 
     def report_result(
-        self, task_id: str, report: WorkReport, *, changed_files: Sequence[str] = ()
+        self,
+        task_id: str,
+        attempt_id: str,
+        report: WorkReport,
+        *,
+        changed_files: Sequence[str] = (),
     ) -> dict[str, object]:
         """Finish the agent's attempt with a structured work report and move ticket to Review."""
         validated = _validate_report(report)
-        row = self._require_active_holder(task_id)
+        changed_files = _check_items(changed_files, "changed_files")
+        row = self.hold_task(task_id, attempt_id)
+        self._check_commit_total(row.id, validated.commits)
         warnings = self._merge_changed_files(row, changed_files)
-        on_board = self._tickets.find(row.ticket_id)
-        if on_board.ticket.state is TicketState.IN_PROGRESS:
+        ticket = self._tickets.find(row.ticket_id).ticket
+        if ticket.state is TicketState.IN_PROGRESS:
             try:
-                self._tickets.move(
-                    row.ticket_id, {"to": TicketState.REVIEW, "version": on_board.ticket.version}
-                )
+                self._tickets.move(ticket.id, {"to": TicketState.REVIEW, "version": ticket.version})
             except MoveRefused as error:
                 raise TaskRefused(str(error)) from error
-        closed = self._store.close_active_attempt_with_report(row.id, validated, self._now)
+        elif ticket.state is not TicketState.REVIEW:
+            raise TaskRefused(
+                f"The ticket is in {ticket.state.label}, so it cannot go to Review. Ask the person."
+            )
+        self._store.close_active_attempt_with_report(row.id, validated, self._now)
         self._store.update_task(
             row.id,
             state=TaskState.IN_REVIEW,
             last_word=validated.summary[:300],
             last_seen_at=self._now,
         )
-        self._record_activity(row, closed.id if closed else None, "reported", validated.summary)
-        answers = self._consume_answers(row.id)
+        self._record_activity(row, attempt_id, "reported", validated.summary)
         return {
             "task_id": row.id,
             "state": TaskState.IN_REVIEW.value,
             "ticket_state": TicketState.REVIEW.value,
             "warnings": warnings,
-            "answers": answers,
+            "answers": self._consume_answers(row.id),
         }
 
     def ticket_work(self, ticket_id: str) -> list[AgentAttempt]:
@@ -580,10 +697,10 @@ class AgentService:
         self._projects.find(project_id)
         return self._store.list_activity(project_id, after=after)
 
-    def give_back_task(self, task_id: str, reason: str = "") -> dict[str, object]:
+    def give_back_task(self, task_id: str, attempt_id: str, reason: str = "") -> dict[str, object]:
         """Return a taken task to the queue so another agent can take it."""
-        row = self._require_active_holder(task_id)
-        note = reason.strip() or "Returned to queue by agent."
+        note = _check_text(reason, "Reason") or "Returned to queue by agent."
+        row = self.hold_task(task_id, attempt_id)
         self._store.close_active_attempt(row.id, AttemptStatus.GIVEN_BACK, self._now, summary=note)
         self._store.update_task(
             row.id,
@@ -595,12 +712,15 @@ class AgentService:
             last_word=note[:300],
             last_seen_at=self._now,
         )
-        answers = self._consume_answers(row.id)
-        return {"task_id": row.id, "state": TaskState.QUEUED.value, "answers": answers}
+        return {
+            "task_id": row.id,
+            "state": TaskState.QUEUED.value,
+            "answers": self._consume_answers(row.id),
+        }
 
     def take_back_task(self, task_id: str) -> AgentTask:
         """Let a person pull a task back into the queue."""
-        row = self._require_task(task_id, for_update=True)
+        row = self._lock_task(task_id)
         if row.state not in _ACTIVE_STATES:
             raise TaskRefused(
                 f"Only a taken, asking, or no_news task can be taken back. This one is "
@@ -622,7 +742,8 @@ class AgentService:
 
     def list_open_question_notices(self) -> list[OpenQuestionNotice]:
         """Return unanswered questions across all projects for the home page."""
-        return self._store.list_open_question_notices()
+        notices = self._store.list_open_question_notices()
+        return [n for n in notices if self._is_shown(self._require_task(n.task_id))]
 
     def _visible_project_ids(self, requested_project_id: str | None) -> list[str] | None:
         if requested_project_id is not None:
@@ -648,53 +769,46 @@ class AgentService:
             raise AgentTaskNotFound("There is no such task. It may be outside your token.")
         return row
 
-    def _require_active_holder(self, task_id: str) -> AgentTaskRow:
-        row = self._require_task(task_id, for_update=True)
-        if row.state not in _ACTIVE_STATES:
-            raise TaskRefused(
-                f"This task is '{row.state.value}'. Take a queued task before updating it."
-            )
-        if self._connection_id is not None and row.connection_id != self._connection_id:
-            raise AgentForbidden("Another agent holds this task.")
-        return row
+    def _lock_task(self, task_id: str) -> AgentTaskRow:
+        """Lock the project, then the task. This order keeps two changes from deadlocking."""
+        self._projects.lock(self._require_task(task_id).project_id)
+        return self._require_task(task_id, for_update=True)
+
+    def _is_shown(self, row: AgentTaskRow) -> bool:
+        """Whether the task's ticket can be seen: its part is on and its project exists."""
+        try:
+            project = self._projects.find(row.project_id)
+            self._tickets.find(row.ticket_id)
+        except (PartTurnedOff, ProjectNotFound):
+            return False
+        return project.state is not ProjectState.DELETED
+
+    def _check_commit_total(self, task_id: str, new_commits: Sequence[str]) -> None:
+        active = self._store.find_active_attempt(task_id)
+        known = active.commits if active else ()
+        if len(dict.fromkeys([*known, *new_commits])) > MAX_COMMITS:
+            raise InputInvalid(f"At most {MAX_COMMITS} commits may be listed for one attempt.")
 
     def _merge_changed_files(self, row: AgentTaskRow, changed_files: Sequence[str]) -> list[str]:
-        cleaned = [item.strip() for item in changed_files if item.strip()]
+        cleaned = [item.strip().removeprefix("./") for item in changed_files if item.strip()]
         if not cleaned:
             return list(row.file_warnings)
         merged = tuple(dict.fromkeys([*row.changed_files, *cleaned]))
         warnings = list(row.file_warnings)
-        others = self._store.list_open_tasks_in_repository(row.repository, row.id)
-        for other in others:
+        place = row.repository or "this project"
+        for other in self._store.list_open_tasks_in_repository(row):
             overlap = sorted(set(merged) & set(other.changed_files))
             if not overlap:
                 continue
             files_text = ", ".join(overlap)
-            mine = f"File overlap with task {other.id} in {row.repository}: {files_text}."
-            theirs = f"File overlap with task {row.id} in {row.repository}: {files_text}."
+            mine = f"File overlap with task {other.id} in {place}: {files_text}."
+            theirs = f"File overlap with task {row.id} in {place}: {files_text}."
             if mine not in warnings:
                 warnings.append(mine)
-            other_warnings = list(other.file_warnings)
-            if theirs not in other_warnings:
-                other_warnings.append(theirs)
-                self._store.update_task(other.id, file_warnings=other_warnings)
+            if theirs not in other.file_warnings:
+                self._store.update_task(other.id, file_warnings=[*other.file_warnings, theirs])
         self._store.update_task(row.id, changed_files=list(merged), file_warnings=warnings)
         return warnings
-
-    def _sprint_needs_in_review(self, on_board: TicketOnBoard) -> bool:
-        ticket = on_board.ticket
-        if not ticket.sprint_id or ticket.block or not ticket.checks or not ticket.needs:
-            return False
-        by_id = {entry.id: entry for entry in on_board.board.shown}
-        needed = [by_id.get(need_id) for need_id in ticket.needs]
-        if any(item is None for item in needed):
-            return False
-        return all(
-            item.state is TicketState.DONE
-            or (item.sprint_id == ticket.sprint_id and item.state is TicketState.REVIEW)
-            for item in needed
-            if item is not None
-        )
 
     def _record_activity(
         self, row: AgentTaskRow, attempt_id: str | None, kind: str, text: str
@@ -713,23 +827,8 @@ class AgentService:
             )
         )
 
-    def _touch_if_holder(self, row: AgentTaskRow) -> None:
-        if row.state in _ACTIVE_STATES and (
-            self._connection_id is None or row.connection_id == self._connection_id
-        ):
-            self._store.update_task(row.id, last_seen_at=self._now)
-
     def _consume_answers(self, task_id: str) -> list[Mapping[str, object]]:
-        unseen = self._store.mark_answers_seen(task_id, self._now)
-        return [
-            {
-                "question_id": q.id,
-                "question": q.question,
-                "answer": q.answer,
-                "answered_at": q.answered_at.isoformat() if q.answered_at else None,
-            }
-            for q in unseen
-        ]
+        return [_answer_entry(q) for q in self._store.mark_answers_seen(task_id, self._now)]
 
     def _hydrate(
         self,
@@ -774,10 +873,52 @@ class AgentService:
         )
 
 
+def _answer_entry(question: AgentQuestion) -> Mapping[str, object]:
+    answered_at = question.answered_at
+    return {
+        "question_id": question.id,
+        "question": question.question,
+        "answer": question.answer,
+        "answered_at": answered_at.isoformat() if answered_at else None,
+    }
+
+
 def _branch_from_title(title: str, task_id: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    without_keys = _TICKET_KEY.sub(" ", title)
+    slug = re.sub(r"[^a-z0-9]+", "-", without_keys.lower()).strip("-")
     base = slug[:48].rstrip("-") or "task"
     return f"{base}-{task_id[:6]}"
+
+
+def _check_options(opts: NewTaskOptions) -> None:
+    """Refuse a branch that is not a plain Git name, because agents run it in a command."""
+    branch = opts.branch.strip()
+    if branch and not _is_branch_name(branch):
+        raise InputInvalid(
+            "The branch may hold letters, digits, dots, hyphens, underscores and single slashes."
+        )
+    if len(opts.attachments) > MAX_ATTACHMENTS:
+        raise InputInvalid(f"At most {MAX_ATTACHMENTS} attachments may be chosen.")
+    if any(len(item) > MAX_NAME_LENGTH * 10 for item in opts.attachments):
+        raise InputInvalid("Each attachment must be at most 2,000 characters.")
+    try:
+        limits = json.dumps(opts.limits or {}, allow_nan=False)
+    except ValueError as error:
+        raise InputInvalid("limits must hold only ordinary numbers and text.") from error
+    if len(limits) > MAX_TEXT_LENGTH:
+        raise InputInvalid(f"limits must be at most {MAX_TEXT_LENGTH} characters.")
+
+
+def _is_branch_name(branch: str) -> bool:
+    if not _BRANCH_NAME.fullmatch(branch) or ".." in branch:
+        return False
+    return not branch.endswith(("/", ".", ".lock"))
+
+
+def _check_items(values: Sequence[str], label: str) -> tuple[str, ...]:
+    if len(values) > MAX_ITEMS:
+        raise InputInvalid(f"{label} may hold at most {MAX_ITEMS} entries.")
+    return tuple(_check_text(value, f"Each entry of {label}") for value in values if value.strip())
 
 
 def _check_text(value: str, label: str, *, required: bool = False) -> str:
@@ -799,8 +940,8 @@ def _validate_report(report: WorkReport) -> WorkReport:
         )
     if len(report.commits) > MAX_COMMITS:
         raise InputInvalid(f"At most {MAX_COMMITS} commits may be listed in one report.")
-    for item in report.not_done:
-        _check_text(item, "not_done item")
+    if len(report.checks) > MAX_ITEMS:
+        raise InputInvalid(f"checks may hold at most {MAX_ITEMS} entries.")
     for check in report.checks:
         _check_text(check.name, "Check name", required=True)
         _check_text(check.note, "Check note")
@@ -808,10 +949,10 @@ def _validate_report(report: WorkReport) -> WorkReport:
         summary=summary,
         checks=report.checks,
         no_checks_reason=no_checks_reason,
-        commits=tuple(c.strip() for c in report.commits if c.strip()),
+        commits=_check_items(report.commits, "commits"),
         problems=problems,
-        not_done=tuple(item.strip() for item in report.not_done if item.strip()),
-        runs=tuple(r.strip() for r in report.runs if r.strip()),
-        artifacts=tuple(a.strip() for a in report.artifacts if a.strip()),
-        pull_requests=tuple(p.strip() for p in report.pull_requests if p.strip()),
+        not_done=_check_items(report.not_done, "not_done"),
+        runs=_check_items(report.runs, "runs"),
+        artifacts=_check_items(report.artifacts, "artifacts"),
+        pull_requests=_check_items(report.pull_requests, "pull_requests"),
     )

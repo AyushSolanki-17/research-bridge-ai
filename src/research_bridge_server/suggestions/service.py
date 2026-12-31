@@ -2,14 +2,16 @@
 
 from collections.abc import Sequence
 from datetime import datetime
+from functools import partial
 from uuid import uuid4
 
+from anyio import from_thread
 from sqlalchemy import Connection
 
 from research_bridge_server.accounts.person import Person
-from research_bridge_server.agents.errors import AgentForbidden, AgentTaskNotFound
-from research_bridge_server.agents.models import MAX_TEXT_LENGTH, AgentTaskRow
-from research_bridge_server.agents.store import AgentStore
+from research_bridge_server.agents.errors import AgentForbidden
+from research_bridge_server.agents.models import MAX_ITEMS, MAX_TEXT_LENGTH, AgentTaskRow
+from research_bridge_server.agents.service import AgentService
 from research_bridge_server.claims.models import NoRunsProvider
 from research_bridge_server.claims.service import ClaimService
 from research_bridge_server.errors import InputInvalid, NotFound, RefusedByRule
@@ -44,9 +46,16 @@ class SuggestionService:
         now: datetime,
         *,
         allowed_project_ids: frozenset[str] | None = None,
+        connection_id: str | None = None,
     ) -> None:
         self._store = SuggestionStore(connection, person.organization_id)
-        self._agents = AgentStore(connection, person.organization_id)
+        self._agents = AgentService(
+            connection,
+            person,
+            now,
+            allowed_project_ids=allowed_project_ids,
+            connection_id=connection_id,
+        )
         self._projects = ProjectService(connection, person, now)
         self._research = ResearchService(connection, person, now, self._projects)
         self._library = LibraryService(connection, person, now, self._projects, self._research)
@@ -56,11 +65,10 @@ class SuggestionService:
         self._links = LinkService(connection, person, now, self._projects)
         self._person = person
         self._now = now
-        self._allowed_project_ids = allowed_project_ids
 
     def get_research_context(self, task_id: str) -> dict[str, object]:
         """Return only research records linked to this task's ticket. No PDFs, notes, or runs."""
-        row = self._require_research_task(task_id)
+        row = self._research_task(self._agents.visible_task(task_id))
         linked = self._linked_ids(row.ticket_id)
         questions = [
             {
@@ -104,7 +112,7 @@ class SuggestionService:
 
     def get_paper(self, task_id: str, paper_id: str) -> dict[str, object]:
         """Return public metadata for a paper linked to this task's ticket."""
-        row = self._require_research_task(task_id)
+        row = self._research_task(self._agents.visible_task(task_id))
         linked = self._linked_ids(row.ticket_id)
         if paper_id not in linked.get(RecordKind.PAPER, set()):
             raise AgentForbidden("This paper is not linked to the task's ticket.")
@@ -114,6 +122,7 @@ class SuggestionService:
     def suggest(
         self,
         task_id: str,
+        attempt_id: str,
         kind: SuggestionKind,
         text: str,
         *,
@@ -121,7 +130,8 @@ class SuggestionService:
         sources: Sequence[str] = (),
     ) -> Suggestion:
         """Save a new pending suggestion without modifying any research record."""
-        row = self._require_research_task(task_id)
+        self._research_task(self._agents.visible_task(task_id))
+        row = self._agents.hold_task(task_id, attempt_id)
         cleaned_text = text.strip()
         if not cleaned_text:
             raise InputInvalid("Suggestion text must not be empty.")
@@ -130,6 +140,8 @@ class SuggestionService:
         cleaned_reason = reason.strip()
         if len(cleaned_reason) > MAX_TEXT_LENGTH:
             raise InputInvalid(f"Suggestion reason must be at most {MAX_TEXT_LENGTH} characters.")
+        if len(sources) > MAX_ITEMS or any(len(s) > MAX_TEXT_LENGTH for s in sources):
+            raise InputInvalid("sources holds too many or too long entries.")
         if kind is SuggestionKind.PAPER:
             cleaned_text = _check_doi(cleaned_text)
         item = Suggestion(
@@ -161,17 +173,25 @@ class SuggestionService:
         return self._store.list_for_project(project_id, state=state)
 
     def list_pending(self) -> list[Suggestion]:
-        """List all pending suggestions across the organization for the home page."""
-        return self._store.list_pending()
+        """List pending suggestions for the home page, where research is still on."""
+        projects = {project.id: project for project in self._projects.list_all()}
+        return [
+            item
+            for item in self._store.list_pending()
+            if item.project_id in projects and Part.RESEARCH in projects[item.project_id].parts
+        ]
 
-    async def accept(
+    def accept(
         self,
         suggestion_id: str,
         *,
         text: str | None = None,
         openalex: OpenAlex | None = None,
     ) -> Suggestion:
-        """Accept a pending suggestion and create the corresponding normal record."""
+        """Accept a pending suggestion and create the corresponding normal record.
+
+        Call it from a worker thread, never from the event loop: it waits for locks.
+        """
         item = self._require_pending(suggestion_id)
         final_text = (text.strip() if text is not None else item.text).strip()
         if not final_text:
@@ -187,11 +207,21 @@ class SuggestionService:
                 item.project_id, {"text": final_text, "reason": reason}
             ).id
         elif item.kind is SuggestionKind.CLAIM:
-            record_id = self._claims.create(item.project_id, {"text": final_text}).id
+            record_id = self._claims.create(
+                item.project_id, {"text": final_text}, suggested_by=_agent_label(item)
+            ).id
         else:
             if openalex is None:
                 raise InputInvalid("Paper lookup service is unavailable right now.")
-            paper = await self._library.add_paper(item.project_id, {"doi": final_text}, openalex)
+            paper = from_thread.run(
+                partial(
+                    self._library.add_paper,
+                    item.project_id,
+                    {"doi": _check_doi(final_text)},
+                    openalex,
+                    suggested_by=_agent_label(item),
+                )
+            )
             record_id = paper.id
 
         self._store.mark_decided(
@@ -224,7 +254,7 @@ class SuggestionService:
         return updated
 
     def _require_pending(self, suggestion_id: str) -> Suggestion:
-        item = self._store.find(suggestion_id)
+        item = self._store.find(suggestion_id, lock=True)
         if item is None:
             raise SuggestionNotFound(
                 "There is no such suggestion. It may be in another organization."
@@ -235,15 +265,7 @@ class SuggestionService:
             )
         return item
 
-    def _require_research_task(self, task_id: str) -> AgentTaskRow:
-        row = self._agents.find_task(task_id)
-        if row is None:
-            raise AgentTaskNotFound("There is no such task. It may be in another organization.")
-        if (
-            self._allowed_project_ids is not None
-            and row.project_id not in self._allowed_project_ids
-        ):
-            raise AgentTaskNotFound("There is no such task. It may be outside your token.")
+    def _research_task(self, row: AgentTaskRow) -> AgentTaskRow:
         project = self._projects.find(row.project_id)
         project.require_part(Part.RESEARCH)
         return row
@@ -273,6 +295,9 @@ def _check_doi(raw: str) -> str:
     return cleaned
 
 
+def _agent_label(item: Suggestion) -> str:
+    return f"{item.agent} ({item.model})" if item.agent or item.model else "an agent"
+
+
 def _source_note(item: Suggestion) -> str:
-    label = f"{item.agent} ({item.model})" if item.agent or item.model else "an agent"
-    return f"Suggested by agent {label}."
+    return f"Suggested by agent {_agent_label(item)}."

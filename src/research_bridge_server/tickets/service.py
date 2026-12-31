@@ -200,6 +200,24 @@ class TicketService:
         self._save(replace(moved, position=position), line)
         return self._shown(ticket_id, project)
 
+    def start_in_sprint(self, ticket_id: str, version: int) -> TicketOnBoard:
+        """Start a To do ticket. Inside its sprint, a needed ticket in Review is enough.
+
+        Raises TicketNotFound, TicketChangedMeanwhile, PartTurnedOff or MoveRefused.
+        """
+        project, board, ticket = self._lock(ticket_id, version)
+        state = TicketState.IN_PROGRESS
+        moved = ticket.move_to(state, board.open_needs_ahead_of(ticket), self._now)
+        text = f"Moved from {ticket.state.label} to {state.label}"
+        position = _place(board, ticket, state, None)
+        self._tickets.make_room(project.id, state, position)
+        self._save(replace(moved, position=position), self._line(ChangeKind.MOVED, text))
+        return self._shown(ticket_id, project)
+
+    def has_sprint(self, project_id: str, sprint_id: str) -> bool:
+        """Whether the sprint belongs to the project. Raises ProjectNotFound."""
+        return self._board(self._projects.find(project_id)).has_sprint(sprint_id)
+
     def block(self, ticket_id: str, block: NewBlock) -> TicketOnBoard:
         """Say why a ticket cannot go on.
 

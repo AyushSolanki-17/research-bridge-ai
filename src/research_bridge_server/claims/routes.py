@@ -66,6 +66,7 @@ class ClaimAnswer(BaseModel):
     flags: list[ClaimFlag]
     proofs: list[ProofAnswer]
     version: int
+    suggested_by: str | None
 
     @classmethod
     def of(cls, claim: Claim) -> "ClaimAnswer":
@@ -78,6 +79,7 @@ class ClaimAnswer(BaseModel):
             flags=list(claim.flags),
             proofs=[ProofAnswer.of(proof) for proof in claim.proofs],
             version=claim.version,
+            suggested_by=claim.suggested_by,
         )
 
 

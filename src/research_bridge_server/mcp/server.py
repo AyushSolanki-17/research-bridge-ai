@@ -9,11 +9,13 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TypeVar
 
+import anyio.to_thread
 from fastapi import FastAPI
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import Engine
+from sqlalchemy.exc import DataError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
@@ -35,6 +37,7 @@ from research_bridge_server.settings import AppMode
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind
 from research_bridge_server.suggestions.service import SuggestionService
 
+_UNSAVABLE = "The request has a character or number that cannot be saved."
 _current_caller: ContextVar[AgentCaller] = ContextVar("mcp_agent_caller")
 _ResultT = TypeVar("_ResultT")
 _Runner = Callable[[Callable[[AgentService], _ResultT]], _ResultT]
@@ -98,6 +101,8 @@ class AgentMCPServer:
                 return action(service)
         except ProductError as error:
             raise ToolError(str(error)) from error
+        except DataError as error:
+            raise ToolError(_UNSAVABLE) from error
 
     def _run_suggestions(self, action: Callable[[SuggestionService], _ResultT]) -> _ResultT:
         caller = _current_caller.get()
@@ -109,10 +114,13 @@ class AgentMCPServer:
                     caller.person,
                     now,
                     allowed_project_ids=caller.allowed_project_ids,
+                    connection_id=caller.connection_id,
                 )
                 return action(service)
         except ProductError as error:
             raise ToolError(str(error)) from error
+        except DataError as error:
+            raise ToolError(_UNSAVABLE) from error
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Authenticate the caller and dispatch one Streamable HTTP request."""
@@ -125,7 +133,8 @@ class AgentMCPServer:
         token = _extract_bearer(auth_header)
 
         try:
-            caller = self._resolve_caller(token)
+            # In a thread: a database that waits must not stop every other request.
+            caller = await anyio.to_thread.run_sync(self._resolve_caller, token)
         except AgentUnauthorized as error:
             await error_answer(401, str(error))(scope, receive, send)
             return
@@ -154,7 +163,8 @@ def _extract_bearer(header: str) -> str | None:
     scheme, _, value = header.partition(" ")
     if scheme.lower() != "bearer":
         return ""
-    return value.strip()
+    # "Bearer" with nothing after it is what a settings file sends when the variable is not set.
+    return value.strip() or None
 
 
 def _register_tools(
@@ -197,9 +207,12 @@ def _register_read_tools(
         return run(action)  # type: ignore[return-value]
 
     @mcp.tool()
-    def read_task(task_id: str) -> dict[str, object]:
-        """Read only what this task needs: goal, checks, reason, repository, and latest comment."""
-        return run(lambda service: service.read_task(task_id))  # type: ignore[return-value]
+    def read_task(task_id: str, attempt_id: str | None = None) -> dict[str, object]:
+        """Read only what this task needs: goal, checks, reason, repository, and latest comment.
+
+        Send the attempt_id from take_task if you hold the task, so the person sees you are alive.
+        """
+        return run(lambda service: service.read_task(task_id, attempt_id))  # type: ignore[return-value]
 
 
 def _register_write_tools(
@@ -207,7 +220,10 @@ def _register_write_tools(
 ) -> None:
     @mcp.tool()
     def take_task(task_id: str, agent: str, model: str, computer: str = "") -> dict[str, object]:
-        """Take a queued task. Requires your agent name and exact model."""
+        """Take a queued task with your agent name and exact model.
+
+        Keep the attempt_id in the answer. Every later call about this task needs it.
+        """
         return run(  # type: ignore[return-value]
             lambda service: service.take_task(task_id, agent=agent, model=model, computer=computer)
         )
@@ -215,6 +231,7 @@ def _register_write_tools(
     @mcp.tool()
     def add_progress(
         task_id: str,
+        attempt_id: str,
         note: str,
         runs: list[str] | None = None,
         changed_files: list[str] | None = None,
@@ -224,6 +241,7 @@ def _register_write_tools(
         return run(  # type: ignore[return-value]
             lambda service: service.add_progress(
                 task_id,
+                attempt_id,
                 note,
                 runs=runs or (),
                 changed_files=changed_files or (),
@@ -232,13 +250,14 @@ def _register_write_tools(
         )
 
     @mcp.tool()
-    def ask_question(task_id: str, question: str) -> dict[str, object]:
+    def ask_question(task_id: str, attempt_id: str, question: str) -> dict[str, object]:
         """Pause your task with a question. Their answer arrives on your next call."""
-        return run(lambda service: service.ask_question(task_id, question))  # type: ignore[return-value]
+        return run(lambda service: service.ask_question(task_id, attempt_id, question))  # type: ignore[return-value]
 
     @mcp.tool()
     def report_result(  # noqa: PLR0913, PLR0917 (MCP tool schema exposes flat fields for agents)
         task_id: str,
+        attempt_id: str,
         summary: str,
         checks: list[dict[str, str]] | None = None,
         no_checks_reason: str = "",
@@ -264,14 +283,14 @@ def _register_write_tools(
         )
         return run(  # type: ignore[return-value]
             lambda service: service.report_result(
-                task_id, report, changed_files=changed_files or ()
+                task_id, attempt_id, report, changed_files=changed_files or ()
             )
         )
 
     @mcp.tool()
-    def give_back_task(task_id: str, reason: str = "") -> dict[str, object]:
+    def give_back_task(task_id: str, attempt_id: str, reason: str = "") -> dict[str, object]:
         """Return a task you hold back to the queue."""
-        return run(lambda service: service.give_back_task(task_id, reason))  # type: ignore[return-value]
+        return run(lambda service: service.give_back_task(task_id, attempt_id, reason))  # type: ignore[return-value]
 
 
 def _register_research_tools(
@@ -290,52 +309,88 @@ def _register_research_tools(
 
     @mcp.tool()
     def suggest_question(
-        task_id: str, text: str, reason: str = "", sources: list[str] | None = None
+        task_id: str,
+        attempt_id: str,
+        text: str,
+        reason: str = "",
+        sources: list[str] | None = None,
     ) -> dict[str, object]:
         """Suggest a new research question for a person to accept or refuse."""
         return _format_suggestion(
             run(  # type: ignore[arg-type]
                 lambda svc: svc.suggest(
-                    task_id, SuggestionKind.QUESTION, text, reason=reason, sources=sources or ()
+                    task_id,
+                    attempt_id,
+                    SuggestionKind.QUESTION,
+                    text,
+                    reason=reason,
+                    sources=sources or (),
                 )
             )
         )
 
     @mcp.tool()
     def suggest_decision(
-        task_id: str, text: str, reason: str = "", sources: list[str] | None = None
+        task_id: str,
+        attempt_id: str,
+        text: str,
+        reason: str = "",
+        sources: list[str] | None = None,
     ) -> dict[str, object]:
         """Suggest a new decision for a person to accept or refuse."""
         return _format_suggestion(
             run(  # type: ignore[arg-type]
                 lambda svc: svc.suggest(
-                    task_id, SuggestionKind.DECISION, text, reason=reason, sources=sources or ()
+                    task_id,
+                    attempt_id,
+                    SuggestionKind.DECISION,
+                    text,
+                    reason=reason,
+                    sources=sources or (),
                 )
             )
         )
 
     @mcp.tool()
     def suggest_paper(
-        task_id: str, doi: str, reason: str = "", sources: list[str] | None = None
+        task_id: str,
+        attempt_id: str,
+        doi: str,
+        reason: str = "",
+        sources: list[str] | None = None,
     ) -> dict[str, object]:
         """Suggest a paper by DOI. Looked up only when a person accepts it."""
         return _format_suggestion(
             run(  # type: ignore[arg-type]
                 lambda svc: svc.suggest(
-                    task_id, SuggestionKind.PAPER, doi, reason=reason, sources=sources or ()
+                    task_id,
+                    attempt_id,
+                    SuggestionKind.PAPER,
+                    doi,
+                    reason=reason,
+                    sources=sources or (),
                 )
             )
         )
 
     @mcp.tool()
     def suggest_claim(
-        task_id: str, text: str, reason: str = "", sources: list[str] | None = None
+        task_id: str,
+        attempt_id: str,
+        text: str,
+        reason: str = "",
+        sources: list[str] | None = None,
     ) -> dict[str, object]:
         """Suggest a claim for a person to accept or refuse."""
         return _format_suggestion(
             run(  # type: ignore[arg-type]
                 lambda svc: svc.suggest(
-                    task_id, SuggestionKind.CLAIM, text, reason=reason, sources=sources or ()
+                    task_id,
+                    attempt_id,
+                    SuggestionKind.CLAIM,
+                    text,
+                    reason=reason,
+                    sources=sources or (),
                 )
             )
         )

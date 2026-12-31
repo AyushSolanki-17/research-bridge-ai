@@ -35,7 +35,28 @@ async def mcp_session(app: FastAPI, token: str | None = None) -> AsyncIterator[C
         ClientSession(read, write) as session,
     ):
         await session.initialize()
+        _keep_attempt_ids(session)
         yield session
+
+
+_NEEDS_ATTEMPT = ("add_progress", "ask_question", "report_result", "give_back_task", "suggest_")
+
+
+def _keep_attempt_ids(session: ClientSession) -> None:
+    """Do what an agent does: keep the attempt_id from take_task and send it back."""
+    attempts: dict[str, str] = {}
+    send = session.call_tool
+
+    async def call_tool(name: str, arguments: dict | None = None):
+        args = dict(arguments or {})
+        if name.startswith(_NEEDS_ATTEMPT):
+            args.setdefault("attempt_id", attempts.get(args.get("task_id", ""), "none"))
+        result = await send(name, args)
+        if name == "take_task" and not result.is_error:
+            attempts[args["task_id"]] = json.loads(result.content[0].text)["attempt_id"]
+        return result
+
+    session.call_tool = call_tool
 
 
 def _call_json(result) -> dict | list:

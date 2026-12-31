@@ -39,6 +39,7 @@ class PaperAnswer(BaseModel):
     note_count: int
     added_at: datetime
     version: int
+    suggested_by: str | None
 
     @classmethod
     def of(cls, paper: ProjectPaper) -> "PaperAnswer":
@@ -58,6 +59,7 @@ class PaperAnswer(BaseModel):
             note_count=paper.note_count,
             added_at=paper.added_at,
             version=paper.version,
+            suggested_by=paper.suggested_by,
         )
 
 

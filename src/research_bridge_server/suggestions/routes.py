@@ -87,7 +87,7 @@ def list_suggestions(
 
 
 @router.post("/suggestions/{suggestion_id}/accept")
-async def accept_suggestion(
+def accept_suggestion(
     suggestion_id: str,
     body: AcceptSuggestionBody,
     suggestions: Suggestions,
@@ -95,7 +95,7 @@ async def accept_suggestion(
 ) -> SuggestionAnswer:
     """Accept a suggestion and create a normal record with the person as author."""
     openalex: OpenAlex | None = getattr(request.app.state, "openalex", None)
-    item = await suggestions.accept(suggestion_id, text=body.text, openalex=openalex)
+    item = suggestions.accept(suggestion_id, text=body.text, openalex=openalex)
     return SuggestionAnswer.from_model(item)
 
 

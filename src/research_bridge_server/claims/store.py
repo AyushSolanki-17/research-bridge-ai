@@ -38,6 +38,7 @@ _claims = Table(
     Column("version", Integer),
     Column("created_at", DateTime(timezone=True)),
     Column("created_by", Text),
+    Column("suggested_by", Text),
 )
 
 _proofs = Table(

@@ -297,17 +297,18 @@ class AgentStore:
         return _to_task(row) if row else None
 
     def update_latest_attempt_status(self, task_id: str, status: AttemptStatus) -> None:
-        """Update the status of the most recent attempt for a task."""
+        """Set what a person decided about the newest attempt, if it reached them."""
         latest = (
             self._conn.execute(
-                select(ATTEMPTS.c.id)
+                select(ATTEMPTS.c.id, ATTEMPTS.c.status)
                 .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.task_id == task_id)
                 .order_by(ATTEMPTS.c.started_at.desc())
             )
             .mappings()
             .first()
         )
-        if latest is None:
+        reached = {AttemptStatus.ACTIVE.value, AttemptStatus.REPORTED.value}
+        if latest is None or str(latest["status"]) not in reached:
             return
         self._conn.execute(
             update(ATTEMPTS)
@@ -315,27 +316,47 @@ class AgentStore:
             .values(status=status.value)
         )
 
-    def list_open_tasks_in_repository(
-        self, repository: str, exclude_task_id: str
-    ) -> list[AgentTaskRow]:
-        """List other open tasks working in the same repository."""
-        if not repository:
-            return []
-        rows = (
-            self._conn.execute(
-                select(TASKS).where(
-                    TASKS.c.organization_id == self._org,
-                    TASKS.c.repository == repository,
-                    TASKS.c.id != exclude_task_id,
-                    TASKS.c.state.in_(
-                        [TaskState.TAKEN.value, TaskState.ASKING.value, TaskState.NO_NEWS.value]
-                    ),
-                )
-            )
-            .mappings()
-            .all()
-        )
+    def list_open_tasks_in_repository(self, task: AgentTaskRow) -> list[AgentTaskRow]:
+        """List the other unfinished tasks in the same repository as this one.
+
+        Tasks without a named repository are compared within their project.
+        """
+        conditions: list[Any] = [
+            TASKS.c.organization_id == self._org,
+            TASKS.c.repository == task.repository,
+            TASKS.c.id != task.id,
+            TASKS.c.state.in_(
+                [TaskState.TAKEN.value, TaskState.ASKING.value, TaskState.IN_REVIEW.value]
+            ),
+        ]
+        if not task.repository:
+            conditions.append(TASKS.c.project_id == task.project_id)
+        rows = self._conn.execute(select(TASKS).where(and_(*conditions))).mappings().all()
         return [_to_task(row) for row in rows]
+
+    def is_branch_in_use(self, repository: str, branch: str) -> bool:
+        """Whether an unfinished task already has this branch in this repository."""
+        row = self._conn.execute(
+            select(TASKS.c.id).where(
+                TASKS.c.organization_id == self._org,
+                TASKS.c.repository == repository,
+                TASKS.c.branch == branch,
+                TASKS.c.state != TaskState.APPROVED.value,
+            )
+        ).first()
+        return row is not None
+
+    def revoke_connections_by(self, person_id: str, now: datetime) -> None:
+        """Cancel every connection that one person made."""
+        self._conn.execute(
+            update(CONNECTIONS)
+            .where(
+                CONNECTIONS.c.organization_id == self._org,
+                CONNECTIONS.c.created_by == person_id,
+                CONNECTIONS.c.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
 
     def has_open_task_for_ticket(self, ticket_id: str) -> bool:
         """Whether there is already a non-approved task for this ticket."""
@@ -455,6 +476,7 @@ class AgentStore:
         if active is None:
             return None
         merged_runs = list(dict.fromkeys([*active.runs, *report.runs]))
+        merged_commits = list(dict.fromkeys([*active.commits, *report.commits]))
         self._conn.execute(
             update(ATTEMPTS)
             .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
@@ -462,7 +484,7 @@ class AgentStore:
                 status=AttemptStatus.REPORTED.value,
                 ended_at=now,
                 summary=report.summary,
-                commits=list(report.commits),
+                commits=merged_commits,
                 checks=[
                     {"name": c.name, "result": c.result.value, "note": c.note}
                     for c in report.checks
@@ -601,13 +623,18 @@ class AgentStore:
 
     def answer_question(
         self, question_id: str, answer: str, answered_by: str, now: datetime
-    ) -> None:
-        """Save a person's answer to an agent question."""
-        self._conn.execute(
+    ) -> bool:
+        """Save a person's answer. Returns False if it was answered before."""
+        result = self._conn.execute(
             update(QUESTIONS)
-            .where(QUESTIONS.c.organization_id == self._org, QUESTIONS.c.id == question_id)
+            .where(
+                QUESTIONS.c.organization_id == self._org,
+                QUESTIONS.c.id == question_id,
+                QUESTIONS.c.answered_at.is_(None),
+            )
             .values(answer=answer, answered_by=answered_by, answered_at=now)
         )
+        return bool(result.rowcount)
 
     def mark_answers_seen(self, task_id: str, now: datetime) -> list[AgentQuestion]:
         """Return answered questions the agent has not seen yet and mark them seen."""
@@ -650,9 +677,26 @@ class AgentStore:
                 )
                 .join(TASKS, TASKS.c.id == QUESTIONS.c.task_id)
                 .join(_TICKETS, _TICKETS.c.id == TASKS.c.ticket_id)
+                .join(
+                    ATTEMPTS,
+                    and_(
+                        ATTEMPTS.c.task_id == QUESTIONS.c.task_id,
+                        ATTEMPTS.c.started_at <= QUESTIONS.c.created_at,
+                        ATTEMPTS.c.status.in_(
+                            [AttemptStatus.ACTIVE.value, AttemptStatus.REPORTED.value]
+                        ),
+                    ),
+                )
                 .where(
                     QUESTIONS.c.organization_id == self._org,
                     QUESTIONS.c.answered_at.is_(None),
+                    TASKS.c.state.in_(
+                        [
+                            TaskState.TAKEN.value,
+                            TaskState.ASKING.value,
+                            TaskState.IN_REVIEW.value,
+                        ]
+                    ),
                 )
                 .order_by(QUESTIONS.c.created_at.asc())
             )
