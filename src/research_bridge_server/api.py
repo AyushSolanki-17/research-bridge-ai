@@ -17,6 +17,7 @@ from research_bridge_server.papers.routes import openalex_error
 from research_bridge_server.papers.routes import router as papers
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
+from research_bridge_server.research.routes import router as research
 from research_bridge_server.settings import read_settings
 from research_bridge_server.tickets.routes import router as tickets
 from research_bridge_server.tickets.sprint_routes import router as sprints
@@ -48,7 +49,7 @@ def create_app(environment: Mapping[str, str] = os.environ) -> FastAPI:
             connection.execute(text("SELECT 1"))
         return {"status": "ok", "database": "ok"}
 
-    for router in (papers, home, projects, tickets, sprints):
+    for router in (papers, home, projects, tickets, sprints, research):
         app.include_router(router)
     if settings.web_folder:
         add_web_app(app, settings.web_folder)
