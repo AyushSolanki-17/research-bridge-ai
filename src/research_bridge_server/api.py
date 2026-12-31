@@ -16,6 +16,7 @@ from research_bridge_server.home.routes import router as home
 from research_bridge_server.library.routes import router as library
 from research_bridge_server.links.builtin import register_builtin_kinds
 from research_bridge_server.links.routes import router as links
+from research_bridge_server.manuscripts.routes import router as manuscripts
 from research_bridge_server.papers.openalex import OpenAlexError
 from research_bridge_server.papers.routes import lifespan as open_openalex
 from research_bridge_server.papers.routes import openalex_error
@@ -65,6 +66,7 @@ def create_app(environment: Mapping[str, str] = os.environ) -> FastAPI:
         library,
         experiments,
         claims,
+        manuscripts,
         links,
     ):
         app.include_router(router)
