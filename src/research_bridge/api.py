@@ -21,9 +21,16 @@ from research_bridge.citation_map import (
     MapDirection,
     citation_map,
 )
-from research_bridge.openalex import URL, OpenAlex, OpenAlexError, Paper, PaperList
+from research_bridge.openalex import (
+    ID_PATTERN,
+    URL,
+    OpenAlex,
+    OpenAlexError,
+    Paper,
+    PaperList,
+)
 
-PaperId = Annotated[str, UrlPath(pattern=r"^[Ww]\d+$")]
+PaperId = Annotated[str, UrlPath(pattern=f"^{ID_PATTERN}$")]
 
 
 @asynccontextmanager

@@ -18,11 +18,12 @@ LIST_FIELDS = (
     "id,doi,display_name,publication_year,authorships,primary_location,cited_by_count,is_retracted"
 )
 DETAIL_FIELDS = "best_oa_location,referenced_works,abstract_inverted_index"
+ID_PATTERN = r"[Ww][0-9]{1,19}"  # Longer numbers make OpenAlex time out.
 BATCH = 100  # The most IDs OpenAlex accepts in one filter.
 PAGE = 50
 DOI = re.compile(r"(?:https?://(?:dx\.)?doi\.org/|doi:)?(10\.\d{4,9}/\S+)", re.I)
 SEARCH_SYMBOLS = re.compile(r'[|?*~"]')  # OpenAlex rejects or reinterprets these.
-WORK_ID = re.compile(r"(?:https?://openalex\.org/)?(W\d+)", re.I)
+WORK_ID = re.compile(rf"(?:https?://openalex\.org/)?({ID_PATTERN})", re.I)
 
 
 Direction = Literal["cites", "cited_by"]
@@ -125,6 +126,23 @@ def to_paper(work: Json, fetched_at: str) -> PaperSummary:
 def _has_provenance(paper: Mapping[str, Any]) -> bool:
     """Return False for answers saved by an older version without source details."""
     return all(key in paper for key in ("source", "record_id", "fetched_at"))
+
+
+def _read(response: httpx.Response) -> Json:
+    """Return the body of an answer, or raise OpenAlexError with a message for it."""
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        raise OpenAlexError(404, "OpenAlex has no paper with this ID.")
+    if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+        raise OpenAlexError(
+            429, "OpenAlex is limiting requests. Try again shortly, or add a free API key."
+        )
+    if response.is_error:
+        raise OpenAlexError(502, f"OpenAlex returned an error ({response.status_code}).")
+    try:
+        answer: Json = response.json()
+    except ValueError as error:
+        raise OpenAlexError(502, "OpenAlex sent an unreadable answer. Try again.") from error
+    return answer
 
 
 def summary_of(paper: Paper) -> PaperSummary:
@@ -259,20 +277,11 @@ class OpenAlex:
         for last_try in (False, True):
             try:
                 response = await self.client.get(path, params=params)
-            except httpx.TransportError as error:
+            except httpx.RequestError as error:
                 if last_try:
                     raise OpenAlexError(502, "OpenAlex did not answer. Try again.") from error
                 continue
             if response.is_server_error and not last_try:
                 continue
             break
-        if response.status_code == HTTPStatus.NOT_FOUND:
-            raise OpenAlexError(404, "OpenAlex has no paper with this ID.")
-        if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
-            raise OpenAlexError(
-                429, "OpenAlex is limiting requests. Try again shortly, or add a free API key."
-            )
-        if response.is_error:
-            raise OpenAlexError(502, f"OpenAlex returned an error ({response.status_code}).")
-        answer: Json = response.json()
-        return answer
+        return _read(response)

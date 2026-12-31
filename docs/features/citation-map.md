@@ -7,11 +7,11 @@ Follow citations for one to three steps from a starting paper, and get the paper
 1. `citation_map` in [citation_map.py](../../src/research_bridge/citation_map.py) loads the starting paper.
 2. For each step it asks `OpenAlex.linked` in [openalex.py](../../src/research_bridge/openalex.py) for the neighbours of all papers found in the step before, 100 papers per request. Requests of one step run together.
 3. New papers are added, most cited first, until the limit is reached.
-4. Links are read from the reference lists of the papers on the map.
+4. Links are read from the reference lists of the papers on the map. A paper met again in a later step keeps the record it was first shown with, so its links have the same `fetched_at` as the paper.
 
 ## Request
 
-`GET /api/papers/{id}/map`. `{id}` is an OpenAlex ID, such as `W2741809807`.
+`GET /api/papers/{id}/map`. `{id}` is an OpenAlex ID, such as `W2741809807`: `W` and up to 19 digits.
 
 | Input | Values | Default |
 |---|---|---|
@@ -60,7 +60,7 @@ Each link has:
 | 404 | OpenAlex does not have the starting paper |
 | 422 | An input is outside the values above. `detail` is a list of problems |
 | 429 | OpenAlex limits requests before the starting paper is loaded |
-| 502 | OpenAlex fails before the starting paper is loaded |
+| 502 | OpenAlex fails or sends an unreadable answer before the starting paper is loaded |
 
 Except for 422, `detail` is a sentence to show. A failure after the starting paper is loaded returns 200 with `stopped_by: "error"` and the papers found so far. Finished requests are saved, so trying again continues from there.
 

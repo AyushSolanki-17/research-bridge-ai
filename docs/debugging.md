@@ -28,6 +28,7 @@ A request goes through `api.py`, then `openalex.py`, then `cache.py`. The citati
 |---|---|---|
 | Error 429, "OpenAlex is limiting requests" | Too many requests without an API key | Wait, or set `OPENALEX_API_KEY` |
 | Error 502, "OpenAlex did not answer" | The network or OpenAlex is down. We already tried twice | Check https://api.openalex.org/works/W2741809807 in a browser |
+| Error 502, "OpenAlex sent an unreadable answer" | Something else answered, such as the sign-in page of a public network | Open https://api.openalex.org/works/W2741809807 in a browser |
 | Old details about a paper | Answers are saved for 7 days | Stop the server, delete the cache file (`CACHE_FILE`, or `cache.db`), and start again |
 | `total` is larger than the number of references shown | OpenAlex does not return every ID it lists | Nothing. The page explains it |
 
