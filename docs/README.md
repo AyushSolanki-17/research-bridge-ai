@@ -15,6 +15,7 @@ Start here to find how anything works.
 | [Search](features/search.md) | Working |
 | [Paper details](features/paper-details.md) | Working |
 | [References and citations](features/references-and-citations.md) | Working |
+| [Citation map](features/citation-map.md) | Working |
 | [Saved answers](features/saved-answers.md) | Working |
 
 ## Feature file template

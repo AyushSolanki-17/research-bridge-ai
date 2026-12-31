@@ -2,15 +2,17 @@
 
 import asyncio
 import re
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict, cast
 
 import httpx
 
 from research_bridge.cache import Cache
 
 URL = "https://api.openalex.org"
+SOURCE = "OpenAlex"
 # Lists skip abstracts and reference lists, which make an answer about 1 MB larger.
 LIST_FIELDS = (
     "id,doi,display_name,publication_year,authorships,primary_location,cited_by_count,is_retracted"
@@ -22,6 +24,12 @@ DOI = re.compile(r"(?:https?://(?:dx\.)?doi\.org/|doi:)?(10\.\d{4,9}/\S+)", re.I
 SEARCH_SYMBOLS = re.compile(r'[|?*~"]')  # OpenAlex rejects or reinterprets these.
 WORK_ID = re.compile(r"(?:https?://openalex\.org/)?(W\d+)", re.I)
 
+
+Direction = Literal["cites", "cited_by"]
+"""Which way to follow citations: to the papers a paper cites, or to those that cite it."""
+
+# OpenAlex names these filters from the side of the papers found, so they look reversed.
+LINK_FILTERS: dict[Direction, str] = {"cites": "cited_by", "cited_by": "cites"}
 
 Json = dict[str, Any]
 """An answer from OpenAlex, before we choose the fields we need."""
@@ -38,7 +46,10 @@ class PaperSummary(TypedDict):
     cited_by_count: int | None
     retracted: bool | None
     doi: str | None
+    source: str
+    record_id: str
     source_url: str
+    fetched_at: str
 
 
 class Paper(PaperSummary):
@@ -47,7 +58,6 @@ class Paper(PaperSummary):
     abstract: str | None
     open_url: str | None
     reference_ids: list[str]
-    fetched_at: str
 
 
 class PaperList(TypedDict):
@@ -55,6 +65,12 @@ class PaperList(TypedDict):
 
     total: int
     papers: list[PaperSummary]
+
+
+class LinkedPapers(PaperList):
+    """One page of papers found by following citations, with the IDs each of them cites."""
+
+    reference_ids: dict[str, list[str]]
 
 
 class OpenAlexError(Exception):
@@ -70,17 +86,28 @@ def short_id(url: str) -> str:
     return url.rsplit("/", 1)[-1]
 
 
+def reference_ids(work: Json) -> list[str]:
+    """Return the IDs of the papers that this record cites."""
+    return [short_id(url) for url in work.get("referenced_works") or []]
+
+
 def abstract(index: dict[str, list[int]] | None) -> str | None:
     """OpenAlex stores abstracts as word positions. Put the words back in order."""
     words = sorted((place, word) for word, places in (index or {}).items() for place in places)
     return " ".join(word for _, word in words) or None
 
 
-def to_paper(work: Json) -> PaperSummary:
+def now_iso() -> str:
+    """Return the current UTC time in ISO 8601 format."""
+    return datetime.now(UTC).isoformat()
+
+
+def to_paper(work: Json, fetched_at: str) -> PaperSummary:
     """Keep the fields we show. Missing values stay None so the page can say so."""
     place = work.get("primary_location") or {}
+    work_id = short_id(work["id"])
     return {
-        "id": short_id(work["id"]),
+        "id": work_id,
         "title": work.get("display_name"),
         "year": work.get("publication_year"),
         "authors": [a["author"]["display_name"] for a in work.get("authorships") or []],
@@ -88,8 +115,22 @@ def to_paper(work: Json) -> PaperSummary:
         "cited_by_count": work.get("cited_by_count"),
         "retracted": work.get("is_retracted"),
         "doi": work.get("doi"),
+        "source": SOURCE,
+        "record_id": work_id,
         "source_url": work["id"],
+        "fetched_at": fetched_at,
     }
+
+
+def _has_provenance(paper: Mapping[str, Any]) -> bool:
+    """Return False for answers saved by an older version without source details."""
+    return all(key in paper for key in ("source", "record_id", "fetched_at"))
+
+
+def summary_of(paper: Paper) -> PaperSummary:
+    """Return only the fields shown in lists."""
+    fields = PaperSummary.__annotations__
+    return cast(PaperSummary, {name: value for name, value in paper.items() if name in fields})
 
 
 class OpenAlex:
@@ -113,17 +154,16 @@ class OpenAlex:
         is_doi = paper_id.startswith("10.")
         key = f"paper:{paper_id.lower() if is_doi else paper_id.upper()}"
         saved: Paper | None = await self.cache.get(key)
-        if saved:
+        if saved and _has_provenance(saved):
             return saved
         path = f"/works/doi:{paper_id}" if is_doi else f"/works/{paper_id.upper()}"
         work = await self._get(path, {"select": f"{LIST_FIELDS},{DETAIL_FIELDS}"})
         open_copy = work.get("best_oa_location") or {}
         paper: Paper = {
-            **to_paper(work),
+            **to_paper(work, now_iso()),
             "abstract": abstract(work.get("abstract_inverted_index")),
             "open_url": open_copy.get("pdf_url") or open_copy.get("landing_page_url"),
-            "reference_ids": [short_id(r) for r in work.get("referenced_works") or []],
-            "fetched_at": datetime.now(UTC).isoformat(),
+            "reference_ids": reference_ids(work),
         }
         await self.cache.put(key, paper)
         return paper
@@ -136,7 +176,7 @@ class OpenAlex:
         """
         key = f"references:{paper_id.upper()}"
         saved: PaperList | None = await self.cache.get(key)
-        if saved:
+        if saved and all(_has_provenance(paper) for paper in saved["papers"]):
             return saved
         ids = (await self.paper(paper_id))["reference_ids"]
         answers = await asyncio.gather(
@@ -152,7 +192,8 @@ class OpenAlex:
                 for n in range(0, len(ids), BATCH)
             )
         )
-        papers = [to_paper(work) for answer in answers for work in answer["results"]]
+        fetched_at = now_iso()
+        papers = [to_paper(work, fetched_at) for answer in answers for work in answer["results"]]
         papers.sort(key=lambda paper: paper["cited_by_count"] or 0, reverse=True)
         result: PaperList = {"total": len(ids), "papers": papers}
         await self.cache.put(key, result)
@@ -171,14 +212,45 @@ class OpenAlex:
             },
         )
 
+    async def linked(self, paper_ids: list[str], direction: Direction, page: int) -> LinkedPapers:
+        """One page of the papers that these papers cite or are cited by, most cited first.
+
+        Takes up to 100 IDs. A paper linked to several of them appears once.
+        """
+        ids = "|".join(sorted(paper_ids))
+        key = f"linked:{direction}:{ids}:{page}"
+        saved: LinkedPapers | None = await self.cache.get(key)
+        if saved and all(_has_provenance(paper) for paper in saved["papers"]):
+            return saved
+        answer = await self._get(
+            "/works",
+            {
+                "filter": f"{LINK_FILTERS[direction]}:{ids}",
+                "sort": "cited_by_count:desc",
+                "per_page": BATCH,
+                "page": page,
+                "select": f"{LIST_FIELDS},referenced_works",
+            },
+        )
+        works = answer["results"]
+        fetched_at = now_iso()
+        result: LinkedPapers = {
+            "total": answer["meta"]["count"],
+            "papers": [to_paper(work, fetched_at) for work in works],
+            "reference_ids": {short_id(work["id"]): reference_ids(work) for work in works},
+        }
+        await self.cache.put(key, result)
+        return result
+
     async def _list(self, key: str, params: Json) -> PaperList:
         saved: PaperList | None = await self.cache.get(key)
-        if saved:
+        if saved and all(_has_provenance(paper) for paper in saved["papers"]):
             return saved
         answer = await self._get("/works", params | {"select": LIST_FIELDS})
+        fetched_at = now_iso()
         result: PaperList = {
             "total": answer["meta"]["count"],
-            "papers": [to_paper(work) for work in answer["results"]],
+            "papers": [to_paper(work, fetched_at) for work in answer["results"]],
         }
         await self.cache.put(key, result)
         return result

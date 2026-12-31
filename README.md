@@ -13,6 +13,7 @@ Looking for the web app? See [Research Bridge UI](https://github.com/AyushSolank
 - **Search** by title or topic, or open one paper by DOI or OpenAlex ID.
 - **Read the details:** authors, venue, abstract, links, citation count and retraction mark.
 - **Follow citations** both ways: the papers it cites and the papers that cite it.
+- **Map citations** for one to three steps, with the reason when the map is incomplete.
 - **Save answers** for 7 days in one SQLite file, so repeat visits are fast and free.
 - **Stay honest about gaps.** A missing value is `None`, not zero, and an incomplete list says so.
 
@@ -41,6 +42,7 @@ OpenAlex works without a key, but its daily allowance is small and it sometimes 
 | `GET /api/papers/{id}` | One paper with its abstract and reference IDs |
 | `GET /api/papers/{id}/references` | The papers it cites |
 | `GET /api/papers/{id}/citations?page=` | The papers that cite it, 50 per page |
+| `GET /api/papers/{id}/map?direction=&steps=&limit=` | The papers and links up to 3 steps away |
 
 To serve the web app from the same server, set `WEB_DIR` to its built `dist` folder.
 
