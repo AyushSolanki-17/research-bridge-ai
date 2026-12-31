@@ -75,6 +75,8 @@ TASKS = Table(
     Column("version", Integer, nullable=False),
     Column("created_by", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("changed_files", JSONB, nullable=False),
+    Column("file_warnings", JSONB, nullable=False),
 )
 
 ATTEMPTS = Table(
@@ -244,6 +246,8 @@ class AgentStore:
                 version=task.version,
                 created_by=task.created_by,
                 created_at=task.created_at,
+                changed_files=list(task.changed_files),
+                file_warnings=list(task.file_warnings),
             )
         )
 
@@ -310,6 +314,28 @@ class AgentStore:
             .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == str(latest["id"]))
             .values(status=status.value)
         )
+
+    def list_open_tasks_in_repository(
+        self, repository: str, exclude_task_id: str
+    ) -> list[AgentTaskRow]:
+        """List other open tasks working in the same repository."""
+        if not repository:
+            return []
+        rows = (
+            self._conn.execute(
+                select(TASKS).where(
+                    TASKS.c.organization_id == self._org,
+                    TASKS.c.repository == repository,
+                    TASKS.c.id != exclude_task_id,
+                    TASKS.c.state.in_(
+                        [TaskState.TAKEN.value, TaskState.ASKING.value, TaskState.NO_NEWS.value]
+                    ),
+                )
+            )
+            .mappings()
+            .all()
+        )
+        return [_to_task(row) for row in rows]
 
     def has_open_task_for_ticket(self, ticket_id: str) -> bool:
         """Whether there is already a non-approved task for this ticket."""
@@ -390,6 +416,18 @@ class AgentStore:
             update(ATTEMPTS)
             .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
             .values(runs=merged)
+        )
+
+    def append_commits_to_active_attempt(self, task_id: str, new_commits: Sequence[str]) -> None:
+        """Attach commit hashes reported during progress so they stay if taken back."""
+        active = self.find_active_attempt(task_id)
+        if active is None or not new_commits:
+            return
+        merged = list(dict.fromkeys([*active.commits, *new_commits]))
+        self._conn.execute(
+            update(ATTEMPTS)
+            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == active.id)
+            .values(commits=merged)
         )
 
     def list_attempts_for_ticket(self, ticket_id: str) -> list[AgentAttempt]:
@@ -683,6 +721,8 @@ def _to_task(row: RowMapping) -> AgentTaskRow:
         version=int(row["version"]),
         created_by=str(row["created_by"]),
         created_at=row["created_at"],
+        changed_files=tuple(str(item) for item in (row.get("changed_files") or [])),
+        file_warnings=tuple(str(item) for item in (row.get("file_warnings") or [])),
     )
 
 

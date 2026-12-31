@@ -177,6 +177,8 @@ class AgentTaskRow:
     version: int
     created_by: str
     created_at: datetime
+    changed_files: tuple[str, ...] = ()
+    file_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +215,8 @@ class AgentTask:
     last_seen_at: datetime | None
     questions: tuple[AgentQuestion, ...]
     attempts: tuple[AgentAttempt, ...]
+    changed_files: tuple[str, ...] = ()
+    file_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

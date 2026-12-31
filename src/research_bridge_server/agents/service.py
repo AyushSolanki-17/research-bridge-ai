@@ -1,5 +1,6 @@
 """Rules and actions for the agent queue, shared by web routes and MCP tools."""
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -43,7 +44,7 @@ from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.tickets.comments import CommentStore, TicketComment
 from research_bridge_server.tickets.errors import MoveRefused
 from research_bridge_server.tickets.models import Ticket, TicketState
-from research_bridge_server.tickets.service import TicketFilter, TicketService
+from research_bridge_server.tickets.service import TicketFilter, TicketOnBoard, TicketService
 
 _ACTIVE_STATES = frozenset({TaskState.TAKEN, TaskState.ASKING, TaskState.NO_NEWS})
 
@@ -199,14 +200,16 @@ class AgentService:
         for ticket in tickets:
             if self._store.has_open_task_for_ticket(ticket.id):
                 continue
+            task_id = str(uuid4())
+            branch = opts.branch.strip() or _branch_from_title(ticket.title, task_id)
             row = AgentTaskRow(
-                id=str(uuid4()),
+                id=task_id,
                 organization_id=self._person.organization_id,
                 project_id=project.id,
                 ticket_id=ticket.id,
                 state=TaskState.QUEUED,
                 repository=opts.repository.strip(),
-                branch=opts.branch.strip(),
+                branch=branch,
                 for_agent=opts.for_agent.strip() if opts.for_agent else None,
                 attachments=tuple(opts.attachments),
                 limits=dict(opts.limits or {}),
@@ -265,7 +268,8 @@ class AgentService:
                     {"to": TicketState.IN_PROGRESS, "version": on_board.ticket.version},
                 )
             except MoveRefused as error:
-                raise TaskRefused(str(error)) from error
+                if not self._sprint_needs_in_review(on_board):
+                    raise TaskRefused(str(error)) from error
         self._store.update_task(
             row.id,
             state=TaskState.TAKEN,
@@ -332,6 +336,7 @@ class AgentService:
         if len(history) > 1:
             left_out.append(f"{len(history) - 1} earlier history lines")
         answers = self._consume_answers(row.id)
+        branch = row.branch or _branch_from_title(ticket.title, row.id)
         return {
             "task_id": row.id,
             "ticket_key": on_board.board.key(ticket),
@@ -340,7 +345,13 @@ class AgentService:
             "checks": list(ticket.checks),
             "reason": ticket.reason,
             "repository": row.repository,
-            "branch": row.branch,
+            "branch": branch,
+            "worktree_command": f"git worktree add .worktrees/{branch} -b {branch}",
+            "worktree_note": (
+                "Work in your own Git worktree on this branch. Run the command yourself; "
+                "the app never creates folders or branches."
+            ),
+            "file_warnings": list(row.file_warnings),
             "attachments": list(row.attachments),
             "limits": row.limits,
             "latest_comment": latest_comment,
@@ -443,18 +454,33 @@ class AgentService:
         return TaskState.QUEUED.value
 
     def add_progress(
-        self, task_id: str, note: str, *, runs: Sequence[str] = ()
+        self,
+        task_id: str,
+        note: str,
+        *,
+        runs: Sequence[str] = (),
+        changed_files: Sequence[str] = (),
+        commits: Sequence[str] = (),
     ) -> dict[str, object]:
         """Record a short progress update from the agent holding the task."""
         cleaned = _check_text(note, "Progress note", required=True)
         row = self._require_active_holder(task_id)
         if runs:
             self._store.append_runs_to_active_attempt(row.id, runs)
+        if commits:
+            self._store.append_commits_to_active_attempt(row.id, commits)
+        warnings = self._merge_changed_files(row, changed_files)
         self._store.update_task(row.id, last_word=cleaned, last_seen_at=self._now)
         active = self._store.find_active_attempt(row.id)
         self._record_activity(row, active.id if active else None, "progress", cleaned)
         answers = self._consume_answers(row.id)
-        return {"task_id": row.id, "state": row.state.value, "saved": True, "answers": answers}
+        return {
+            "task_id": row.id,
+            "state": row.state.value,
+            "saved": True,
+            "warnings": warnings,
+            "answers": answers,
+        }
 
     def ask_question(self, task_id: str, question: str) -> dict[str, object]:
         """Pause the task with a question that appears on the person's home page."""
@@ -506,10 +532,13 @@ class AgentService:
             self._store.update_task(row.id, state=TaskState.TAKEN, last_word="Question answered.")
         return self._hydrate(self._require_task(row.id))
 
-    def report_result(self, task_id: str, report: WorkReport) -> dict[str, object]:
+    def report_result(
+        self, task_id: str, report: WorkReport, *, changed_files: Sequence[str] = ()
+    ) -> dict[str, object]:
         """Finish the agent's attempt with a structured work report and move ticket to Review."""
         validated = _validate_report(report)
         row = self._require_active_holder(task_id)
+        warnings = self._merge_changed_files(row, changed_files)
         on_board = self._tickets.find(row.ticket_id)
         if on_board.ticket.state is TicketState.IN_PROGRESS:
             try:
@@ -531,6 +560,7 @@ class AgentService:
             "task_id": row.id,
             "state": TaskState.IN_REVIEW.value,
             "ticket_state": TicketState.REVIEW.value,
+            "warnings": warnings,
             "answers": answers,
         }
 
@@ -624,6 +654,44 @@ class AgentService:
             raise AgentForbidden("Another agent holds this task.")
         return row
 
+    def _merge_changed_files(self, row: AgentTaskRow, changed_files: Sequence[str]) -> list[str]:
+        cleaned = [item.strip() for item in changed_files if item.strip()]
+        if not cleaned:
+            return list(row.file_warnings)
+        merged = tuple(dict.fromkeys([*row.changed_files, *cleaned]))
+        warnings = list(row.file_warnings)
+        others = self._store.list_open_tasks_in_repository(row.repository, row.id)
+        for other in others:
+            overlap = sorted(set(merged) & set(other.changed_files))
+            if not overlap:
+                continue
+            files_text = ", ".join(overlap)
+            mine = f"File overlap with task {other.id} in {row.repository}: {files_text}."
+            theirs = f"File overlap with task {row.id} in {row.repository}: {files_text}."
+            if mine not in warnings:
+                warnings.append(mine)
+            other_warnings = list(other.file_warnings)
+            if theirs not in other_warnings:
+                other_warnings.append(theirs)
+                self._store.update_task(other.id, file_warnings=other_warnings)
+        self._store.update_task(row.id, changed_files=list(merged), file_warnings=warnings)
+        return warnings
+
+    def _sprint_needs_in_review(self, on_board: TicketOnBoard) -> bool:
+        ticket = on_board.ticket
+        if not ticket.sprint_id or ticket.block or not ticket.checks or not ticket.needs:
+            return False
+        by_id = {entry.id: entry for entry in on_board.board.shown}
+        needed = [by_id.get(need_id) for need_id in ticket.needs]
+        if any(item is None for item in needed):
+            return False
+        return all(
+            item.state is TicketState.DONE
+            or (item.sprint_id == ticket.sprint_id and item.state is TicketState.REVIEW)
+            for item in needed
+            if item is not None
+        )
+
     def _record_activity(
         self, row: AgentTaskRow, attempt_id: str | None, kind: str, text: str
     ) -> None:
@@ -697,7 +765,15 @@ class AgentService:
             last_seen_at=row.last_seen_at,
             questions=questions,
             attempts=attempts,
+            changed_files=row.changed_files,
+            file_warnings=row.file_warnings,
         )
+
+
+def _branch_from_title(title: str, task_id: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    base = slug[:48].rstrip("-") or "task"
+    return f"{base}-{task_id[:6]}"
 
 
 def _check_text(value: str, label: str, *, required: bool = False) -> str:

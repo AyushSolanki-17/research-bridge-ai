@@ -42,7 +42,14 @@ question, report progress, and send its work to Review. Only a person can mark a
   answered questions in the `answers` field of its next call.
 - `report_result` moves the ticket to `review`. Agents have no tool to mark a ticket Done,
   answer questions, delete records, or change their own permissions.
-- A `taken` task with no call for 2 hours is reported as `no_news`.
+- A `taken` task with no call for 2 hours is reported as `no_news`. After a person takes it back,
+  the old agent receives a refusal on further updates and its reported commits remain recorded.
+- Each task receives its own branch slug derived from the ticket title with no ticket number, and
+  `read_task` includes a `git worktree add` command for the agent to run itself.
+- When two open tasks in the same repository report overlapping `changed_files`, both tasks and
+  the person receive a non-blocking warning.
+- A whole sprint can be queued via `sprint_id`. Inside a sprint, a needed ticket in `review` is
+  enough for a dependent ticket's task to be taken.
 - Agent text is stored and returned as plain text data.
 - The app never starts an agent or external program.
 

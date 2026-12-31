@@ -295,6 +295,8 @@ class TaskAnswer(BaseModel):
     last_seen_at: datetime | None
     questions: list[QuestionAnswer]
     attempts: list[AttemptAnswer]
+    changed_files: list[str]
+    file_warnings: list[str]
 
     @classmethod
     def from_model(cls, task: AgentTask) -> "TaskAnswer":
@@ -315,4 +317,6 @@ class TaskAnswer(BaseModel):
             last_seen_at=task.last_seen_at,
             questions=[QuestionAnswer.from_model(q) for q in task.questions],
             attempts=[AttemptAnswer.from_model(a) for a in task.attempts],
+            changed_files=list(task.changed_files),
+            file_warnings=list(task.file_warnings),
         )

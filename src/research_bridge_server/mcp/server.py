@@ -193,10 +193,22 @@ def _register_write_tools(
         )
 
     @mcp.tool()
-    def add_progress(task_id: str, note: str, runs: list[str] | None = None) -> dict[str, object]:
-        """Add a short progress note and optional run IDs to a task you hold."""
+    def add_progress(
+        task_id: str,
+        note: str,
+        runs: list[str] | None = None,
+        changed_files: list[str] | None = None,
+        commits: list[str] | None = None,
+    ) -> dict[str, object]:
+        """Add a progress note, optional run IDs, commits, and changed files to a task you hold."""
         return run(  # type: ignore[return-value]
-            lambda service: service.add_progress(task_id, note, runs=runs or ())
+            lambda service: service.add_progress(
+                task_id,
+                note,
+                runs=runs or (),
+                changed_files=changed_files or (),
+                commits=commits or (),
+            )
         )
 
     @mcp.tool()
@@ -216,6 +228,7 @@ def _register_write_tools(
         runs: list[str] | None = None,
         artifacts: list[str] | None = None,
         pull_requests: list[str] | None = None,
+        changed_files: list[str] | None = None,
     ) -> dict[str, object]:
         """Report your work and move the ticket to Review. Only a person can mark it Done."""
         report = WorkReport(
@@ -229,7 +242,11 @@ def _register_write_tools(
             artifacts=tuple(artifacts or ()),
             pull_requests=tuple(pull_requests or ()),
         )
-        return run(lambda service: service.report_result(task_id, report))  # type: ignore[return-value]
+        return run(  # type: ignore[return-value]
+            lambda service: service.report_result(
+                task_id, report, changed_files=changed_files or ()
+            )
+        )
 
     @mcp.tool()
     def give_back_task(task_id: str, reason: str = "") -> dict[str, object]:
