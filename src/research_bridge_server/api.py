@@ -23,6 +23,7 @@ from research_bridge_server.epics.routes import router as epics
 from research_bridge_server.error_answers import add_error_answers
 from research_bridge_server.experiments.routes import router as experiments
 from research_bridge_server.home.routes import router as home
+from research_bridge_server.keys.routes import router as script_keys
 from research_bridge_server.library.routes import router as library
 from research_bridge_server.links.builtin import register_builtin_kinds
 from research_bridge_server.links.routes import router as links
@@ -112,6 +113,7 @@ def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
         epics,
         links,
         runs,
+        script_keys,
     ):
         app.include_router(router, dependencies=signed_in)  # type: ignore[arg-type]
 

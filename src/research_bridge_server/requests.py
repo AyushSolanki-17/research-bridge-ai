@@ -11,6 +11,11 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from research_bridge_server.error_answers import error_answer
+from research_bridge_server.keys.models import (
+    MAX_REQUEST_BYTES,
+    RECEIVING_PATH,
+    is_script_key_header,
+)
 from research_bridge_server.logs import current_request_id, describe_safely
 from research_bridge_server.settings import PublicAddress
 
@@ -68,11 +73,45 @@ class RequestGate:
             current_request_id.reset(token)
 
     async def _answer(self, scope: Scope, receive: Receive, send: Send) -> None:
+        headers = Headers(scope=scope)
+        if _script_key_refused(scope, headers):
+            await error_answer(
+                403,
+                f"Script keys can only send runs to {RECEIVING_PATH}. "
+                "Use a signed-in session for this address.",
+            )(scope, receive, send)
+            return
+        if _receiving_body_too_large(scope, headers):
+            await error_answer(
+                413,
+                "Request body exceeds the 5 MB limit. Send smaller batches.",
+            )(scope, receive, send)
+            return
         refusal = _why_refused(scope, self._public_address)
         if refusal:
             await error_answer(403, refusal)(scope, receive, send)
             return
         await self._app(scope, receive, send)
+
+
+def _script_key_refused(scope: Scope, headers: Headers) -> bool:
+    """Return True if a Bearer script key tries to use a route other than receiving runs."""
+    if not is_script_key_header(headers.get("authorization")):
+        return False
+    return not (scope["method"] == "POST" and scope["path"] == RECEIVING_PATH)
+
+
+def _receiving_body_too_large(scope: Scope, headers: Headers) -> bool:
+    """Return True if Content-Length on the receiving route exceeds 5 MB."""
+    if scope["method"] != "POST" or scope["path"] != RECEIVING_PATH:
+        return False
+    raw = headers.get("content-length")
+    if raw is None:
+        return False
+    try:
+        return int(raw) > MAX_REQUEST_BYTES
+    except ValueError:
+        return False
 
 
 def _why_refused(scope: Scope, public_address: PublicAddress | None) -> str:

@@ -24,6 +24,7 @@ Start here to find how anything works.
 | [Links and traces](features/links.md) | Working |
 | [Experiments](features/experiments.md) | Working |
 | [Runs](features/runs.md) | Working |
+| [Script keys](features/script-keys.md) | Working |
 | [Claims and proofs](features/claims.md) | Working |
 | [Paper plans](features/manuscripts.md) | Working |
 | [Epics](features/epics.md) | Working |
