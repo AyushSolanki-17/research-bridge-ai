@@ -32,6 +32,7 @@ class ProjectChanges(TypedDict, total=False):
     name: Name
     goal: RequiredText
     kind: ProjectKind
+    uses_epics: bool
 
 
 @with_config(STRICT)
@@ -49,3 +50,10 @@ class MilestoneChanges(TypedDict, total=False):
     name: Name
     due_on: date | None
     done: bool
+
+
+@with_config(STRICT)
+class DeleteProject(TypedDict):
+    """Confirm deletion by typing the project's short name."""
+
+    short_name: RequiredText

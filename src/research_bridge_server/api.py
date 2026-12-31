@@ -16,16 +16,25 @@ from research_bridge_server.accounts.people_routes import router as people_route
 from research_bridge_server.accounts.person import current_person
 from research_bridge_server.accounts.routes import router as accounts_router
 from research_bridge_server.accounts.service import ensure_setup_code
+from research_bridge_server.claims.routes import router as claims
 from research_bridge_server.database.connection import open_engine, transaction
 from research_bridge_server.database.in_use import server_runs
+from research_bridge_server.epics.routes import router as epics
 from research_bridge_server.error_answers import add_error_answers
+from research_bridge_server.experiments.routes import router as experiments
 from research_bridge_server.home.routes import router as home
+from research_bridge_server.library.routes import router as library
+from research_bridge_server.links.builtin import register_builtin_kinds
+from research_bridge_server.links.routes import router as links
+from research_bridge_server.manuscripts.routes import router as manuscripts
 from research_bridge_server.papers.openalex import OpenAlexError
 from research_bridge_server.papers.routes import lifespan as open_openalex
 from research_bridge_server.papers.routes import openalex_error
 from research_bridge_server.papers.routes import router as papers
+from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
+from research_bridge_server.research.routes import router as research
 from research_bridge_server.settings import AppMode, read_settings
 from research_bridge_server.tickets.routes import router as tickets
 from research_bridge_server.tickets.sprint_routes import router as sprints
@@ -48,7 +57,7 @@ def create_app(
         with server_runs(settings.database):
             if settings.mode == AppMode.SERVER:
                 _announce_setup_code(engine)
-            async with open_openalex(app):
+            async with daily_purge(engine), open_openalex(app):
                 yield
         engine.dispose()
 
@@ -78,13 +87,31 @@ def create_app(
             "needs_sign_in": settings.mode == AppMode.SERVER,
         }
 
-    app.include_router(accounts_router)
-    app.include_router(people_router)
-    for router in (papers, home, projects, tickets, sprints):
-        app.include_router(router, dependencies=signed_in)
+    register_builtin_kinds()
+    _include_routers(app, signed_in)
     if settings.web_folder:
         add_web_app(app, settings.web_folder)
     return app
+
+
+def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
+    app.include_router(accounts_router)
+    app.include_router(people_router)
+    for router in (
+        papers,
+        home,
+        projects,
+        tickets,
+        sprints,
+        research,
+        library,
+        experiments,
+        claims,
+        manuscripts,
+        epics,
+        links,
+    ):
+        app.include_router(router, dependencies=signed_in)  # type: ignore[arg-type]
 
 
 def _new_app(mode: AppMode, lifespan: Lifespan[FastAPI]) -> FastAPI:

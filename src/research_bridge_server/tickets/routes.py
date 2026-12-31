@@ -55,6 +55,7 @@ class TicketAnswer(BaseModel):
     parent: TicketLink | None
     subtasks: list[TicketLink]
     sprint: SprintLink | None
+    epic_id: str | None
     block: Block | None
     can_start: bool
     version: int
@@ -152,6 +153,7 @@ def _answer(found: TicketOnBoard) -> TicketAnswer:
         parent=_link(parent, board) if parent else None,
         subtasks=[_link(subtask, board) for subtask in board.subtasks_of(ticket)],
         sprint=_sprint_link(board.sprint_of(ticket)),
+        epic_id=ticket.epic_id,
         block=ticket.block,
         can_start=board.can_start(ticket),
         version=ticket.version,

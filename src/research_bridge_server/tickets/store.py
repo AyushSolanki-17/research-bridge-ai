@@ -49,6 +49,7 @@ tickets_table = Table(
     Column("reason", Text),
     Column("parent_id", Text),
     Column("sprint_id", Text),
+    Column("epic_id", Text),
     Column("state", Text),
     Column("state_since", DateTime(timezone=True)),
     Column("block_note", Text),
@@ -57,6 +58,14 @@ tickets_table = Table(
     Column("version", Integer),
     Column("created_at", DateTime(timezone=True)),
     Column("created_by", Text),
+)
+_epics = Table(
+    "epics",
+    _metadata,
+    Column("id", Text),
+    Column("organization_id", Text),
+    Column("project_id", Text),
+    Column("title", Text),
 )
 _needs = Table(
     "ticket_needs",
@@ -151,6 +160,15 @@ class TicketStore:
         )
         self._add_needs(ticket)
 
+    def epic_titles(self, project_id: str) -> dict[str, str]:
+        """Return {epic_id: title} for the epics a ticket of this project can join."""
+        rows = self._connection.execute(
+            select(_epics.c.id, _epics.c.title)
+            .where(_epics.c.organization_id == self._organization_id)
+            .where(_epics.c.project_id == project_id)
+        )
+        return {row.id: row.title for row in rows}
+
     def make_room(self, project_id: str, state: TicketState, position: int) -> None:
         """Move every ticket of a column from this position on one place down."""
         self._connection.execute(
@@ -211,6 +229,7 @@ def _changeable_columns(ticket: Ticket) -> dict[str, object]:
         "reason": ticket.reason,
         "parent_id": ticket.parent_id,
         "sprint_id": ticket.sprint_id,
+        "epic_id": ticket.epic_id,
         "state": ticket.state,
         "state_since": ticket.state_since,
         "block_note": ticket.block.note if ticket.block else None,
@@ -238,6 +257,7 @@ def _to_ticket(row: Row[tuple[object, ...]], needs: tuple[str, ...]) -> Ticket:
         needs=needs,
         parent_id=row.parent_id,
         sprint_id=row.sprint_id,
+        epic_id=row.epic_id,
         state=TicketState(row.state),
         state_since=row.state_since,
         block=_to_block(row),

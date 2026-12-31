@@ -1,7 +1,7 @@
 """What a person can do with tickets. Web routes and other areas call this."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
@@ -12,7 +12,7 @@ from research_bridge_server.accounts.person import Person
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.tickets.board import Board, is_shown
-from research_bridge_server.tickets.errors import MoveRefused, TicketNotFound
+from research_bridge_server.tickets.errors import EpicsOff, LinkInvalid, MoveRefused, TicketNotFound
 from research_bridge_server.tickets.history import (
     ChangeKind,
     HistoryLine,
@@ -76,6 +76,8 @@ class TicketService:
         self._tickets = TicketStore(connection, person.organization_id)
         self._sprints = SprintStore(connection, person.organization_id)
         self._history = HistoryStore(connection, person.organization_id)
+        self._connection = connection
+        self._organization_id = person.organization_id
         self._projects = projects
         self._person = person
         self._now = now
@@ -99,18 +101,19 @@ class TicketService:
         return [
             notice
             for notice in self._tickets.list_notices()
-            if is_shown(notice.side, projects[notice.project_id])
+            if notice.project_id in projects and is_shown(notice.side, projects[notice.project_id])
         ]
 
     def list_recent_changes(self, limit: int) -> Sequence[RecentChange]:
         """Return the newest changes to shown tickets of every project, newest first."""
+        projects = self._projects.list_all()
         hidden = [
             (project.id, side)
-            for project in self._projects.list_all()
+            for project in projects
             for side in Side
             if not is_shown(side, project)
         ]
-        return self._history.list_recent(hidden, limit)
+        return self._history.list_recent([project.id for project in projects], hidden, limit)
 
     def history_of(self, ticket_id: str) -> Sequence[HistoryLine]:
         """Return what happened to a ticket, newest first. Find the ticket first."""
@@ -153,6 +156,7 @@ class TicketService:
         """
         project, board, ticket = self._lock(ticket_id, changes["version"])
         _require_side(project, changes.get("side", ticket.side))
+        epics = self._epic_titles(project, ticket, changes)
         changed = replace(
             ticket,
             title=changes.get("title", ticket.title),
@@ -164,11 +168,12 @@ class TicketService:
             needs=_changed_needs(changes, ticket, board),
             parent_id=_changed_parent(changes, ticket, board),
             sprint_id=changes.get("sprint_id", ticket.sprint_id),
+            epic_id=changes.get("epic_id", ticket.epic_id),
         )
         board.require_valid_links(changed)
 
         after = Board(project, [*board.shown, changed], self._sprints.list_all(project.id))
-        fields = compare(_readable(ticket, board), _readable(changed, after))
+        fields = compare(_readable(ticket, board, epics), _readable(changed, after, epics))
         if fields:
             names = ", ".join(change.field for change in fields)
             line = self._line(ChangeKind.CHANGED, f"Changed {names}")
@@ -220,6 +225,22 @@ class TicketService:
         found = self._shown(ticket_id, project)
         found.ticket.require_version(version)
         return project, found.board, found.ticket
+
+    def _epic_titles(
+        self, project: Project, ticket: Ticket, changes: TicketChanges
+    ) -> dict[str, str]:
+        """Return the project's epic titles, after checking a new epic for the ticket."""
+        titles = self._tickets.epic_titles(project.id)
+        epic_id = changes.get("epic_id", ticket.epic_id)
+        if epic_id == ticket.epic_id:
+            return titles
+        if not project.uses_epics:
+            raise EpicsOff(
+                f"Epics are turned off in project {project.short_name}. Turn uses_epics on first."
+            )
+        if epic_id is not None and epic_id not in titles:
+            raise LinkInvalid("There is no such epic in this project.")
+        return titles
 
     def _project_of(self, ticket_id: str) -> str:
         project_id = self._tickets.project_of(ticket_id)
@@ -292,7 +313,7 @@ def _end_of(board: Board, state: TicketState) -> int:
     return max((entry.position + 1 for entry in board.all_in(state)), default=0)
 
 
-def _readable(ticket: Ticket, board: Board) -> dict[str, Value]:
+def _readable(ticket: Ticket, board: Board, epics: Mapping[str, str]) -> dict[str, Value]:
     """The fields that a person can change, in words that still make sense later."""
     sprint = board.sprint_of(ticket)
     parent = board.parent_of(ticket)
@@ -306,4 +327,5 @@ def _readable(ticket: Ticket, board: Board) -> dict[str, Value]:
         "needs": [board.key(need) for need in board.needs_of(ticket)],
         "parent": board.key(parent) if parent else None,
         "sprint": sprint.title if sprint else None,
+        "epic": epics.get(ticket.epic_id) if ticket.epic_id else None,
     }

@@ -25,6 +25,7 @@ A person plans work as tickets, groups them in sprints, and moves each ticket on
 - Every change to a ticket names the `version` that the person saw. An older one gets 409, so no change is lost.
 - Numbers start at 1 in each project and are never used twice. Tickets cannot be deleted.
 - Needs, parents and sprints are in the same project. Subtasks have one level.
+- A ticket can join one [epic](epics.md) (`epic_id`) of its project.
 - Circles are refused, between tickets and also between sprints.
 - `reason` may stay empty. It never stops work.
 - History is never edited. PostgreSQL refuses it. A ticket shows its newest 200 lines.

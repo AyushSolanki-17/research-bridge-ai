@@ -94,6 +94,7 @@ class Ticket:
     """IDs of tickets in the same project that must be Done first."""
     parent_id: str | None = None
     sprint_id: str | None = None
+    epic_id: str | None = None
     state: TicketState = TicketState.TODO
     block: Block | None = None
     position: int = 0

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Connection,
     Date,
@@ -22,7 +23,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert as insert_or_skip
 
-from research_bridge_server.projects.models import Milestone, Project, ProjectKind
+from research_bridge_server.projects.models import Milestone, Project, ProjectKind, ProjectState
 
 _metadata = MetaData()
 
@@ -36,6 +37,10 @@ _projects = Table(
     Column("short_name", Text),
     Column("goal", Text),
     Column("kind", Text),
+    Column("uses_epics", Boolean),
+    Column("state", Text),
+    Column("archived_at", DateTime(timezone=True)),
+    Column("deleted_at", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True)),
     Column("created_by", Text),
 )
@@ -59,9 +64,13 @@ class ProjectStore:
         self._connection = connection
         self._organization_id = organization_id
 
-    def list_all(self) -> Sequence[Project]:
-        """Return every project, by name."""
-        return self._read(self._select().order_by(func.lower(_projects.c.name), _projects.c.id))
+    def list_all(self, state: ProjectState = ProjectState.ACTIVE) -> Sequence[Project]:
+        """Return every project in the given state, by name."""
+        return self._read(
+            self._select()
+            .where(_projects.c.state == state)
+            .order_by(func.lower(_projects.c.name), _projects.c.id)
+        )
 
     def find(self, project_id: str, *, lock: bool = False) -> Project | None:
         """Return one project. With `lock`, nobody else can change it before we are done."""
@@ -78,6 +87,10 @@ class ProjectStore:
             short_name=project.short_name,
             goal=project.goal,
             kind=project.kind,
+            uses_epics=project.uses_epics,
+            state=project.state,
+            archived_at=project.archived_at,
+            deleted_at=project.deleted_at,
             created_at=created_at,
             created_by=created_by,
         )
@@ -91,7 +104,15 @@ class ProjectStore:
             update(_projects)
             .where(_projects.c.organization_id == self._organization_id)
             .where(_projects.c.id == project.id)
-            .values(name=project.name, goal=project.goal, kind=project.kind)
+            .values(
+                name=project.name,
+                goal=project.goal,
+                kind=project.kind,
+                uses_epics=project.uses_epics,
+                state=project.state,
+                archived_at=project.archived_at,
+                deleted_at=project.deleted_at,
+            )
         )
 
     def add_milestone(self, project_id: str, milestone: Milestone, created_at: datetime) -> None:
@@ -139,6 +160,10 @@ class ProjectStore:
                 goal=row.goal,
                 kind=ProjectKind(row.kind),
                 milestones=tuple(milestones[row.id]),
+                uses_epics=bool(row.uses_epics),
+                state=ProjectState(row.state),
+                archived_at=row.archived_at,
+                deleted_at=row.deleted_at,
             )
             for row in rows
         ]

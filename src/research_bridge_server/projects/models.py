@@ -22,6 +22,14 @@ class ProjectKind(StrEnum):
     BOTH = "both"
 
 
+class ProjectState(StrEnum):
+    """Lifecycle state of a project."""
+
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+    DELETED = "deleted"
+
+
 _PARTS = {
     ProjectKind.ENGINEERING: (Part.ENGINEERING,),
     ProjectKind.RESEARCH: (Part.RESEARCH,),
@@ -53,6 +61,10 @@ class Project:
     goal: str
     kind: ProjectKind
     milestones: tuple[Milestone, ...] = ()
+    uses_epics: bool = True
+    state: ProjectState = ProjectState.ACTIVE
+    archived_at: datetime | None = None
+    deleted_at: datetime | None = None
 
     @property
     def parts(self) -> tuple[Part, ...]:

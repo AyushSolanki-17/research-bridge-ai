@@ -132,17 +132,21 @@ class HistoryStore:
             )
         )
 
-    def list_recent(self, hidden: Sequence[tuple[str, Side]], limit: int) -> Sequence[RecentChange]:
+    def list_recent(
+        self, project_ids: Sequence[str], hidden: Sequence[tuple[str, Side]], limit: int
+    ) -> Sequence[RecentChange]:
         """Return the newest ticket changes of the organization, newest first.
 
-        `hidden` lists projects with a side that is turned off there. A new place in a column is
-        left out, because it says nothing about the work.
+        Only the projects in `project_ids` are read. `hidden` lists projects with a side that is
+        turned off there. A new place in a column is left out, because it says nothing about the
+        work.
         """
         rows = self._connection.execute(
             select(history_table, tickets_table.c.number, tickets_table.c.title)
             .join(tickets_table, tickets_table.c.id == history_table.c.ticket_id)
             .where(history_table.c.organization_id == self._organization_id)
             .where(history_table.c.kind != ChangeKind.REORDERED)
+            .where(tickets_table.c.project_id.in_(project_ids))
             .where(tuple_(tickets_table.c.project_id, tickets_table.c.side).not_in(hidden))
             .order_by(history_table.c.id.desc())
             .limit(limit)

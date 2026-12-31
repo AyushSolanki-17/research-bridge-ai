@@ -4,8 +4,11 @@ A person creates a project for engineering, research or both, with a goal, miles
 
 | Address | Does |
 |---|---|
-| `GET`, `POST /api/projects` | List by name, or add |
-| `GET`, `PATCH /api/projects/{id}` | Show, or change the name, goal or kind |
+| `GET`, `POST /api/projects` | List by name (`?state=active\|archived\|deleted`), or add |
+| `GET`, `PATCH /api/projects/{id}` | Show, or change the name, goal, kind or `uses_epics` |
+| `POST /api/projects/{id}/archive`, `/unarchive` | Archive (read-only, hidden from default list) or unarchive |
+| `DELETE /api/projects/{id}` | Soft-delete for 30 days after confirming `{short_name}` |
+| `POST /api/projects/{id}/restore` | Restore a deleted project within 30 days |
 | `POST /api/projects/{id}/milestones` | Add a milestone |
 | `PATCH`, `DELETE /api/projects/{id}/milestones/{id}` | Change, finish (`done`), or remove one |
 
@@ -25,8 +28,11 @@ A change to a milestone answers with the whole project, because its next deadlin
 - A name has at most 200 characters and a goal 5,000. Both are required.
 - The next deadline is the earliest unfinished milestone with a date, also when it is overdue. "Today" follows the clock and time zone of the computer that runs the server.
 - Finishing a milestone twice keeps the first date.
-- Deleting a milestone cannot be undone. A project cannot be deleted yet.
+- An archived or deleted project is hidden from default lists and the home page, and every change to its records answers 409. It can still be read. `ProjectService.lock`, which every area calls before a change, enforces this.
+- Deleting a project requires typing its short name again (`409` if wrong). It can be restored for 30 days.
+- [`purge.py`](../../src/research_bridge_server/projects/purge.py) permanently removes projects deleted at least 30 days ago on server startup and once a day, logging only the project ID (never its name). Every table with `project_id` is listed in `PROJECT_TABLES` and checked by a test.
+- Deleting a milestone cannot be undone.
 
 ## Checks
 
-`tests/test_projects.py` covers the kind in both directions, limits, deadlines, milestones and another organization.
+`tests/test_projects.py` covers the kind in both directions, limits, deadlines, milestones and another organization. `tests/test_record_rules.py` covers changes to a closed project. `tests/test_project_lifecycle.py` covers archive, unarchive, delete confirmation, day 29/31 restore and purge, the `PROJECT_TABLES` completeness check, and another organization.

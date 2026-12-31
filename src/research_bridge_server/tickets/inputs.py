@@ -52,6 +52,7 @@ class TicketChanges(TypedDict, total=False):
     needs: Needs
     parent_id: str | None
     sprint_id: str | None
+    epic_id: str | None
 
 
 @with_config(STRICT)
