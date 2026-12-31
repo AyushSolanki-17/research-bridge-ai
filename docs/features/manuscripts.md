@@ -24,7 +24,8 @@ The server keeps paper plans in [manuscripts/](../../src/research_bridge_server/
 - Manuscript states are `writing`, `sent`, `accepted`, and `rejected`. Section states are `not_started`, `draft`, and `ready`.
 - `to_check` returns counts (never a single percentage) in this order: `flagged_claims`, `claims_without_proof`, `claims_in_no_section`, `claims_on_one_run`.
 - A section takes only claims of its own project (`404` otherwise). A section with links cannot be deleted before them (`409`).
-- Changing the title or state of a plan does not rename or finish its milestone.
+- A plan that is `sent`, `accepted` or `rejected` marks its deadline milestone done, so it leaves the home page. Going back to `writing` opens it again.
+- Changing the title of a plan does not rename its milestone.
 - Deadlines are stored as project milestones so they show up on the home page.
 - Authors store only `name`, `order`, and `role`. Author names are never logged.
 

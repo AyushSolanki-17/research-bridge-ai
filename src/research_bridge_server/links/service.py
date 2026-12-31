@@ -134,11 +134,16 @@ class LinkService:
     def trace(self, kind: RecordKind, record_id: str) -> Sequence[TraceStep]:
         """Walk links across the project and report every trace step."""
         start = self._require_record(kind, record_id)
-        visited = self._reachable_nodes(start.project_id, kind, record_id)
+        links = self._all_links(start.project_id)
+        node = (kind, record_id)
+        down = [((link.from_kind, link.from_id), (link.to_kind, link.to_id)) for link in links]
+        up = [(target, source) for source, target in down]
+        direct = _reachable(node, up) | _reachable(node, down)
+        visited = _reachable(node, up + down)
         ids_by_kind: dict[RecordKind, list[str]] = defaultdict(list)
         for node_kind, node_id in visited:
             ids_by_kind[node_kind].append(node_id)
-        by_step = self._trace_items_by_step(ids_by_kind)
+        by_step = self._trace_items_by_step(ids_by_kind, direct)
         return [
             TraceStep(
                 step=step,
@@ -163,27 +168,8 @@ class LinkService:
             if frozenset({(link.from_kind, link.from_id), (link.to_kind, link.to_id)}) not in joined
         ]
 
-    def _reachable_nodes(
-        self, project_id: str, start_kind: RecordKind, start_id: str
-    ) -> set[tuple[RecordKind, str]]:
-        adjacency: dict[tuple[RecordKind, str], list[tuple[RecordKind, str]]] = defaultdict(list)
-        for link in self._all_links(project_id):
-            source = (link.from_kind, link.from_id)
-            target = (link.to_kind, link.to_id)
-            adjacency[source].append(target)
-            adjacency[target].append(source)
-        visited: set[tuple[RecordKind, str]] = {(start_kind, start_id)}
-        queue: deque[tuple[RecordKind, str]] = deque([(start_kind, start_id)])
-        while queue:
-            node = queue.popleft()
-            for neighbor in adjacency.get(node, ()):
-                if neighbor not in visited:
-                    visited.add(neighbor)
-                    queue.append(neighbor)
-        return visited
-
     def _trace_items_by_step(
-        self, ids_by_kind: dict[RecordKind, list[str]]
+        self, ids_by_kind: dict[RecordKind, list[str]], direct: set[tuple[RecordKind, str]]
     ) -> dict[str, list[TraceItem]]:
         by_step: dict[str, list[TraceItem]] = defaultdict(list)
         for node_kind, ids in ids_by_kind.items():
@@ -196,6 +182,7 @@ class LinkService:
                         kind=node_kind.value,
                         title=summary.title if summary else node_id,
                         state=summary.state if summary else None,
+                        extended=(node_kind, node_id) not in direct,
                     )
                 )
         return by_step
@@ -228,3 +215,21 @@ class LinkService:
                 f"There is no such {kind.value}. It may be in another organization."
             )
         return summary
+
+
+def _reachable(
+    start: tuple[RecordKind, str],
+    edges: Sequence[tuple[tuple[RecordKind, str], tuple[RecordKind, str]]],
+) -> set[tuple[RecordKind, str]]:
+    """Return the start and every record that the edges lead to from it."""
+    following: dict[tuple[RecordKind, str], list[tuple[RecordKind, str]]] = defaultdict(list)
+    for source, target in edges:
+        following[source].append(target)
+    visited = {start}
+    queue = deque([start])
+    while queue:
+        for neighbor in following.get(queue.popleft(), ()):
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append(neighbor)
+    return visited

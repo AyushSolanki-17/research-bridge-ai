@@ -59,11 +59,16 @@ class EpicService:
         return [self._build(project, row, tickets_map.get(row.id, []), sprints) for row in rows]
 
     def find(self, epic_id: str) -> Epic:
-        """Return one epic. Raises EpicNotFound."""
+        """Return one epic. Raises EpicNotFound or EpicsTurnedOff."""
         row = self._store.find_row(epic_id)
         if row is None:
             raise EpicNotFound("There is no such epic. It may be in another organization.")
         project = self._projects.find(row.project_id)
+        if not project.uses_epics:
+            raise EpicsTurnedOff(
+                f"Epics are turned off in project {project.short_name}. "
+                "Turn uses_epics on first. Existing epics are kept."
+            )
         tickets = self._store.tickets_for([row.id]).get(row.id, [])
         sprints = self._store.sprint_info(row.project_id)
         return self._build(project, row, tickets, sprints)

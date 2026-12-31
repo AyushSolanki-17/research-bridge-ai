@@ -230,3 +230,40 @@ def test_a_paper_plan_counts_only_claims_that_are_in_no_section(client, project)
         ("claims_in_no_section", 2),
         ("claims_on_one_run", 0),
     ]
+
+
+def test_a_trace_marks_what_comes_from_the_extended_chain(client, project):
+    base = f"/projects/{project['id']}"
+    question = _post(client, f"{base}/questions", {"text": "Why?"})
+    claim = _post(client, f"{base}/claims", {"text": "Ours.", "question_id": question["id"]})
+    other = _post(client, f"{base}/claims", {"text": "Another.", "question_id": question["id"]})
+
+    steps = client.get(f"/api/claims/{claim['id']}/trace").json()["steps"]
+
+    marked = {item["id"]: item["extended"] for step in steps for item in step["items"]}
+    assert marked == {question["id"]: False, claim["id"]: False, other["id"]: True}
+
+
+@pytest.mark.parametrize("state", ["sent", "accepted", "rejected"])
+def test_a_paper_that_left_writing_finishes_its_deadline(client, project, clock, state):
+    base = f"/projects/{project['id']}"
+    due = (clock.now.date() + timedelta(days=5)).isoformat()
+    plan = _post(client, f"{base}/manuscripts", {"title": "M", "deadline": due})
+    path = f"/api/manuscripts/{plan['id']}"
+
+    client.patch(path, json={"version": 1, "state": state})
+    assert client.get("/api/home").json()["due"] == []
+    assert client.get(path).json()["deadline"] == due
+
+    client.patch(path, json={"version": 2, "state": "writing"})
+    assert [item["title"] for item in client.get("/api/home").json()["due"]] == ["M deadline"]
+
+
+def test_an_epic_cannot_be_opened_while_epics_are_off(client, project):
+    base = f"/projects/{project['id']}"
+    epic = _post(client, f"{base}/epics", {"title": "E"})
+    client.patch(f"/api{base}", json={"uses_epics": False})
+    assert client.get(f"/api/epics/{epic['id']}").status_code == 409
+
+    client.patch(f"/api{base}", json={"uses_epics": True})
+    assert client.get(f"/api/epics/{epic['id']}").status_code == 200

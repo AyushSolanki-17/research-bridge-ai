@@ -21,7 +21,7 @@ The server keeps epics in [epics/](../../src/research_bridge_server/epics/).
 - Numbers use the project's short name, such as `LDM-E1`.
 - State is computed from tickets: `not_started`, `in_progress`, or `done`. A person may set `stopped` with a non-empty `stopped_reason`.
 - `outcomes` lists linked `claim`, `decision`, and `artifact` records, leaving out kinds with no items.
-- Turning `uses_epics` off hides epics from `GET /projects/{id}/epics`, keeps the data, and refuses new epics, changes to epics and changes of a ticket's epic with `409`. `GET /api/epics/{id}` still answers.
+- Turning `uses_epics` off hides epics from `GET /projects/{id}/epics`, keeps the data, and refuses new epics, changes to epics and changes of a ticket's epic with `409`. `GET /api/epics/{id}` answers `409` too.
 - A ticket answers with its `epic_id`. Changing it raises the ticket's version and is written in its history.
 - A ticket can be linked to a claim, so that the claim shows as an outcome of its epic.
 - Epics work on both research and engineering projects.

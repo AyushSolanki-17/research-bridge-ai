@@ -145,12 +145,17 @@ class ManuscriptService:
             milestone_id = self._sync_deadline_milestone(
                 row.project_id, milestone_id, title, changes["deadline"]
             )
+        state = changes.get("state", ManuscriptState(row.state))
+        if milestone_id is not None and ("state" in changes or "deadline" in changes):
+            # A paper that left writing has no deadline to meet any more.
+            done = state is not ManuscriptState.WRITING
+            self._projects.change_milestone(row.project_id, milestone_id, {"done": done})
         saved = self._store.save_manuscript(
             manuscript_id,
             {
                 "title": title,
                 "venue": changes.get("venue", row.venue),
-                "state": changes.get("state", row.state),
+                "state": state,
                 "milestone_id": milestone_id,
             },
             expected_version=row.version,

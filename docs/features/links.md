@@ -27,7 +27,7 @@ The server keeps links in [links/](../../src/research_bridge_server/links/).
 - A link is stored once and returned from both sides (`direction: "out"` or `"in"`).
 - A field that names another record counts as a link, without being stored in the links table: the research question of a hypothesis, decision, paper or claim, the hypothesis of an experiment, the paper behind a proof, and the claims in a section. It has `link_id: null` and is removed by changing that field. A stored link between the same two records is shown instead of it.
 - A field link does not by itself stop a record from being deleted. Each area has its own rule.
-- `trace` follows every link from the record, so other records that share a question also appear.
+- `trace` follows every link from the record, so other records that share a question also appear. Each item has `extended`: `false` for what led to the traced record or came from it, following the direction of the links, and `true` for what is only joined to it, such as another claim of the same question.
 - `agent_work` and `run` have no records yet, so they are always `"not recorded"`.
 - Research links are refused with `409` on engineering-only projects.
 - `tickets-without-reason` returns `[]` when research is turned off on the project. It never blocks work.

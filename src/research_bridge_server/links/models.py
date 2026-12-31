@@ -141,6 +141,8 @@ class TraceItem:
     kind: str
     title: str
     state: str | None
+    extended: bool
+    """True when the record is neither before nor after the traced one, only joined to it."""
 
 
 @dataclass(frozen=True, slots=True)

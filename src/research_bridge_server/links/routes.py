@@ -91,6 +91,7 @@ class TraceItemAnswer(BaseModel):
     kind: str
     title: str
     state: str | None
+    extended: bool
 
 
 class TraceStepAnswer(BaseModel):
@@ -112,6 +113,7 @@ class TraceStepAnswer(BaseModel):
                     kind=item.kind,
                     title=item.title,
                     state=item.state,
+                    extended=item.extended,
                 )
                 for item in step.items
             ],
