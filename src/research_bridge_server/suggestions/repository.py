@@ -93,19 +93,22 @@ class SuggestionRepository:
         )
         return [_to_suggestion(row) for row in rows]
 
-    def mark_decided(self, suggestion_id: str, **values: object) -> None:
-        """Record accept or refuse outcome on a pending suggestion."""
-        cleaned = {
-            key: (val.value if isinstance(val, SuggestionState) else val)
-            for key, val in values.items()
-        }
+    def save_decision(self, item: Suggestion) -> None:
+        """Write what a person decided about a suggestion. Lock it first."""
         self._conn.execute(
             update(agent_suggestions_table)
             .where(
                 agent_suggestions_table.c.organization_id == self._org,
-                agent_suggestions_table.c.id == suggestion_id,
+                agent_suggestions_table.c.id == item.id,
             )
-            .values(**cleaned)
+            .values(
+                text=item.text,
+                state=item.state.value,
+                refusal_reason=item.refusal_reason,
+                created_record_id=item.created_record_id,
+                decided_by=item.decided_by,
+                decided_at=item.decided_at,
+            )
         )
 
 

@@ -11,7 +11,7 @@ from sqlalchemy import Connection
 from research_bridge_server.change_history.service import ChangeHistory
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.core.identity import Person
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.projects.dependencies import Projects
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.sprints.service import SprintService
 from research_bridge_server.tickets.editor import TicketEditor

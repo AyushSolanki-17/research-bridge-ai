@@ -1,11 +1,9 @@
 """The web addresses of experiments."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+from research_bridge_server.experiments.dependencies import Experiments
 from research_bridge_server.experiments.models import (
     Experiment,
     ExperimentOutcome,
@@ -17,9 +15,6 @@ from research_bridge_server.experiments.schemas import (
     NewExperiment,
     StartExperiment,
 )
-from research_bridge_server.experiments.service import ExperimentService
-from research_bridge_server.projects.router import Projects
-from research_bridge_server.research.router import Research
 
 router = APIRouter(prefix="/api", tags=["experiments"])
 
@@ -83,20 +78,6 @@ class ExperimentAnswer(BaseModel):
             warnings=[],
             version=experiment.version,
         )
-
-
-def experiment_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-    research: Research,
-) -> ExperimentService:
-    """Give a route, or another area, the service for this request."""
-    return ExperimentService(transaction, person, now, projects, research)
-
-
-type Experiments = Annotated[ExperimentService, Depends(experiment_service)]
 
 
 @router.get("/projects/{project_id}/experiments")

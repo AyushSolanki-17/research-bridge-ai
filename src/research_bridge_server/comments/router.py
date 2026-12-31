@@ -1,24 +1,12 @@
 """The web addresses of comments on a ticket."""
 
-from typing import Annotated
+from fastapi import APIRouter, status
 
-from fastapi import APIRouter, Depends, status
-
+from research_bridge_server.comments.dependencies import Comments
 from research_bridge_server.comments.schemas import AddCommentBody, CommentAnswer
-from research_bridge_server.comments.service import CommentService
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.tickets.dependencies import Tickets
 
 router = APIRouter(prefix="/api/tickets/{ticket_id}/comments", tags=["comments"])
-
-
-def _comments(
-    transaction: RequestTransaction, person: CurrentPerson, now: CurrentTime
-) -> CommentService:
-    return CommentService(transaction, person, now)
-
-
-type Comments = Annotated[CommentService, Depends(_comments)]
 
 
 @router.get("")

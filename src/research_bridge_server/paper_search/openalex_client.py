@@ -9,7 +9,7 @@ from typing import Any, Literal, TypedDict, cast
 
 import httpx
 
-from research_bridge_server.paper_search.cache import Cache
+from research_bridge_server.paper_search.cache_repository import Cache
 
 URL = "https://api.openalex.org"
 SOURCE = "OpenAlex"

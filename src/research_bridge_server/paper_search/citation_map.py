@@ -153,11 +153,7 @@ async def citation_map(
     Raises OpenAlexError when the starting paper cannot be loaded. A later failure stops
     the map, which then returns what it has found. Raises ValueError for a bad size.
     """
-    if not 1 <= steps <= MAX_STEPS:
-        raise ValueError(f"steps must be 1 to {MAX_STEPS}, not {steps}.")
-    if not MIN_PAPERS <= limit <= MAX_PAPERS:
-        raise ValueError(f"limit must be {MIN_PAPERS} to {MAX_PAPERS}, not {limit}.")
-
+    _check_size(steps, limit)
     growing = GrowingMap(await openalex.paper(paper_id), limit)
     stop = None
     for step in range(1, steps + 1):
@@ -182,6 +178,13 @@ async def citation_map(
         "papers": list(growing.papers.values()),
         "links": growing.links(),
     }
+
+
+def _check_size(steps: int, limit: int) -> None:
+    if not 1 <= steps <= MAX_STEPS:
+        raise ValueError(f"steps must be 1 to {MAX_STEPS}, not {steps}.")
+    if not MIN_PAPERS <= limit <= MAX_PAPERS:
+        raise ValueError(f"limit must be {MIN_PAPERS} to {MAX_PAPERS}, not {limit}.")
 
 
 async def _follow(

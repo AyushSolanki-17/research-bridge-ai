@@ -25,10 +25,10 @@ from research_bridge_server.experiments.schemas import (
     NewExperiment,
     StartExperiment,
 )
+from research_bridge_server.hypotheses.exceptions import HypothesisNotFound
+from research_bridge_server.hypotheses.service import HypothesisService
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.research.exceptions import HypothesisNotFound
-from research_bridge_server.research.service import ResearchService
 
 logger = logging.getLogger(__name__)
 
@@ -42,13 +42,13 @@ class ExperimentService:
         person: Person,
         now: datetime,
         projects: ProjectService,
-        research: ResearchService,
+        hypotheses: HypothesisService,
     ) -> None:
         self._store = ExperimentRepository(connection, person.organization_id)
         self._person = person
         self._now = now
         self._projects = projects
-        self._research = research
+        self._hypotheses = hypotheses
 
     def list_all(self, project_id: str) -> Sequence[Experiment]:
         """Return every experiment in a project, newest first."""
@@ -186,8 +186,8 @@ class ExperimentService:
             )
         hypothesis_state = body.get("hypothesis_state")
         if hypothesis_state is not None and current.hypothesis_id is not None:
-            hypothesis = self._research.find_hypothesis(current.hypothesis_id)
-            self._research.change_hypothesis(
+            hypothesis = self._hypotheses.find(current.hypothesis_id)
+            self._hypotheses.change(
                 hypothesis.id,
                 {"state": hypothesis_state, "version": hypothesis.version},
             )
@@ -214,7 +214,7 @@ class ExperimentService:
         self._projects.lock(project_id).require_part(Part.RESEARCH)
 
     def _require_hypothesis_in_project(self, project_id: str, hypothesis_id: str) -> None:
-        hypothesis = self._research.find_hypothesis(hypothesis_id)
+        hypothesis = self._hypotheses.find(hypothesis_id)
         if hypothesis.project_id != project_id:
             raise HypothesisNotFound("There is no such hypothesis in this project.")
 

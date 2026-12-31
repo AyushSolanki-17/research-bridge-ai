@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.projects.dependencies import Projects
 from research_bridge_server.sprints.progress import SprintProgress
 from research_bridge_server.sprints.service import SprintService
 

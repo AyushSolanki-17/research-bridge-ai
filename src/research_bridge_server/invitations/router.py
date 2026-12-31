@@ -1,12 +1,11 @@
 """The web addresses of invitations."""
 
-from typing import Annotated
-
 from fastapi import APIRouter, Depends, Request, Response
 
 from research_bridge_server.authentication.dependencies import ServerAccounts, password_accounts
 from research_bridge_server.authentication.schemas import PersonSummary, SessionAnswer
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+from research_bridge_server.core.dependencies import CurrentPerson
+from research_bridge_server.invitations.dependencies import Invitations
 from research_bridge_server.invitations.schemas import (
     AcceptInvitationInput,
     CreatedInvitationAnswer,
@@ -14,20 +13,11 @@ from research_bridge_server.invitations.schemas import (
     InvitationInput,
     OpenInvitationAnswer,
 )
-from research_bridge_server.invitations.service import InvitationService
 from research_bridge_server.people.models import Role
 
 router = APIRouter(
     prefix="/api/invitations", tags=["people"], dependencies=[Depends(password_accounts)]
 )
-
-
-def invitation_service(transaction: RequestTransaction, now: CurrentTime) -> InvitationService:
-    """Give a route the service for this request."""
-    return InvitationService(transaction, now)
-
-
-type Invitations = Annotated[InvitationService, Depends(invitation_service)]
 
 
 @router.get("")

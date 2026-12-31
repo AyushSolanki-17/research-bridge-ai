@@ -6,7 +6,7 @@ from pydantic import with_config
 
 from research_bridge_server.core.schemas import STRICT, Name, OptionalText, RequiredText
 from research_bridge_server.experiments.models import ExperimentOutcome
-from research_bridge_server.research.models import HypothesisState
+from research_bridge_server.hypotheses.models import HypothesisState
 
 
 @with_config(STRICT)

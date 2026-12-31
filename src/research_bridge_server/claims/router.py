@@ -1,11 +1,11 @@
 """The web addresses of claims and proofs."""
 
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
+from research_bridge_server.claims.dependencies import Claims, Proofs
 from research_bridge_server.claims.models import (
     Claim,
     ClaimFlag,
@@ -13,15 +13,11 @@ from research_bridge_server.claims.models import (
     Proof,
     ProofKind,
     ProofMeaning,
-    ResultProvider,
 )
 from research_bridge_server.claims.schemas import ClaimChanges, NewClaim, NewProof
-from research_bridge_server.claims.service import ClaimService
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.project_papers.router import Library
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.traceability.dependencies import Links
 from research_bridge_server.traceability.models import RecordKind
-from research_bridge_server.traceability.router import Links, TraceAnswer, TraceStepAnswer
+from research_bridge_server.traceability.router import TraceAnswer, TraceStepAnswer
 
 router = APIRouter(prefix="/api", tags=["claims"])
 
@@ -82,30 +78,6 @@ class ClaimAnswer(BaseModel):
         )
 
 
-def get_result_provider(request: Request, transaction: RequestTransaction) -> ResultProvider:
-    """Give claims what looks up a run's result, without knowing runs."""
-    provider: ResultProvider = request.app.state.result_provider(transaction)
-    return provider
-
-
-type Results = Annotated[ResultProvider, Depends(get_result_provider)]
-
-
-def claim_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-    library: Library,
-    results: Results,
-) -> ClaimService:
-    """Give a route, or another area, the service for this request."""
-    return ClaimService(transaction, person, now, projects, library, results)
-
-
-type Claims = Annotated[ClaimService, Depends(claim_service)]
-
-
 @router.get("/projects/{project_id}/claims")
 def list_claims(project_id: str, claims: Claims) -> list[ClaimAnswer]:
     """Every claim of a project, newest first."""
@@ -131,22 +103,22 @@ def change_claim(claim_id: str, changes: ClaimChanges, claims: Claims) -> ClaimA
 
 
 @router.post("/claims/{claim_id}/proofs", status_code=201)
-def add_proof(claim_id: str, new: NewProof, claims: Claims) -> ProofAnswer:
+def add_proof(claim_id: str, new: NewProof, proofs: Proofs) -> ProofAnswer:
     """Attach a proof to a claim."""
-    return ProofAnswer.of(claims.add_proof(claim_id, new))
+    return ProofAnswer.of(proofs.add(claim_id, new))
 
 
 @router.delete("/proofs/{proof_id}", status_code=204)
-def delete_proof(proof_id: str, claims: Claims) -> Response:
+def delete_proof(proof_id: str, proofs: Proofs) -> Response:
     """Remove a proof from a claim."""
-    claims.delete_proof(proof_id)
+    proofs.delete(proof_id)
     return Response(status_code=204)
 
 
 @router.post("/proofs/{proof_id}/check")
-def check_proof(proof_id: str, claims: Claims) -> ProofAnswer:
+def check_proof(proof_id: str, proofs: Proofs) -> ProofAnswer:
     """Confirm that a person reviewed a proof's current value."""
-    return ProofAnswer.of(claims.check_proof(proof_id))
+    return ProofAnswer.of(proofs.check(proof_id))
 
 
 @router.get("/claims/{claim_id}/trace")

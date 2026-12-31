@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import Connection, Row, func, select
+from sqlalchemy import Connection, Row, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from research_bridge_server.database.queries import is_one_of
@@ -46,11 +46,13 @@ class FileRepository:
             grouped[row.run_id].append(row)
         return grouped
 
-    def count(self, run_id: str) -> int:
-        """Return how many files are attached to a run."""
-        count = self._connection.scalar(
-            select(func.count(run_files_table.c.id))
-            .where(run_files_table.c.organization_id == self._organization_id)
-            .where(run_files_table.c.run_id == run_id)
+    def runs_with_files(self, run_ids: Collection[str]) -> set[str]:
+        """Return which of these runs have at least one file."""
+        return set(
+            self._connection.scalars(
+                select(run_files_table.c.run_id)
+                .distinct()
+                .where(run_files_table.c.organization_id == self._organization_id)
+                .where(is_one_of(run_files_table.c.run_id, run_ids))
+            )
         )
-        return int(count or 0)

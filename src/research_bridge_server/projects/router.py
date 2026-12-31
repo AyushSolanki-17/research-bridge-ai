@@ -1,12 +1,12 @@
 """The web addresses of projects."""
 
 from datetime import date, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+from research_bridge_server.core.dependencies import CurrentTime
+from research_bridge_server.projects.dependencies import Milestones, Projects
 from research_bridge_server.projects.models import (
     Milestone,
     Part,
@@ -21,7 +21,6 @@ from research_bridge_server.projects.schemas import (
     NewProject,
     ProjectChanges,
 )
-from research_bridge_server.projects.service import ProjectService
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -84,16 +83,6 @@ class ProjectAnswer(BaseModel):
         )
 
 
-def project_service(
-    transaction: RequestTransaction, person: CurrentPerson, now: CurrentTime
-) -> ProjectService:
-    """Give a route, or another area, the service for this request."""
-    return ProjectService(transaction, person, now)
-
-
-type Projects = Annotated[ProjectService, Depends(project_service)]
-
-
 @router.get("")
 def list_projects(
     projects: Projects, now: CurrentTime, state: ProjectState = ProjectState.ACTIVE
@@ -150,10 +139,10 @@ def restore_project(project_id: str, projects: Projects, now: CurrentTime) -> Pr
 
 @router.post("/{project_id}/milestones", status_code=201)
 def add_milestone(
-    project_id: str, new: NewMilestone, projects: Projects, now: CurrentTime
+    project_id: str, new: NewMilestone, milestones: Milestones, now: CurrentTime
 ) -> ProjectAnswer:
     """Add a milestone. The answer is the project, because its next deadline can change."""
-    return ProjectAnswer.of(projects.add_milestone(project_id, new), now)
+    return ProjectAnswer.of(milestones.add(project_id, new), now)
 
 
 @router.patch("/{project_id}/milestones/{milestone_id}")
@@ -161,16 +150,16 @@ def change_milestone(
     project_id: str,
     milestone_id: str,
     changes: MilestoneChanges,
-    projects: Projects,
+    milestones: Milestones,
     now: CurrentTime,
 ) -> ProjectAnswer:
     """Change only the fields that are sent. The answer is the project."""
-    return ProjectAnswer.of(projects.change_milestone(project_id, milestone_id, changes), now)
+    return ProjectAnswer.of(milestones.change(project_id, milestone_id, changes), now)
 
 
 @router.delete("/{project_id}/milestones/{milestone_id}")
 def delete_milestone(
-    project_id: str, milestone_id: str, projects: Projects, now: CurrentTime
+    project_id: str, milestone_id: str, milestones: Milestones, now: CurrentTime
 ) -> ProjectAnswer:
     """Remove a milestone. The answer is the project."""
-    return ProjectAnswer.of(projects.delete_milestone(project_id, milestone_id), now)
+    return ProjectAnswer.of(milestones.delete(project_id, milestone_id), now)

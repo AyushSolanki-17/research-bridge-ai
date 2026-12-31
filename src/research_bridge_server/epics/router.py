@@ -1,15 +1,11 @@
 """The web addresses of epics."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+from research_bridge_server.epics.dependencies import Epics
 from research_bridge_server.epics.models import Epic, EpicState
 from research_bridge_server.epics.schemas import EpicChanges, NewEpic
-from research_bridge_server.epics.service import EpicService
-from research_bridge_server.projects.router import Projects
 
 router = APIRouter(prefix="/api", tags=["epics"])
 
@@ -83,19 +79,6 @@ class EpicAnswer(BaseModel):
             },
             version=epic.version,
         )
-
-
-def epic_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-) -> EpicService:
-    """Give a route, or another area, the service for this request."""
-    return EpicService(transaction, person, now, projects)
-
-
-type Epics = Annotated[EpicService, Depends(epic_service)]
 
 
 @router.get("/projects/{project_id}/epics")

@@ -1,8 +1,8 @@
 """What a person can do with links between records."""
 
 import logging
-from collections import defaultdict, deque
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from uuid import uuid4
 
@@ -16,8 +16,10 @@ from research_bridge_server.traceability.exceptions import (
     LinkAlreadyExists,
     LinkedRecordNotFound,
     LinkNotFound,
+    RecordHasLinks,
 )
-from research_bridge_server.traceability.fields import field_links
+from research_bridge_server.traceability.field_link_repository import FieldLinkRepository
+from research_bridge_server.traceability.graph import Node, ends_of, find_connected, without_repeats
 from research_bridge_server.traceability.models import (
     TRACE_STEPS,
     Link,
@@ -30,7 +32,7 @@ from research_bridge_server.traceability.models import (
     is_research_link,
     require_pair_allowed,
 )
-from research_bridge_server.traceability.registry import resolve_records
+from research_bridge_server.traceability.record_repository import RecordRepository
 from research_bridge_server.traceability.repository import LinkRepository
 from research_bridge_server.traceability.schemas import NewLink
 
@@ -47,9 +49,9 @@ class LinkService:
         now: datetime,
         projects: ProjectService,
     ) -> None:
-        self._connection = connection
-        self._organization_id = person.organization_id
         self._store = LinkRepository(connection, person.organization_id)
+        self._fields = FieldLinkRepository(connection, person.organization_id)
+        self._records = RecordRepository(connection, person.organization_id)
         self._person = person
         self._now = now
         self._projects = projects
@@ -92,58 +94,77 @@ class LinkService:
         self._store.delete(link_id)
         logger.info("link deleted", extra={"link_id": link_id})
 
+    def require_no_links(self, kind: RecordKind, record_id: str, name: str) -> None:
+        """Raise RecordHasLinks if somebody linked this record to another one."""
+        if self._store.has_links_for(kind, record_id):
+            raise RecordHasLinks(
+                f"This {name} is linked to other records. Remove its links before deleting it."
+            )
+
     def groups_for(self, kind: RecordKind, record_id: str) -> Sequence[LinkGroup]:
         """Return every record linked to (kind, record_id), grouped by kind."""
         record = self._require_record(kind, record_id)
         node = (kind, record_id)
-        links = [
-            link
-            for link in self._all_links(record.project_id)
-            if node in ((link.from_kind, link.from_id), (link.to_kind, link.to_id))
-        ]
-        ids_by_kind: dict[RecordKind, list[str]] = defaultdict(list)
-        entries: list[tuple[Link, RecordKind, str, str]] = []
-        for link in links:
-            if link.from_kind == kind and link.from_id == record_id:
-                other_kind, other_id, direction = link.to_kind, link.to_id, "out"
-            else:
-                other_kind, other_id, direction = link.from_kind, link.from_id, "in"
-            ids_by_kind[other_kind].append(other_id)
-            entries.append((link, other_kind, other_id, direction))
-        summaries: dict[tuple[RecordKind, str], RecordSummary] = {}
-        for other_kind, ids in ids_by_kind.items():
-            resolved = resolve_records(self._connection, self._organization_id, other_kind, ids)
-            for other_id, summary in resolved.items():
-                summaries[(other_kind, other_id)] = summary
+        links = without_repeats(
+            list(self._store.for_record(kind, record_id)),
+            self._fields.of_record(record.project_id, kind, record_id),
+        )
+        others = [(link, *_other_end(link, node)) for link in links]
+        summaries = self._summaries(other for _, other, _ in others)
         grouped: dict[RecordKind, list[LinkItem]] = defaultdict(list)
-        for link, other_kind, other_id, direction in entries:
-            other_summary = summaries.get((other_kind, other_id))
-            title = other_summary.title if other_summary else other_id
-            state = other_summary.state if other_summary else None
+        for link, other, direction in others:
+            other_kind, other_id = other
+            summary = summaries.get(other)
             grouped[other_kind].append(
                 LinkItem(
                     link_id=link.id or None,
                     id=other_id,
-                    title=title,
-                    state=state,
+                    title=summary.title if summary else other_id,
+                    state=summary.state if summary else None,
                     direction=direction,
                 )
             )
         return [LinkGroup(kind=k, items=tuple(items)) for k, items in grouped.items()]
 
+    def linked_to_tickets(
+        self, ticket_ids: Collection[str], kinds: Collection[RecordKind]
+    ) -> Mapping[str, Sequence[tuple[RecordKind, RecordSummary]]]:
+        """Return, by ticket ID, the records of these kinds that people linked to the ticket."""
+        if not ticket_ids:
+            return {}
+        pairs: list[tuple[str, Node]] = []
+        for link in self._store.of_tickets(ticket_ids):
+            first, second = ends_of(link)
+            for (kind, record_id), other in ((first, second), (second, first)):
+                if kind is RecordKind.TICKET and other[0] in kinds:
+                    pairs.append((record_id, other))
+        summaries = self._summaries(other for _, other in pairs)
+        found: dict[str, list[tuple[RecordKind, RecordSummary]]] = defaultdict(list)
+        for ticket_id, other in pairs:
+            if other in summaries:
+                found[ticket_id].append((other[0], summaries[other]))
+        return found
+
     def trace(self, kind: RecordKind, record_id: str) -> Sequence[TraceStep]:
         """Walk links across the project and report every trace step."""
-        start = self._require_record(kind, record_id)
-        links = self._all_links(start.project_id)
-        node = (kind, record_id)
-        down = [((link.from_kind, link.from_id), (link.to_kind, link.to_id)) for link in links]
-        up = [(target, source) for source, target in down]
-        direct = _reachable(node, up) | _reachable(node, down)
-        visited = _reachable(node, up + down)
-        ids_by_kind: dict[RecordKind, list[str]] = defaultdict(list)
-        for node_kind, node_id in visited:
-            ids_by_kind[node_kind].append(node_id)
-        by_step = self._trace_items_by_step(ids_by_kind, direct)
+        project_id = self._require_record(kind, record_id).project_id
+        links = without_repeats(
+            self._store.for_project(project_id), self._fields.in_project(project_id)
+        )
+        connected, direct = find_connected((kind, record_id), links)
+        summaries = self._summaries(connected)
+        by_step: dict[str, list[TraceItem]] = defaultdict(list)
+        for node in sorted(connected):
+            summary = summaries.get(node)
+            by_step[node[0].value].append(
+                TraceItem(
+                    id=node[1],
+                    kind=node[0].value,
+                    title=summary.title if summary else node[1],
+                    state=summary.state if summary else None,
+                    extended=node not in direct,
+                )
+            )
         return [
             TraceStep(
                 step=step,
@@ -153,40 +174,6 @@ class LinkService:
             for step in TRACE_STEPS
         ]
 
-    def _all_links(self, project_id: str) -> list[Link]:
-        """Return stored links, then those that fields make and no stored link repeats."""
-        stored = self._store.for_project(project_id)
-        stored.sort(key=lambda link: (link.created_at, link.id), reverse=True)
-        joined = {
-            frozenset({(link.from_kind, link.from_id), (link.to_kind, link.to_id)})
-            for link in stored
-        }
-        fields = field_links(self._connection, self._organization_id, project_id)
-        return stored + [
-            link
-            for link in fields
-            if frozenset({(link.from_kind, link.from_id), (link.to_kind, link.to_id)}) not in joined
-        ]
-
-    def _trace_items_by_step(
-        self, ids_by_kind: dict[RecordKind, list[str]], direct: set[tuple[RecordKind, str]]
-    ) -> dict[str, list[TraceItem]]:
-        by_step: dict[str, list[TraceItem]] = defaultdict(list)
-        for node_kind, ids in ids_by_kind.items():
-            resolved = resolve_records(self._connection, self._organization_id, node_kind, ids)
-            for node_id in sorted(ids):
-                summary = resolved.get(node_id)
-                by_step[node_kind.value].append(
-                    TraceItem(
-                        id=node_id,
-                        kind=node_kind.value,
-                        title=summary.title if summary else node_id,
-                        state=summary.state if summary else None,
-                        extended=(node_kind, node_id) not in direct,
-                    )
-                )
-        return by_step
-
     def tickets_without_reason(self, project_id: str) -> list[dict[str, str]]:
         """List tickets without their own reason or a link to a research reason.
 
@@ -195,20 +182,28 @@ class LinkService:
         project = self._projects.find(project_id)
         if Part.RESEARCH not in project.parts:
             return []
-        linked = self._store.ticket_ids_with_reason_links(project_id)
-        rows = self._store.tickets_without_reason_rows(project_id, linked)
         return [
             {
-                "id": row["id"],
-                "key": f"{project.short_name}-{row['number']}",
-                "title": row["title"],
-                "state": row["state"],
+                "id": row.id,
+                "key": f"{project.short_name}-{row.number}",
+                "title": row.title,
+                "state": row.state,
             }
-            for row in rows
+            for row in self._store.tickets_without_reason(project_id)
         ]
 
+    def _summaries(self, nodes: Iterable[Node]) -> dict[Node, RecordSummary]:
+        ids: dict[RecordKind, set[str]] = defaultdict(set)
+        for kind, record_id in nodes:
+            ids[kind].add(record_id)
+        return {
+            (kind, record_id): summary
+            for kind, record_ids in ids.items()
+            for record_id, summary in self._records.summaries(kind, record_ids).items()
+        }
+
     def _require_record(self, kind: RecordKind, record_id: str) -> RecordSummary:
-        found = resolve_records(self._connection, self._organization_id, kind, [record_id])
+        found = self._records.summaries(kind, [record_id])
         summary = found.get(record_id)
         if summary is None:
             raise LinkedRecordNotFound(
@@ -217,19 +212,7 @@ class LinkService:
         return summary
 
 
-def _reachable(
-    start: tuple[RecordKind, str],
-    edges: Sequence[tuple[tuple[RecordKind, str], tuple[RecordKind, str]]],
-) -> set[tuple[RecordKind, str]]:
-    """Return the start and every record that the edges lead to from it."""
-    following: dict[tuple[RecordKind, str], list[tuple[RecordKind, str]]] = defaultdict(list)
-    for source, target in edges:
-        following[source].append(target)
-    visited = {start}
-    queue = deque([start])
-    while queue:
-        for neighbor in following.get(queue.popleft(), ()):
-            if neighbor not in visited:
-                visited.add(neighbor)
-                queue.append(neighbor)
-    return visited
+def _other_end(link: Link, node: Node) -> tuple[Node, str]:
+    """Return the record on the other side of a link, and the direction towards it."""
+    source, target = ends_of(link)
+    return (target, "out") if source == node else (source, "in")

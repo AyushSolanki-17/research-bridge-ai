@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from research_bridge_server.core.clock import current_time
 from research_bridge_server.core.dependencies import CurrentPerson, RequestTransaction
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.projects.dependencies import Projects
 from research_bridge_server.run_ingestion.import_service import (
     ImportOptions,
     ImportSummary,
@@ -16,7 +16,7 @@ from research_bridge_server.run_ingestion.import_service import (
 )
 from research_bridge_server.run_ingestion.service import RunIngestion, RunSource
 from research_bridge_server.run_ingestion.uploads import read_uploaded_file
-from research_bridge_server.runs.router import Runs
+from research_bridge_server.runs.dependencies import Runs
 
 router = APIRouter(prefix="/api", tags=["runs"])
 

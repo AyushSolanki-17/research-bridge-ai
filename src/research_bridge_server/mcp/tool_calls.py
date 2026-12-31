@@ -6,6 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 
+from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import DataError
@@ -28,6 +29,9 @@ class ToolCall:
 
 
 type OpenCall = Callable[[], AbstractContextManager[ToolCall]]
+
+type RegisterTools = Callable[[MCPServer, OpenCall], None]
+"""Adds the tools of one area to the server."""
 
 
 @contextmanager

@@ -51,6 +51,8 @@ LONG_FUNCTION = "def long():\n" + "    x = 1\n" * 41
         ("query-outside-repository", {"tickets/service.py": "connection.execute(1)\n"}),
         ("foreign-repository", {"tickets/service.py": "from app.sprints.repository import X\n"}),
         ("shared-imports-folder", {"core/clock.py": "from app.tickets.models import X\n"}),
+        ("raw-sql", {"tickets/repository.py": "c.execute(text('SELECT 1'))\n"}),
+        ("raw-sql", {"tickets/repository.py": "c.execute(f'SELECT {x}')\n"}),
         ("broad-except", {"tickets/service.py": "try: ...\nexcept Exception: ...\n"}),
         ("broad-except", {"tickets/service.py": "try: ...\nexcept: ...\n"}),
         (

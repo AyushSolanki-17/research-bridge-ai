@@ -1,13 +1,12 @@
 """The web addresses of project papers and notes."""
 
 from datetime import datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.paper_search.router import Papers
+from research_bridge_server.paper_search.router import Papers as PaperSource
+from research_bridge_server.project_papers.dependencies import Notes, Papers
 from research_bridge_server.project_papers.models import PaperNote, ProjectPaper
 from research_bridge_server.project_papers.schemas import (
     NewNote,
@@ -15,9 +14,6 @@ from research_bridge_server.project_papers.schemas import (
     NoteChanges,
     ProjectPaperChanges,
 )
-from research_bridge_server.project_papers.service import LibraryService
-from research_bridge_server.projects.router import Projects
-from research_bridge_server.research.router import Research
 
 router = APIRouter(prefix="/api", tags=["library"])
 
@@ -86,73 +82,59 @@ class NoteAnswer(BaseModel):
         )
 
 
-def library_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-    research: Research,
-) -> LibraryService:
-    """Give a route, or another area, the service for this request."""
-    return LibraryService(transaction, person, now, projects, research)
-
-
-type Library = Annotated[LibraryService, Depends(library_service)]
-
-
 @router.get("/projects/{project_id}/papers")
-def list_papers(project_id: str, library: Library) -> list[PaperAnswer]:
+def list_papers(project_id: str, papers: Papers) -> list[PaperAnswer]:
     """Every paper in a project, newest first."""
-    return [PaperAnswer.of(item) for item in library.list_papers(project_id)]
+    return [PaperAnswer.of(item) for item in papers.list_all(project_id)]
 
 
 @router.post("/projects/{project_id}/papers", status_code=201)
 async def add_paper(
-    project_id: str, new: NewProjectPaper, library: Library, openalex: Papers
+    project_id: str, new: NewProjectPaper, papers: Papers, openalex: PaperSource
 ) -> PaperAnswer:
     """Look up a paper by DOI in OpenAlex and add it to the project."""
-    return PaperAnswer.of(await library.add_paper(project_id, new, openalex))
+    return PaperAnswer.of(await papers.add(project_id, new, openalex))
 
 
 @router.get("/project-papers/{paper_id}")
-def show_paper(paper_id: str, library: Library) -> PaperAnswer:
+def show_paper(paper_id: str, papers: Papers) -> PaperAnswer:
     """One project paper."""
-    return PaperAnswer.of(library.find_paper(paper_id))
+    return PaperAnswer.of(papers.find(paper_id))
 
 
 @router.patch("/project-papers/{paper_id}")
-def change_paper(paper_id: str, changes: ProjectPaperChanges, library: Library) -> PaperAnswer:
+def change_paper(paper_id: str, changes: ProjectPaperChanges, papers: Papers) -> PaperAnswer:
     """Link or unlink a paper to a research question."""
-    return PaperAnswer.of(library.change_paper(paper_id, changes))
+    return PaperAnswer.of(papers.change(paper_id, changes))
 
 
 @router.delete("/project-papers/{paper_id}", status_code=204)
-def delete_paper(paper_id: str, library: Library, with_notes: bool = False) -> Response:
+def delete_paper(paper_id: str, papers: Papers, with_notes: bool = False) -> Response:
     """Delete a paper. Pass ?with_notes=true if it has notes."""
-    library.delete_paper(paper_id, with_notes=with_notes)
+    papers.delete(paper_id, with_notes=with_notes)
     return Response(status_code=204)
 
 
 @router.get("/project-papers/{paper_id}/notes")
-def list_notes(paper_id: str, library: Library) -> list[NoteAnswer]:
+def list_notes(paper_id: str, notes: Notes) -> list[NoteAnswer]:
     """Every note on a paper, newest first."""
-    return [NoteAnswer.of(item) for item in library.list_notes(paper_id)]
+    return [NoteAnswer.of(item) for item in notes.list_all(paper_id)]
 
 
 @router.post("/project-papers/{paper_id}/notes", status_code=201)
-def add_note(paper_id: str, new: NewNote, library: Library) -> NoteAnswer:
+def add_note(paper_id: str, new: NewNote, notes: Notes) -> NoteAnswer:
     """Add a note to a project paper."""
-    return NoteAnswer.of(library.add_note(paper_id, new))
+    return NoteAnswer.of(notes.add(paper_id, new))
 
 
 @router.patch("/notes/{note_id}")
-def change_note(note_id: str, changes: NoteChanges, library: Library) -> NoteAnswer:
+def change_note(note_id: str, changes: NoteChanges, notes: Notes) -> NoteAnswer:
     """Change only the fields that are sent."""
-    return NoteAnswer.of(library.change_note(note_id, changes))
+    return NoteAnswer.of(notes.change(note_id, changes))
 
 
 @router.delete("/notes/{note_id}", status_code=204)
-def delete_note(note_id: str, library: Library) -> Response:
+def delete_note(note_id: str, notes: Notes) -> Response:
     """Delete a note."""
-    library.delete_note(note_id)
+    notes.delete(note_id)
     return Response(status_code=204)

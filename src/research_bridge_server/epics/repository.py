@@ -1,4 +1,4 @@
-"""Reads and writes epics and gathers their tickets and outcomes."""
+"""Reads and writes epics and gathers their tickets."""
 
 from collections import defaultdict
 from collections.abc import Sequence
@@ -10,19 +10,13 @@ from sqlalchemy import (
     Select,
     func,
     insert,
-    or_,
     select,
     update,
 )
 
 from research_bridge_server.database.tables.epics import epics_table
-from research_bridge_server.database.tables.links import links_table
 from research_bridge_server.database.tables.sprints import sprints_table
 from research_bridge_server.database.tables.tickets import tickets_table
-from research_bridge_server.traceability.models import RecordKind
-from research_bridge_server.traceability.registry import resolve_records
-
-OUTCOME_KINDS = (RecordKind.CLAIM, RecordKind.DECISION, RecordKind.ARTIFACT)
 
 
 class EpicRepository:
@@ -99,50 +93,3 @@ class EpicRepository:
             .where(sprints_table.c.project_id == project_id)
         )
         return {row.id: (row.position, row.title) for row in rows}
-
-    def outcomes_for_tickets(
-        self, ticket_ids: Sequence[str]
-    ) -> dict[str, list[tuple[str, str, str | None]]]:
-        """Return {kind: [(id, title, state), ...]} for linked claims, decisions and artifacts."""
-        if not ticket_ids:
-            return {}
-        rows = self._links_of_tickets(ticket_ids)
-        ids_by_kind: dict[RecordKind, set[str]] = defaultdict(set)
-        for row in rows:
-            if row.from_kind == RecordKind.TICKET and row.to_kind in OUTCOME_KINDS:
-                ids_by_kind[RecordKind(row.to_kind)].add(row.to_id)
-            elif row.to_kind == RecordKind.TICKET and row.from_kind in OUTCOME_KINDS:
-                ids_by_kind[RecordKind(row.from_kind)].add(row.from_id)
-        outcomes: dict[str, list[tuple[str, str, str | None]]] = {}
-        for kind in OUTCOME_KINDS:
-            ids = sorted(ids_by_kind.get(kind, set()))
-            if not ids:
-                continue
-            resolved = resolve_records(self._connection, self._organization_id, kind, ids)
-            items = [
-                (record_id, resolved[record_id].title, resolved[record_id].state)
-                for record_id in ids
-                if record_id in resolved
-            ]
-            if items:
-                outcomes[kind.value] = items
-        return outcomes
-
-    def _links_of_tickets(self, ticket_ids: Sequence[str]) -> Sequence[Row[Any, Any, Any, Any]]:
-        return self._connection.execute(
-            select(
-                links_table.c.from_kind,
-                links_table.c.from_id,
-                links_table.c.to_kind,
-                links_table.c.to_id,
-            )
-            .where(links_table.c.organization_id == self._organization_id)
-            .where(
-                or_(
-                    (links_table.c.from_kind == RecordKind.TICKET)
-                    & (links_table.c.from_id.in_(ticket_ids)),
-                    (links_table.c.to_kind == RecordKind.TICKET)
-                    & (links_table.c.to_id.in_(ticket_ids)),
-                )
-            )
-        ).all()

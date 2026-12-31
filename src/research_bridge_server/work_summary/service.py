@@ -1,9 +1,10 @@
 """Collects what a person must see first, from projects and tickets."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
+from typing import Protocol
 
 from research_bridge_server.agent_tasks.models import OpenQuestionNotice
 from research_bridge_server.change_history.models import RecentChange
@@ -33,8 +34,8 @@ class ItemKind(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class HomeItem:
-    """One line of the home page. It opens its ticket, or its project without one."""
+class SummaryItem:
+    """One line of the summary. It opens its ticket, or its project without one."""
 
     kind: ItemKind
     project: Project
@@ -45,13 +46,13 @@ class HomeItem:
 
 
 @dataclass(frozen=True, slots=True)
-class Home:
-    """The four lists of the home page."""
+class WorkSummary:
+    """The four lists that show where a person is needed."""
 
-    needs_decision: Sequence[HomeItem]
-    blocked: Sequence[HomeItem]
-    due: Sequence[HomeItem]
-    recent: Sequence[HomeItem]
+    needs_decision: Sequence[SummaryItem]
+    blocked: Sequence[SummaryItem]
+    due: Sequence[SummaryItem]
+    recent: Sequence[SummaryItem]
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,12 +61,12 @@ class Waiting:
 
     agent_questions: Sequence[OpenQuestionNotice] = ()
     suggestions: Sequence[Suggestion] = ()
-    flagged_claims: Sequence[tuple[Claim, datetime]] = ()
+    flagged_claims: Sequence[Claim] = ()
     quiet_runs: Sequence[Run] = ()
 
 
-class HomeService:
-    """The home page of one person."""
+class WorkSummaryService:
+    """What needs one person now."""
 
     def __init__(
         self,
@@ -79,43 +80,18 @@ class HomeService:
         self._today = today
         self._waiting = waiting or Waiting()
 
-    def show(self) -> Home:
+    def show(self) -> WorkSummary:
         """Return what waits for the person, across every project. The oldest comes first."""
         projects = {project.id: project for project in self._projects.list_all()}
         notices = self._tickets.list_notices()
-        in_review = [notice for notice in notices if notice.state is TicketState.REVIEW]
-        in_review.sort(key=lambda notice: notice.state_since)
         blocked = [(notice.block, notice) for notice in notices if notice.block]
         blocked.sort(key=lambda entry: entry[0].since)
         needs_decision = [
-            _ticket_item(
-                ItemKind.REVIEW, projects, notice, "Ready for your review", notice.state_since
-            )
-            for notice in in_review
+            *_items_to_review(projects, notices),
+            *_waiting_items(projects, self._waiting),
         ]
-        needs_decision.extend(
-            _question_item(projects, question)
-            for question in self._waiting.agent_questions
-            if question.project_id in projects
-        )
-        needs_decision.extend(
-            _suggestion_item(projects, suggestion)
-            for suggestion in self._waiting.suggestions
-            if suggestion.project_id in projects
-        )
-        needs_decision.extend(
-            _flagged_claim_item(projects, claim, flagged_at)
-            for claim, flagged_at in self._waiting.flagged_claims
-            if claim.project_id in projects
-        )
-        needs_decision.extend(
-            _quiet_run_item(projects, run)
-            for run in self._waiting.quiet_runs
-            if run.project_id in projects
-        )
-        needs_decision.sort(key=lambda item: item.date)
-        return Home(
-            needs_decision=needs_decision,
+        return WorkSummary(
+            needs_decision=sorted(needs_decision, key=lambda item: item.date),
             blocked=[
                 _ticket_item(ItemKind.BLOCKED, projects, notice, block.note, block.since)
                 for block, notice in blocked
@@ -127,7 +103,7 @@ class HomeService:
             ],
         )
 
-    def _due(self, projects: Iterable[Project]) -> Sequence[HomeItem]:
+    def _due(self, projects: Iterable[Project]) -> Sequence[SummaryItem]:
         """Unfinished milestones that are overdue or due soon, earliest first."""
         last_day = self._today + _DUE_WITHIN
         due = [
@@ -138,7 +114,7 @@ class HomeService:
         ]
         due.sort(key=lambda entry: entry[:2])
         return [
-            HomeItem(ItemKind.MILESTONE, project, name, self._describe_deadline(due_on), due_on)
+            SummaryItem(ItemKind.MILESTONE, project, name, self._describe_deadline(due_on), due_on)
             for due_on, name, project in due
         ]
 
@@ -150,42 +126,74 @@ class HomeService:
         return f"Due in {length}" if days > 0 else f"Overdue by {length}"
 
 
+def _items_to_review(
+    projects: Mapping[str, Project], notices: Sequence[TicketNotice]
+) -> list[SummaryItem]:
+    return [
+        _ticket_item(ItemKind.REVIEW, projects, notice, "Ready for your review", notice.state_since)
+        for notice in notices
+        if notice.state is TicketState.REVIEW
+    ]
+
+
+class _InProject(Protocol):
+    @property
+    def project_id(self) -> str: ...
+
+
+def _waiting_items(projects: Mapping[str, Project], waiting: Waiting) -> list[SummaryItem]:
+    """Return what other areas have waiting."""
+    return [
+        *_show_each(projects, _question_item, waiting.agent_questions),
+        *_show_each(projects, _suggestion_item, waiting.suggestions),
+        *_show_each(projects, _flagged_claim_item, waiting.flagged_claims),
+        *_show_each(projects, _quiet_run_item, waiting.quiet_runs),
+    ]
+
+
+def _show_each[T: _InProject](
+    projects: Mapping[str, Project],
+    show: Callable[[Mapping[str, Project], T], SummaryItem],
+    records: Sequence[T],
+) -> list[SummaryItem]:
+    """Show the records of active projects. The others are archived or deleted."""
+    return [show(projects, record) for record in records if record.project_id in projects]
+
+
 def _ticket_item(
     kind: ItemKind,
     projects: Mapping[str, Project],
     ticket: TicketNotice | RecentChange,
     text: str,
     since: datetime,
-) -> HomeItem:
+) -> SummaryItem:
     project = projects[ticket.project_id]
     title = f"{project.short_name}-{ticket.number} {ticket.title}"
-    return HomeItem(kind, project, title, text, since, ticket.id)
+    return SummaryItem(kind, project, title, text, since, ticket.id)
 
 
-def _question_item(projects: Mapping[str, Project], question: OpenQuestionNotice) -> HomeItem:
+def _question_item(projects: Mapping[str, Project], question: OpenQuestionNotice) -> SummaryItem:
     project = projects[question.project_id]
     title = f"{project.short_name}-{question.ticket_number} {question.ticket_title}"
-    return HomeItem(
+    return SummaryItem(
         ItemKind.QUESTION, project, title, question.question, question.asked_at, question.ticket_id
     )
 
 
-def _suggestion_item(projects: Mapping[str, Project], suggestion: Suggestion) -> HomeItem:
+def _suggestion_item(projects: Mapping[str, Project], suggestion: Suggestion) -> SummaryItem:
     project = projects[suggestion.project_id]
     title = f"Suggested {suggestion.kind.value}"
-    return HomeItem(ItemKind.SUGGESTION, project, title, suggestion.text, suggestion.created_at)
+    return SummaryItem(ItemKind.SUGGESTION, project, title, suggestion.text, suggestion.created_at)
 
 
-def _flagged_claim_item(
-    projects: Mapping[str, Project], claim: Claim, flagged_at: datetime
-) -> HomeItem:
+def _flagged_claim_item(projects: Mapping[str, Project], claim: Claim) -> SummaryItem:
     project = projects[claim.project_id]
     reasons = ", ".join(flag.value.replace("_", " ") for flag in claim.flags)
-    return HomeItem(ItemKind.FLAGGED_CLAIM, project, claim.text, reasons, flagged_at)
+    return SummaryItem(ItemKind.FLAGGED_CLAIM, project, claim.text, reasons, claim.created_at)
 
 
-def _quiet_run_item(projects: Mapping[str, Project], run: Run) -> HomeItem:
-    return HomeItem(
+def _quiet_run_item(projects: Mapping[str, Project], run: Run) -> SummaryItem:
+    return SummaryItem(
         ItemKind.QUIET_RUN,
         projects[run.project_id],
         f"Run {run.number}",

@@ -2,8 +2,8 @@ import logging
 
 import pytest
 
+from research_bridge_server.claims.dependencies import get_result_provider
 from research_bridge_server.claims.models import RunResult
-from research_bridge_server.claims.router import get_result_provider
 
 RESEARCH_PROJECT = {
     "name": "Paper Project",
@@ -21,10 +21,9 @@ ENGINEERING_PROJECT = {
 
 
 class FakeResults:
-    def lookup(self, organization_id: str, project_id: str, target_id: str) -> RunResult | None:
-        if target_id == "run-1":
-            return RunResult(value="0.9", source="m.json", run_count=1)
-        return None
+    def current(self, organization_id, project_ids, target_ids) -> dict[str, RunResult]:
+        result = RunResult(value="0.9", source="m.json", run_count=1)
+        return {"run-1": result} if "run-1" in target_ids else {}
 
 
 @pytest.fixture

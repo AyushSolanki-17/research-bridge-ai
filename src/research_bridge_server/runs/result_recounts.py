@@ -7,7 +7,7 @@ from sqlalchemy import Connection
 
 from research_bridge_server.runs.event_repository import EventRepository
 from research_bridge_server.runs.models import NewResult, NumberSource
-from research_bridge_server.runs.repository import RunRepository
+from research_bridge_server.runs.recount_repository import RecountRepository
 from research_bridge_server.runs.result_repository import ResultRepository
 
 
@@ -25,7 +25,7 @@ class ResultRecounts:
     """Saves recounted values as new versions, inside one transaction."""
 
     def __init__(self, connection: Connection, organization_id: str) -> None:
-        self._runs = RunRepository(connection, organization_id)
+        self._recounts = RecountRepository(connection, organization_id)
         self._results = ResultRepository(connection, organization_id)
         self._events = EventRepository(connection, organization_id)
 
@@ -60,11 +60,11 @@ class ResultRecounts:
 
     def last_of(self, run_id: str) -> dict[str, Any] | None:
         """Return the summary of the last recount."""
-        return self._runs.last_recount(run_id)
+        return self._recounts.last_recount(run_id)
 
     def save_summary(self, run_id: str, summary: dict[str, Any]) -> None:
         """Save the summary of a recount."""
-        self._runs.save_recount(run_id, summary)
+        self._recounts.save_recount(run_id, summary)
 
     def clear_sent_answers(self, run_id: str) -> None:
         """Remove the private answers from the stored events. The events stay."""

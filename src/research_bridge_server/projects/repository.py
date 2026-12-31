@@ -8,9 +8,7 @@ from sqlalchemy import (
     Connection,
     Row,
     Select,
-    delete,
     func,
-    insert,
     select,
     update,
 )
@@ -78,37 +76,6 @@ class ProjectRepository:
                 archived_at=project.archived_at,
                 deleted_at=project.deleted_at,
             )
-        )
-
-    def add_milestone(self, project_id: str, milestone: Milestone, created_at: datetime) -> None:
-        """Save a new milestone."""
-        self._connection.execute(
-            insert(milestones_table).values(
-                id=milestone.id,
-                organization_id=self._organization_id,
-                project_id=project_id,
-                name=milestone.name,
-                due_on=milestone.due_on,
-                done_at=milestone.done_at,
-                created_at=created_at,
-            )
-        )
-
-    def save_milestone(self, milestone: Milestone) -> None:
-        """Write a changed milestone. Lock its project first."""
-        self._connection.execute(
-            update(milestones_table)
-            .where(milestones_table.c.organization_id == self._organization_id)
-            .where(milestones_table.c.id == milestone.id)
-            .values(name=milestone.name, due_on=milestone.due_on, done_at=milestone.done_at)
-        )
-
-    def delete_milestone(self, milestone_id: str) -> None:
-        """Remove a milestone for good."""
-        self._connection.execute(
-            delete(milestones_table)
-            .where(milestones_table.c.organization_id == self._organization_id)
-            .where(milestones_table.c.id == milestone_id)
         )
 
     def _select(self) -> Select[tuple[object, ...]]:

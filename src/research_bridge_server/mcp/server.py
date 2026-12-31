@@ -1,6 +1,6 @@
 """The MCP server over Streamable HTTP at /mcp. Each area registers its own tools."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 
 import anyio.to_thread
@@ -18,15 +18,13 @@ from research_bridge_server.agent_connections.service import authenticate_agent_
 from research_bridge_server.core.config import AppMode
 from research_bridge_server.core.http.exception_handlers import error_answer
 from research_bridge_server.database.engine import transaction
-from research_bridge_server.mcp.tool_calls import OpenCall, calling_agent, open_tool_call
+from research_bridge_server.mcp.tool_calls import RegisterTools, calling_agent, open_tool_call
 
 
 class AgentMCPServer:
     """Holds the MCPServer instance and its authenticated Streamable HTTP ASGI app."""
 
-    def __init__(
-        self, app: FastAPI, mode: AppMode, areas: Sequence[Callable[[MCPServer, OpenCall], None]]
-    ) -> None:
+    def __init__(self, app: FastAPI, mode: AppMode, areas: Sequence[RegisterTools]) -> None:
         self._app = app
         self._mode = mode
         self._mcp = MCPServer(

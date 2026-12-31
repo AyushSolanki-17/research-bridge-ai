@@ -23,5 +23,9 @@ class PaperHasNotes(RefusedByRule):
     """The paper still has notes and cannot be deleted without confirming."""
 
 
-class LibraryRecordChanged(RefusedByRule):
-    """The person changed an older version of a paper or note."""
+class PaperChanged(RefusedByRule):
+    """The person changed an older version of a paper."""
+
+
+class NoteChanged(RefusedByRule):
+    """The person changed an older version of a note."""

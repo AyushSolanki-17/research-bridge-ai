@@ -1,21 +1,13 @@
 """The web addresses of a run's private answers."""
 
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, status
 
-from research_bridge_server.core.dependencies import CurrentPerson, RequestTransaction
-from research_bridge_server.run_scoring.service import ScoringService
-from research_bridge_server.runs.router import Runs
+from research_bridge_server.run_scoring.dependencies import Scoring
+from research_bridge_server.runs.dependencies import Runs
 
 router = APIRouter(prefix="/api/runs/{run_id}/answers", tags=["runs"])
-
-
-def _scoring(transaction: RequestTransaction, person: CurrentPerson) -> ScoringService:
-    return ScoringService(transaction, person.organization_id)
-
-
-type Scoring = Annotated[ScoringService, Depends(_scoring)]
 
 
 @router.get("")

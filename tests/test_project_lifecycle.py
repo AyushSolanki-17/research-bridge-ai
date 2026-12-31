@@ -2,7 +2,8 @@ import logging
 
 from sqlalchemy import text
 
-from research_bridge_server.projects.purge import PROJECT_TABLES, purge_expired_projects
+from research_bridge_server.projects.purge import purge_expired_projects
+from research_bridge_server.projects.purge_repository import tables_of_projects
 
 PROJECT = {
     "name": "Secret Study Name",
@@ -76,8 +77,8 @@ def test_every_table_with_project_id_is_in_purge_list(app):
             )
         ).all()
     found = {row.table_name for row in rows}
-    missing = found - set(PROJECT_TABLES)
-    assert not missing, f"Tables with project_id missing from PROJECT_TABLES: {sorted(missing)}"
+    missing = found - {table.name for table in tables_of_projects()}
+    assert not missing, f"Tables with project_id that a purge would forget: {sorted(missing)}"
 
 
 def test_another_organization_cannot_archive_delete_or_restore(client, stranger):

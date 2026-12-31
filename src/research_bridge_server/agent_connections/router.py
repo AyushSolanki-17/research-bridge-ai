@@ -1,31 +1,16 @@
 """The web addresses of agent connections."""
 
-from typing import Annotated
+from fastapi import APIRouter, Request, Response, status
 
-from fastapi import APIRouter, Depends, Request, Response, status
-
-from research_bridge_server.agent_connections.repository import ConnectionRepository
+from research_bridge_server.agent_connections.dependencies import Connections
 from research_bridge_server.agent_connections.schemas import (
     ConnectionAnswer,
     CreateConnectionBody,
     CreatedConnectionAnswer,
 )
-from research_bridge_server.agent_connections.service import ConnectionService
 from research_bridge_server.agent_connections.setup_text import SetupAgent, build_setup
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.projects.router import Projects
 
 router = APIRouter(prefix="/api", tags=["agents"])
-
-
-def _connections(
-    transaction: RequestTransaction, person: CurrentPerson, now: CurrentTime, projects: Projects
-) -> ConnectionService:
-    repository = ConnectionRepository(transaction, person.organization_id)
-    return ConnectionService(repository, projects, person, now)
-
-
-type Connections = Annotated[ConnectionService, Depends(_connections)]
 
 
 @router.get("/agents/setup")

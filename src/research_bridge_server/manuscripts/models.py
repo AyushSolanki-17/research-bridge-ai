@@ -1,8 +1,11 @@
 """Manuscripts, sections, authors and readiness checks."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+
+from research_bridge_server.claims.models import Claim, ClaimFlag
 
 
 class ManuscriptState(StrEnum):
@@ -65,3 +68,20 @@ class Manuscript:
     deadline: date | None
     to_check: tuple[CheckCount, ...]
     version: int
+
+
+def count_checks(
+    claims: Sequence[Claim], sections: Sequence[ManuscriptSection]
+) -> tuple[CheckCount, ...]:
+    """Count what the authors should look at before they send the manuscript."""
+    placed = {claim_id for section in sections for claim_id in section.claims}
+    needs_check = {
+        "flagged_claims": lambda claim: bool(claim.flags),
+        "claims_without_proof": lambda claim: ClaimFlag.NO_PROOF in claim.flags,
+        "claims_in_no_section": lambda claim: claim.id not in placed,
+        "claims_on_one_run": lambda claim: ClaimFlag.ONLY_ONE_RUN in claim.flags,
+    }
+    return tuple(
+        CheckCount(reason=reason, count=sum(map(check, claims)))
+        for reason, check in needs_check.items()
+    )

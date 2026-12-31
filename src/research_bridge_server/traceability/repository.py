@@ -1,6 +1,6 @@
 """Reads and writes the shared links table."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from sqlalchemy import (
@@ -8,16 +8,17 @@ from sqlalchemy import (
     Row,
     and_,
     delete,
+    exists,
+    func,
     or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import insert as insert_or_skip
 
+from research_bridge_server.database.queries import is_one_of
 from research_bridge_server.database.tables.links import links_table
 from research_bridge_server.database.tables.tickets import tickets_table
 from research_bridge_server.traceability.models import Link, RecordKind
-
-# The migrations own the full definition. This names only what the queries use.
 
 
 class LinkRepository:
@@ -103,66 +104,58 @@ class LinkRepository:
         )
         return found is not None
 
-    def ticket_ids_with_reason_links(self, project_id: str) -> set[str]:
-        """Return ticket IDs linked to a question, hypothesis or decision."""
-        reason_kinds = (RecordKind.QUESTION, RecordKind.HYPOTHESIS, RecordKind.DECISION)
+    def of_tickets(self, ticket_ids: Collection[str]) -> list[Link]:
+        """Return every link that touches one of these tickets."""
         rows = self._connection.execute(
-            select(
-                links_table.c.from_kind,
-                links_table.c.from_id,
-                links_table.c.to_kind,
-                links_table.c.to_id,
-            )
+            select(links_table)
             .where(links_table.c.organization_id == self._organization_id)
-            .where(links_table.c.project_id == project_id)
+            .where(
+                or_(
+                    and_(
+                        links_table.c.from_kind == RecordKind.TICKET,
+                        is_one_of(links_table.c.from_id, ticket_ids),
+                    ),
+                    and_(
+                        links_table.c.to_kind == RecordKind.TICKET,
+                        is_one_of(links_table.c.to_id, ticket_ids),
+                    ),
+                )
+            )
         )
-        found: set[str] = set()
-        for row in rows:
-            if row.from_kind == RecordKind.TICKET and row.to_kind in reason_kinds:
-                found.add(row.from_id)
-            elif row.to_kind == RecordKind.TICKET and row.from_kind in reason_kinds:
-                found.add(row.to_id)
-        return found
+        return [_to_link(row) for row in rows]
 
-    def tickets_without_reason_rows(
-        self, project_id: str, linked_ids: set[str]
-    ) -> Sequence[dict[str, str]]:
-        """Return tickets with empty own reason and no link to a research reason."""
-        rows = self._connection.execute(
+    def tickets_without_reason(self, project_id: str) -> Sequence[Row[Any, Any, Any, Any]]:
+        """Return tickets with neither their own reason nor a link to a research reason."""
+        reasons = [RecordKind.QUESTION, RecordKind.HYPOTHESIS, RecordKind.DECISION]
+        has_link = exists().where(
+            links_table.c.organization_id == self._organization_id,
+            links_table.c.project_id == project_id,
+            or_(
+                and_(
+                    links_table.c.from_kind == RecordKind.TICKET,
+                    links_table.c.from_id == tickets_table.c.id,
+                    links_table.c.to_kind.in_(reasons),
+                ),
+                and_(
+                    links_table.c.to_kind == RecordKind.TICKET,
+                    links_table.c.to_id == tickets_table.c.id,
+                    links_table.c.from_kind.in_(reasons),
+                ),
+            ),
+        )
+        return self._connection.execute(
             select(
                 tickets_table.c.id,
                 tickets_table.c.number,
                 tickets_table.c.title,
                 tickets_table.c.state,
-                tickets_table.c.reason,
             )
             .where(tickets_table.c.organization_id == self._organization_id)
             .where(tickets_table.c.project_id == project_id)
+            .where(func.coalesce(tickets_table.c.reason, "").op("!~")("[^[:space:]]"))
+            .where(~has_link)
             .order_by(tickets_table.c.number.desc())
-        )
-        result: list[dict[str, str]] = []
-        for row in rows:
-            has_text = bool(row.reason and row.reason.strip())
-            if not has_text and row.id not in linked_ids:
-                result.append(
-                    {
-                        "id": row.id,
-                        "number": str(row.number),
-                        "title": row.title,
-                        "state": row.state,
-                    }
-                )
-        return result
-
-
-def has_links(
-    connection: Connection,
-    organization_id: str,
-    kind: RecordKind,
-    record_id: str,
-) -> bool:
-    """Return True if any link references this record in the organization."""
-    return LinkRepository(connection, organization_id).has_links_for(kind, record_id)
+        ).all()
 
 
 def _to_link(row: Row[tuple[Any, ...]]) -> Link:

@@ -58,7 +58,7 @@ uv add git+https://github.com/AyushSolanki-17/research-bridge-ai.git
 import asyncio
 
 import httpx
-from research_bridge_server.paper_search.cache import FileCache
+from research_bridge_server.paper_search.cache_repository import FileCache
 from research_bridge_server.paper_search.openalex_client import OpenAlex
 
 

@@ -1,33 +1,5 @@
 # Problems from before the structure was checked. Only delete lines here, or lower a number.
 broad-except core/http/middleware.py 1
 broad-except database/backup.py 2
-class-too-big manuscripts/repository.py::ManuscriptRepository 18
-class-too-big manuscripts/service.py::ManuscriptService 17
-class-too-big projects/service.py::ProjectService 17
-class-too-big runs/repository.py::RunRepository 18
-file-too-long claims/service.py 301
-file-too-long manuscripts/service.py 363
-foreign-repository manuscripts/service.py -> traceability.repository 1
-foreign-repository project_papers/service.py -> claims.repository 1
-foreign-repository project_papers/service.py -> traceability.repository 1
-function-too-long app.py::create_app 52
-function-too-long claims/service.py::_build_claim 43
-function-too-long core/connection_check.py::check_connection 45
-function-too-long epics/service.py::_build 54
-function-too-long manuscripts/service.py::change 43
-function-too-long paper_search/citation_map.py::citation_map 41
-function-too-long project_papers/service.py::add_paper 42
-function-too-long project_papers/service.py::change_paper 42
-function-too-long runs/notebook.py::build_notebook 152
-function-too-long suggestions/service.py::accept 54
-function-too-long suggestions/service.py::get_research_context 43
-function-too-long suggestions/service.py::suggest 45
-function-too-long work_summary/service.py::show 47
-import-circle claims -> project_papers 1
-import-circle project_papers -> claims 1
-query-outside-repository paper_search/cache.py 4
-query-outside-repository projects/purge.py 6
-query-outside-repository traceability/builtin.py 1
-query-outside-repository traceability/fields.py 1
 size-rule-silenced agent_tasks/tools.py 1
 web-outside-router mcp/server.py 1

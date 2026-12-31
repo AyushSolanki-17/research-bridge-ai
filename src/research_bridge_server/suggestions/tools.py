@@ -3,7 +3,7 @@
 from mcp.server import MCPServer
 
 from research_bridge_server.mcp.tool_calls import OpenCall, ToolCall
-from research_bridge_server.suggestions.dependencies import build_suggestions
+from research_bridge_server.suggestions.dependencies import build_context, build_suggestions
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind
 from research_bridge_server.suggestions.service import SuggestionService
 
@@ -24,13 +24,14 @@ def _register_reading(mcp: MCPServer, open_call: OpenCall) -> None:
     def get_research_context(task_id: str) -> dict[str, object]:
         """Read research questions, decisions, papers, and claims linked to this task's ticket."""
         with open_call() as call:
-            return _suggestions(call).get_research_context(task_id)
+            return build_context(call.connection, call.caller, call.now).read(task_id)
 
     @mcp.tool()
     def get_paper(task_id: str, paper_id: str) -> dict[str, object]:
         """Read public metadata for a paper linked to this task's ticket. Never returns PDFs."""
         with open_call() as call:
-            return _suggestions(call).get_paper(task_id, paper_id)
+            context = build_context(call.connection, call.caller, call.now)
+            return context.read_paper(task_id, paper_id)
 
 
 def _register_records(mcp: MCPServer, open_call: OpenCall) -> None:

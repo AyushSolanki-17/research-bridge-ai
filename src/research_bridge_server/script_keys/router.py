@@ -1,15 +1,12 @@
 """The web addresses of script keys."""
 
 from datetime import date, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.script_keys.dependencies import ScriptKeys
 from research_bridge_server.script_keys.models import ScriptKey
-from research_bridge_server.script_keys.service import ScriptKeyService
 
 router = APIRouter(prefix="/api", tags=["script-keys"])
 
@@ -52,19 +49,6 @@ class CreatedScriptKeyAnswer(ScriptKeyAnswer):
     """Returned once when a script key is created."""
 
     secret: str
-
-
-def script_key_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-) -> ScriptKeyService:
-    """Give a route the script key service for this request."""
-    return ScriptKeyService(transaction, person, now, projects)
-
-
-type ScriptKeys = Annotated[ScriptKeyService, Depends(script_key_service)]
 
 
 @router.get("/projects/{project_id}/script-keys")

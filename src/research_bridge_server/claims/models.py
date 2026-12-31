@@ -1,5 +1,6 @@
 """Claims, proofs, result provider interface, and server-computed flags."""
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -55,19 +56,23 @@ class RunResult:
 
 
 class ResultProvider(Protocol):
-    """Interface that returns a run result's current value and provenance."""
+    """What tells claims the current value and origin of run results."""
 
-    def lookup(self, organization_id: str, project_id: str, target_id: str) -> RunResult | None:
-        """Return the current result for target_id, or None if missing."""
+    def current(
+        self, organization_id: str, project_ids: Collection[str], target_ids: Collection[str]
+    ) -> Mapping[str, RunResult]:
+        """Return each result that exists in these projects, by its ID."""
         ...
 
 
 class NoRunsProvider:
-    """Default ResultProvider used before runs exist."""
+    """Knows no results. For work that never reads a proof."""
 
-    def lookup(self, organization_id: str, project_id: str, target_id: str) -> RunResult | None:
-        """Always returns None."""
-        return None
+    def current(
+        self, organization_id: str, project_ids: Collection[str], target_ids: Collection[str]
+    ) -> Mapping[str, RunResult]:
+        """Return nothing."""
+        return {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,9 +104,9 @@ class Claim:
     flags: tuple[ClaimFlag, ...]
     proofs: tuple[Proof, ...]
     version: int
-    suggested_by: str | None = None
+    suggested_by: str | None
     """The agent that suggested it. The person who accepted it is its author."""
-    created_at: datetime | None = None
+    created_at: datetime
 
 
 MAX_QUOTE_WORDS = 75

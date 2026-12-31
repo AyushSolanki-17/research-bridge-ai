@@ -78,15 +78,14 @@ class ResultRepository:
         )
         return self._connection.execute(query.with_for_update() if lock else query).first()
 
-    def find_with_run(
-        self, project_id: str, result_id: str
-    ) -> Row[Any, Any, Any, Any, Any, Any, Any, Any] | None:
-        """Return a run result joined with its run for ResultProvider lookups."""
+    def list_with_runs(
+        self, project_ids: Collection[str], result_ids: Collection[str]
+    ) -> Sequence[Row[Any, Any, Any, Any, Any, Any, Any]]:
+        """Return these results of these projects, each with what its run says about it."""
         return self._connection.execute(
             select(
                 run_results_table.c.id,
                 run_results_table.c.run_id,
-                run_results_table.c.name,
                 run_results_table.c.value,
                 run_results_table.c.source,
                 runs_table.c.has_uncommitted_changes,
@@ -99,9 +98,9 @@ class ResultRepository:
                 & (runs_table.c.organization_id == run_results_table.c.organization_id),
             )
             .where(run_results_table.c.organization_id == self._organization_id)
-            .where(run_results_table.c.project_id == project_id)
-            .where(run_results_table.c.id == result_id)
-        ).first()
+            .where(is_one_of(run_results_table.c.project_id, project_ids))
+            .where(is_one_of(run_results_table.c.id, result_ids))
+        ).all()
 
     def add_version(
         self,

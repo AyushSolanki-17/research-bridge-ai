@@ -7,54 +7,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
+
+from research_bridge_server.projects.purge_repository import PurgeRepository
 
 logger = logging.getLogger(__name__)
 
 RECOVERY_DAYS = 30
-
-# Every table with a project_id column, ordered children-before-parents.
-# A test checks information_schema so no new table is forgotten.
-PROJECT_TABLES: tuple[str, ...] = (
-    "manuscript_section_claims",
-    "manuscript_authors",
-    "manuscript_sections",
-    "manuscripts",
-    "claim_proofs",
-    "claims",
-    "run_answer",
-    "run_file",
-    "run_result",
-    "run_event",
-    "run",
-    "script_key",
-    "experiment_plan_versions",
-    "experiments",
-    "links",
-    "paper_notes",
-    "project_papers",
-    "decisions",
-    "hypotheses",
-    "questions",
-    "agent_questions",
-    "agent_suggestions",
-    "agent_activity",
-    "agent_attempts",
-    "agent_tasks",
-    "ticket_comments",
-    "ticket_history",
-    "ticket_needs",
-    "tickets",
-    "epics",
-    "sprints",
-    "milestones",
-)
-
-_FINAL_TRIGGERS: dict[str, str] = {
-    "decisions": "decisions_are_final",
-    "ticket_history": "ticket_history_is_final",
-}
 
 
 def purge_expired_projects(engine: Engine, now: datetime) -> list[str]:
@@ -62,40 +22,14 @@ def purge_expired_projects(engine: Engine, now: datetime) -> list[str]:
 
     Writes one log line per purged project with its ID only, never its name.
     """
-    cutoff = now - timedelta(days=RECOVERY_DAYS)
-    purged: list[str] = []
     with engine.begin() as connection:
-        expired = connection.execute(
-            text("SELECT id FROM projects WHERE state = 'deleted' AND deleted_at <= :cutoff"),
-            {"cutoff": cutoff},
-        ).all()
-        if not expired:
-            return []
-        ids = [row.id for row in expired]
-        for table, trigger in _FINAL_TRIGGERS.items():
-            connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
-        try:
-            connection.execute(
-                text(
-                    "DELETE FROM run_result_version WHERE result_id IN "
-                    "(SELECT id FROM run_result WHERE project_id = ANY(:ids))"
-                ),
-                {"ids": ids},
-            )
-            for table in PROJECT_TABLES:
-                statement = text(f"DELETE FROM {table} WHERE project_id = ANY(:ids)")  # noqa: S608
-                connection.execute(statement, {"ids": ids})
-            connection.execute(
-                text("DELETE FROM projects WHERE id = ANY(:ids)"),
-                {"ids": ids},
-            )
-        finally:
-            for table, trigger in _FINAL_TRIGGERS.items():
-                connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}"))
-        for project_id in ids:
-            logger.info("expired project removed: %s", project_id)
-            purged.append(project_id)
-    return purged
+        store = PurgeRepository(connection)
+        expired = store.list_deleted_before(now - timedelta(days=RECOVERY_DAYS))
+        if expired:
+            store.delete_for_good(expired)
+    for project_id in expired:
+        logger.info("expired project removed: %s", project_id)
+    return expired
 
 
 @asynccontextmanager

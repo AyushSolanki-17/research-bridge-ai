@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import Connection, Row
 
 from research_bridge_server.runs.file_repository import FileRepository
+from research_bridge_server.runs.group_repository import GroupRepository
 from research_bridge_server.runs.models import (
     NumberSource,
     ResultVersion,
@@ -18,7 +19,6 @@ from research_bridge_server.runs.models import (
     compute_warnings,
     effective_state,
 )
-from research_bridge_server.runs.repository import RunRepository
 from research_bridge_server.runs.result_repository import ResultRepository
 from research_bridge_server.runs.statistics import compute_result_range
 
@@ -30,7 +30,7 @@ class RunReader:
     """Reads any number of runs with a few queries, plus two for each group they belong to."""
 
     def __init__(self, connection: Connection, organization_id: str, now: datetime) -> None:
-        self._runs = RunRepository(connection, organization_id)
+        self._groups = GroupRepository(connection, organization_id)
         self._results = ResultRepository(connection, organization_id)
         self._files = FileRepository(connection, organization_id)
         self._now = now
@@ -52,7 +52,7 @@ class RunReader:
         return runs
 
     def _read_group(self, key: _GroupKey) -> "_Group":
-        run_ids = self._runs.valid_runs_in_group(*key)
+        run_ids = self._groups.valid_runs(*key)
         return _Group(len(run_ids), self._results.values_by_name(run_ids))
 
     def _to_run(

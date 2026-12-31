@@ -1,12 +1,9 @@
 """The web addresses of links and traces."""
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.traceability.dependencies import Links
 from research_bridge_server.traceability.models import (
     Link,
     LinkGroup,
@@ -14,7 +11,6 @@ from research_bridge_server.traceability.models import (
     TraceStep,
 )
 from research_bridge_server.traceability.schemas import NewLink
-from research_bridge_server.traceability.service import LinkService
 
 router = APIRouter(prefix="/api", tags=["links"])
 
@@ -124,19 +120,6 @@ class TraceAnswer(BaseModel):
     """The full trace from a record through the research chain."""
 
     steps: list[TraceStepAnswer]
-
-
-def link_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-) -> LinkService:
-    """Give a route, or another area, the service for this request."""
-    return LinkService(transaction, person, now, projects)
-
-
-type Links = Annotated[LinkService, Depends(link_service)]
 
 
 @router.get("/{kind}/{record_id}/links")

@@ -12,7 +12,7 @@ from fastapi import Path as UrlPath
 from fastapi.responses import FileResponse, JSONResponse
 
 from research_bridge_server.core.http.exception_handlers import error_answer
-from research_bridge_server.paper_search.cache import FileCache
+from research_bridge_server.paper_search.cache_repository import FileCache
 from research_bridge_server.paper_search.citation_map import (
     DEFAULT_PAPERS,
     MAX_PAPERS,

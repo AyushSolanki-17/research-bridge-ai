@@ -149,24 +149,6 @@ class RunRepository:
             .values(**values)
         )
 
-    def valid_runs_in_group(
-        self, project_id: str, experiment_id: str | None, ticket_id: str | None
-    ) -> list[str]:
-        """Return IDs of non-invalid runs in the same experiment (or ticket if no experiment)."""
-        query = (
-            select(runs_table.c.id)
-            .where(runs_table.c.organization_id == self._organization_id)
-            .where(runs_table.c.project_id == project_id)
-            .where(runs_table.c.state != "not_valid")
-        )
-        if experiment_id is not None:
-            query = query.where(runs_table.c.experiment_id == experiment_id)
-        elif ticket_id is not None:
-            query = query.where(runs_table.c.ticket_id == ticket_id)
-        else:
-            return []
-        return [str(row[0]) for row in self._connection.execute(query).all()]
-
     def list_quiet(
         self, project_ids: Collection[str], silent_since: datetime
     ) -> Sequence[Row[tuple[Any, ...]]]:
@@ -190,24 +172,6 @@ class RunRepository:
                 .where(runs_table.c.project_id == project_id)
                 .where(fingerprint.is_not(None))
             )
-        )
-
-    def last_recount(self, run_id: str) -> dict[str, Any] | None:
-        """Return what the last recount of this run found."""
-        found = self._connection.scalar(
-            select(runs_table.c.recount)
-            .where(runs_table.c.organization_id == self._organization_id)
-            .where(runs_table.c.id == run_id)
-        )
-        return dict(found) if isinstance(found, dict) else None
-
-    def save_recount(self, run_id: str, recount: dict[str, Any]) -> None:
-        """Save what a recount of this run found."""
-        self._connection.execute(
-            update(runs_table)
-            .where(runs_table.c.organization_id == self._organization_id)
-            .where(runs_table.c.id == run_id)
-            .values(recount=recount)
         )
 
     def _own(self, rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

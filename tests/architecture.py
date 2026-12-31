@@ -30,6 +30,7 @@ SCREEN_NAMES = frozenset(
 )
 VAGUE_NAMES = frozenset({"base", "common", "helper", "helpers", "manager", "misc", "util", "utils"})
 _QUERY_METHODS = frozenset({"execute", "scalar", "scalars", "exec_driver_sql"})
+_RAW_SQL_CALLS = frozenset({"text", "literal_column", "exec_driver_sql", "DDL"})
 _SIZE_RULES = re.compile(r"#\s*noqa:[^#]*\b(C901|PLR09\d\d)\b")
 _WEB_FILES = re.compile(r"(^|_)(router|routes|tools|dependencies)$")
 _REPOSITORY_FILES = re.compile(r"(^|_)(repository|store)$")
@@ -97,6 +98,7 @@ def _check_file(file: SourceFile, package: str) -> Iterator[Problem]:
     yield from _check_layers(file)
     yield from _check_neighbours(file, package)
     yield from _check_shared_code(file, package)
+    yield from _check_raw_sql(file)
     yield from _check_broad_excepts(file)
 
 
@@ -168,6 +170,27 @@ def _check_shared_code(file: SourceFile, package: str) -> Iterator[Problem]:
     for folder in sorted(ours - SHARED_FOLDERS - {package}):
         fix = f"Shared code may not know {folder}. Pass in what it needs, or move the shared part."
         yield Problem("shared-imports-folder", f"{file.path} -> {folder}", 1, fix)
+
+
+def _check_raw_sql(file: SourceFile) -> Iterator[Problem]:
+    """Only `database` may write SQL by hand, for commands that have no typed form."""
+    if file.folder == "database":
+        return
+    raw = sum(isinstance(node, ast.Call) and _is_raw_sql(node) for node in ast.walk(file.tree))
+    if raw:
+        fix = "SQL written by hand. Build the query from the columns in database/tables."
+        yield Problem("raw-sql", str(file.path), raw, fix)
+
+
+def _is_raw_sql(call: ast.Call) -> bool:
+    name = ast.unparse(call.func).split(".")[-1]
+    if name in _RAW_SQL_CALLS:
+        return True
+    first = call.args[0] if call.args else None
+    is_words = isinstance(first, ast.JoinedStr) or (
+        isinstance(first, ast.Constant) and isinstance(first.value, str)
+    )
+    return name in _QUERY_METHODS and is_words
 
 
 def _check_broad_excepts(file: SourceFile) -> Iterator[Problem]:

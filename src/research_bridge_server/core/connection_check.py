@@ -37,43 +37,39 @@ def check_connection(
     """Call PUBLIC_URL/api/reachable and classify what happened."""
     cleaned = public_url.strip().rstrip("/")
     if not cleaned:
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
+        return _no_answer(
             "PUBLIC_URL is not set. Set PUBLIC_URL to your server address, such as "
-            "https://lab.example.org.",
+            "https://lab.example.org."
         )
     if not _is_address(cleaned):
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
+        return _no_answer(
             f"PUBLIC_URL is {cleaned}, which is not an address. Set it like "
-            "https://lab.example.org.",
+            "https://lab.example.org."
         )
-    target = f"{cleaned}/api/reachable"
-    owns_client = client is None
-    active = client or httpx.Client(timeout=10.0, follow_redirects=False)
+    if client is not None:
+        return _call(client, cleaned)
+    with httpx.Client(timeout=10.0, follow_redirects=False) as own_client:
+        return _call(own_client, cleaned)
+
+
+def _call(client: httpx.Client, cleaned: str) -> ConnectionReport:
     try:
-        response = active.get(target)
-    except httpx.ConnectError as error:
-        if _is_certificate_error(error):
+        response = client.get(f"{cleaned}/api/reachable")
+    except httpx.HTTPError as error:
+        if isinstance(error, httpx.ConnectError) and _is_certificate_error(error):
             return ConnectionReport(
                 ConnectionStatus.WRONG_CERTIFICATE,
                 f"The HTTPS certificate for {cleaned} could not be verified. "
                 "Check Caddy or your tunnel configuration.",
             )
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
-            f"No answer from {cleaned}. Check that the server and tunnel are running.",
+        return _no_answer(
+            f"No answer from {cleaned}. Check that the server and tunnel are running."
         )
-    except httpx.HTTPError:
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
-            f"No answer from {cleaned}. Check that the server and tunnel are running.",
-        )
-    finally:
-        if owns_client:
-            active.close()
-
     return _classify_response(cleaned, response)
+
+
+def _no_answer(message: str) -> ConnectionReport:
+    return ConnectionReport(ConnectionStatus.NO_ANSWER, message)
 
 
 def _classify_refusal(cleaned: str, detail: str) -> ConnectionReport:
@@ -115,22 +111,13 @@ def _classify_response(cleaned: str, response: httpx.Response) -> ConnectionRepo
     if response.status_code == _HTTP_FORBIDDEN:
         return _classify_refusal(cleaned, _safe_detail(response))
     if response.status_code != _HTTP_OK:
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
-            f"Unexpected status {response.status_code} from {cleaned}/api/reachable.",
-        )
+        return _no_answer(f"Unexpected status {response.status_code} from {cleaned}/api/reachable.")
     try:
         data = response.json()
     except ValueError:
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
-            f"{cleaned}/api/reachable did not return JSON.",
-        )
+        return _no_answer(f"{cleaned}/api/reachable did not return JSON.")
     if not isinstance(data, dict) or "needs_sign_in" not in data:
-        return ConnectionReport(
-            ConnectionStatus.NO_ANSWER,
-            f"{cleaned}/api/reachable did not return the expected status fields.",
-        )
+        return _no_answer(f"{cleaned}/api/reachable did not return the expected status fields.")
     if data["needs_sign_in"] is False:
         return _personal_mode(cleaned)
     return ConnectionReport(

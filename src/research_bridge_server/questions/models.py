@@ -1,10 +1,9 @@
-"""Research questions, hypotheses, decisions, and the rules about them."""
+"""Research questions and the rules about them."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from enum import StrEnum
 
-from research_bridge_server.research.exceptions import QuestionStateInvalid
+from research_bridge_server.questions.exceptions import QuestionStateInvalid
 
 
 class QuestionState(StrEnum):
@@ -13,23 +12,6 @@ class QuestionState(StrEnum):
     OPEN = "open"
     ANSWERED = "answered"
     DROPPED = "dropped"
-
-
-class HypothesisState(StrEnum):
-    """What the person says about a hypothesis."""
-
-    UNTESTED = "untested"
-    SUPPORTED = "supported"
-    NOT_SUPPORTED = "not_supported"
-    UNCLEAR = "unclear"
-
-
-@dataclass(frozen=True, slots=True)
-class RefusedOption:
-    """An option that was considered and refused when making a decision."""
-
-    option: str
-    why: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,31 +44,3 @@ class Question:
                 "A research question cannot be marked dropped without a reason. "
                 "Write why you dropped it first."
             )
-
-
-@dataclass(frozen=True, slots=True)
-class Hypothesis:
-    """A testable expectation tied to a research question."""
-
-    id: str
-    project_id: str
-    question_id: str
-    text: str
-    state: HypothesisState
-    version: int
-
-
-@dataclass(frozen=True, slots=True)
-class Decision:
-    """An immutable record of what was decided and why."""
-
-    id: str
-    project_id: str
-    question_id: str | None
-    text: str
-    reason: str
-    refused: tuple[RefusedOption, ...]
-    decided_by: str
-    decided_on: datetime
-    replaces: str | None
-    replaced_by: str | None

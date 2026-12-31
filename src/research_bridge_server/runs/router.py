@@ -3,34 +3,20 @@
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Query, Response
 
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.projects.router import Projects
+from research_bridge_server.projects.dependencies import Projects
 from research_bridge_server.runs.answers import (
     RunAnswer,
     RunComparisonAnswer,
     RunEventAnswer,
     SeriesPointAnswer,
 )
+from research_bridge_server.runs.dependencies import Runs
 from research_bridge_server.runs.notebook import build_notebook
 from research_bridge_server.runs.schemas import CorrectResult, InvalidateRun, NewRun
-from research_bridge_server.runs.service import RunService
 
 router = APIRouter(prefix="/api", tags=["runs"])
-
-
-def run_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-) -> RunService:
-    """Give a route, or another area, the service for this request."""
-    return RunService(transaction, person, now, projects)
-
-
-type Runs = Annotated[RunService, Depends(run_service)]
 
 
 @router.get("/projects/{project_id}/runs")

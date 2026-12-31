@@ -1,13 +1,11 @@
 """The web addresses of manuscripts, sections and authors."""
 
 from datetime import date
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
 
-from research_bridge_server.claims.router import Claims
-from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+from research_bridge_server.manuscripts.dependencies import Authors, Manuscripts, Sections
 from research_bridge_server.manuscripts.models import Manuscript, ManuscriptState, SectionState
 from research_bridge_server.manuscripts.schemas import (
     AuthorChanges,
@@ -17,8 +15,6 @@ from research_bridge_server.manuscripts.schemas import (
     NewSection,
     SectionChanges,
 )
-from research_bridge_server.manuscripts.service import ManuscriptService
-from research_bridge_server.projects.router import Projects
 
 router = APIRouter(prefix="/api", tags=["manuscripts"])
 
@@ -92,20 +88,6 @@ class ManuscriptAnswer(BaseModel):
         )
 
 
-def manuscript_service(
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-    claims: Claims,
-) -> ManuscriptService:
-    """Give a route, or another area, the service for this request."""
-    return ManuscriptService(transaction, person, now, projects, claims)
-
-
-type Manuscripts = Annotated[ManuscriptService, Depends(manuscript_service)]
-
-
 @router.get("/projects/{project_id}/manuscripts")
 def list_manuscripts(project_id: str, manuscripts: Manuscripts) -> list[ManuscriptAnswer]:
     """Every manuscript of a project, newest first."""
@@ -135,42 +117,40 @@ def change_manuscript(
 
 
 @router.post("/manuscripts/{manuscript_id}/sections", status_code=201)
-def add_section(manuscript_id: str, new: NewSection, manuscripts: Manuscripts) -> ManuscriptAnswer:
+def add_section(manuscript_id: str, new: NewSection, sections: Sections) -> ManuscriptAnswer:
     """Add a section to a manuscript."""
-    return ManuscriptAnswer.of(manuscripts.add_section(manuscript_id, new))
+    return ManuscriptAnswer.of(sections.add(manuscript_id, new))
 
 
 @router.patch("/manuscripts/{manuscript_id}/sections/{section_id}")
 def change_section(
-    manuscript_id: str, section_id: str, changes: SectionChanges, manuscripts: Manuscripts
+    manuscript_id: str, section_id: str, changes: SectionChanges, sections: Sections
 ) -> ManuscriptAnswer:
     """Change a section."""
-    return ManuscriptAnswer.of(manuscripts.change_section(manuscript_id, section_id, changes))
+    return ManuscriptAnswer.of(sections.change(manuscript_id, section_id, changes))
 
 
 @router.delete("/manuscripts/{manuscript_id}/sections/{section_id}")
-def delete_section(
-    manuscript_id: str, section_id: str, manuscripts: Manuscripts
-) -> ManuscriptAnswer:
+def delete_section(manuscript_id: str, section_id: str, sections: Sections) -> ManuscriptAnswer:
     """Remove a section from a manuscript."""
-    return ManuscriptAnswer.of(manuscripts.delete_section(manuscript_id, section_id))
+    return ManuscriptAnswer.of(sections.delete(manuscript_id, section_id))
 
 
 @router.post("/manuscripts/{manuscript_id}/authors", status_code=201)
-def add_author(manuscript_id: str, new: NewAuthor, manuscripts: Manuscripts) -> ManuscriptAnswer:
+def add_author(manuscript_id: str, new: NewAuthor, authors: Authors) -> ManuscriptAnswer:
     """Add an author to a manuscript."""
-    return ManuscriptAnswer.of(manuscripts.add_author(manuscript_id, new))
+    return ManuscriptAnswer.of(authors.add(manuscript_id, new))
 
 
 @router.patch("/manuscripts/{manuscript_id}/authors/{author_id}")
 def change_author(
-    manuscript_id: str, author_id: str, changes: AuthorChanges, manuscripts: Manuscripts
+    manuscript_id: str, author_id: str, changes: AuthorChanges, authors: Authors
 ) -> ManuscriptAnswer:
     """Change an author."""
-    return ManuscriptAnswer.of(manuscripts.change_author(manuscript_id, author_id, changes))
+    return ManuscriptAnswer.of(authors.change(manuscript_id, author_id, changes))
 
 
 @router.delete("/manuscripts/{manuscript_id}/authors/{author_id}")
-def delete_author(manuscript_id: str, author_id: str, manuscripts: Manuscripts) -> ManuscriptAnswer:
+def delete_author(manuscript_id: str, author_id: str, authors: Authors) -> ManuscriptAnswer:
     """Remove an author from a manuscript."""
-    return ManuscriptAnswer.of(manuscripts.delete_author(manuscript_id, author_id))
+    return ManuscriptAnswer.of(authors.delete(manuscript_id, author_id))
