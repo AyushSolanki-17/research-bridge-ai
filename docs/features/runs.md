@@ -1,0 +1,39 @@
+# Run records
+
+A person or script can record runs with their commit, settings, seed, results, files, and events, compare runs side by side, and link them to tickets, experiments, and claims.
+
+## How it works
+
+The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
+
+- [models.py](../../src/research_bridge_server/runs/models.py) defines `Run`, `RunState`, `NumberSource`, `RunWarning`, `RunResultRecord`, `ResultVersion`, `ResultRange`, `RunFile`, `RunEvent`, `SeriesPoint`, `RunComparison`, `effective_state`, `compute_warnings`, `wilson_interval_95`, `downsample_series`, and `compute_comparison`.
+- [store.py](../../src/research_bridge_server/runs/store.py) reads and writes `run`, `run_event`, `run_result`, `run_result_version`, and `run_file`, scoped to one organization.
+- [provider.py](../../src/research_bridge_server/runs/provider.py) provides `DatabaseResultProvider` so claims read each result's current value, source, commit status, run count, and attached file status.
+- [service.py](../../src/research_bridge_server/runs/service.py) validates parent links, computes warnings and ranges, keeps result history intact, and excludes `not_valid` runs from comparison averages.
+- [routes.py](../../src/research_bridge_server/runs/routes.py) exposes:
+  - `GET /api/projects/{project_id}/runs?experiment=&ticket=&state=`
+  - `POST /api/projects/{project_id}/runs`
+  - `GET /api/projects/{project_id}/runs/compare?ids=`
+  - `GET /api/runs/{run_id}`
+  - `GET /api/runs/{run_id}/events?after=&kind=`
+  - `GET /api/runs/{run_id}/series?name=`
+  - `POST /api/runs/{run_id}/correct`
+  - `POST /api/runs/{run_id}/invalidate`
+
+## Rules and limits
+
+- Every run belongs to one organization and one project. Another organization gets `404`.
+- A run requires a `ticket`, an `experiment`, or both. Runs work in engineering-only projects when linked to a ticket.
+- Every number carries its `source`: `counted_again`, `sent_by_script`, `reported_by_agent`, or `typed_by_person`.
+- Events are unique on `(run_id, number)`. Repeated events are ignored and late events never move `last_signal_at` backwards.
+- Stored states are `running`, `finished`, `failed`, and `not_valid`. A `running` run whose last signal is more than 10 minutes old is shown as `no_news`; the server never guesses `failed`.
+- A result is never overwritten. Corrections append a new version with a reason and flag claims using that result as `result_changed`.
+- `warnings` reports `no_commit`, `code_not_committed`, `no_seed`, `only_one_run`, and `no_news`.
+- `series` returns at most 1,000 points per metric name and always preserves the first, last, lowest, and highest points.
+- `compare` returns runs as rows, results as columns, differing settings, averages over valid runs only, and excluded `not_valid` runs with their reasons.
+- `range` returns min/max across multiple valid runs, or the 95% Wilson score interval when a single run provides `correct_count` and `total_count`.
+- Files store metadata only (`name`, `size`, `sha256`, `place`).
+
+## Checks
+
+Covered by [tests/test_runs.py](../../tests/test_runs.py): creating runs with and without experiments, engineering projects, repeated and late events, 100,000-point series downsampling, corrections flagging claims, `no_news` after 10 minutes, Wilson interval and min/max ranges, comparison excluding `not_valid` runs, links, and isolation between organizations.

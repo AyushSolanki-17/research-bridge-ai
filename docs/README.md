@@ -23,6 +23,7 @@ Start here to find how anything works.
 | [Project papers and notes](features/project-papers.md) | Working |
 | [Links and traces](features/links.md) | Working |
 | [Experiments](features/experiments.md) | Working |
+| [Runs](features/runs.md) | Working |
 | [Claims and proofs](features/claims.md) | Working |
 | [Paper plans](features/manuscripts.md) | Working |
 | [Epics](features/epics.md) | Working |

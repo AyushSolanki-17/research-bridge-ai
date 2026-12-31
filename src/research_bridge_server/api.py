@@ -35,6 +35,7 @@ from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
 from research_bridge_server.research.routes import router as research
+from research_bridge_server.runs.routes import router as runs
 from research_bridge_server.settings import AppMode, read_settings
 from research_bridge_server.tickets.routes import router as tickets
 from research_bridge_server.tickets.sprint_routes import router as sprints
@@ -110,6 +111,7 @@ def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
         manuscripts,
         epics,
         links,
+        runs,
     ):
         app.include_router(router, dependencies=signed_in)  # type: ignore[arg-type]
 
