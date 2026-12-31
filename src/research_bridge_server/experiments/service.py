@@ -20,10 +20,10 @@ from research_bridge_server.experiments.models import (
 )
 from research_bridge_server.experiments.repository import ExperimentRepository
 from research_bridge_server.experiments.schemas import (
-    ConcludeExperiment,
-    ExperimentChanges,
-    NewExperiment,
-    StartExperiment,
+    ConcludeExperimentRequest,
+    CreateExperimentRequest,
+    StartExperimentRequest,
+    UpdateExperimentRequest,
 )
 from research_bridge_server.hypotheses.exceptions import HypothesisNotFound
 from research_bridge_server.hypotheses.service import HypothesisService
@@ -64,7 +64,7 @@ class ExperimentService:
             )
         return found
 
-    def create(self, project_id: str, new: NewExperiment) -> Experiment:
+    def create(self, project_id: str, new: CreateExperimentRequest) -> Experiment:
         """Plan a new experiment."""
         self._require_research(project_id)
         hypothesis_id = new.get("hypothesis_id")
@@ -90,7 +90,7 @@ class ExperimentService:
         logger.info("experiment created", extra={"experiment_id": experiment.id})
         return experiment
 
-    def change(self, experiment_id: str, changes: ExperimentChanges) -> Experiment:
+    def change(self, experiment_id: str, changes: UpdateExperimentRequest) -> Experiment:
         """Update an experiment plan. After start, archives the old plan_version."""
         current = self._lock_and_check_version(experiment_id, changes.get("version"))
         self._require_research(current.project_id)
@@ -131,7 +131,7 @@ class ExperimentService:
         logger.info("experiment changed", extra={"experiment_id": experiment_id})
         return updated
 
-    def start(self, experiment_id: str, body: StartExperiment) -> Experiment:
+    def start(self, experiment_id: str, body: StartExperimentRequest) -> Experiment:
         """Start a planned experiment if it has a hypothesis and at least one measure."""
         current = self._lock_and_check_version(experiment_id, body["version"])
         self._require_research(current.project_id)
@@ -159,7 +159,7 @@ class ExperimentService:
         logger.info("experiment started", extra={"experiment_id": experiment_id})
         return updated
 
-    def conclude(self, experiment_id: str, body: ConcludeExperiment) -> Experiment:
+    def conclude(self, experiment_id: str, body: ConcludeExperimentRequest) -> Experiment:
         """Conclude a running experiment. Changes hypothesis_state only if asked."""
         current = self._lock_and_check_version(experiment_id, body["version"])
         self._require_research(current.project_id)

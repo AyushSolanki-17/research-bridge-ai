@@ -14,14 +14,14 @@ from research_bridge_server.authentication.dependencies import (
 )
 from research_bridge_server.authentication.models import SignInResult
 from research_bridge_server.authentication.schemas import (
-    PasswordChangeInput,
-    PasswordResetInput,
-    PersonSummary,
-    RemovedSessionsAnswer,
-    SessionAnswer,
-    SessionItemAnswer,
-    SetupInput,
-    SignInInput,
+    ChangePasswordRequest,
+    PersonSummaryResponse,
+    RemovedSessionsResponse,
+    ResetPasswordRequest,
+    SessionItemResponse,
+    SessionResponse,
+    SetUpRequest,
+    SignInRequest,
 )
 from research_bridge_server.authentication.service import AuthenticationService
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
@@ -37,22 +37,22 @@ def get_session(
     transaction: RequestTransaction,
     now: CurrentTime,
     service: Authentication,
-) -> SessionAnswer:
+) -> SessionResponse:
     """Return the current mode, signed-in person (if any) and whether setup is needed."""
     accounts = request.app.state.accounts
     person = accounts.identify(request, transaction, now)
     needs_setup = service.needs_setup() if accounts.mode == "server" else False
-    return SessionAnswer(
+    return SessionResponse(
         mode=accounts.mode,
-        person=PersonSummary.of(person) if person else None,
+        person=PersonSummaryResponse.of(person) if person else None,
         needs_setup=needs_setup,
     )
 
 
 @router.post("/setup", status_code=201)
 def setup_owner(
-    body: SetupInput, response: Response, accounts: ServerAccounts, service: Authentication
-) -> SessionAnswer:
+    body: SetUpRequest, response: Response, accounts: ServerAccounts, service: Authentication
+) -> SessionResponse:
     """Create the first owner account with the setup code printed at startup."""
     result = service.setup_owner(
         name=body.name, email=body.email, password=body.password, setup_code=body.setup_code
@@ -62,12 +62,12 @@ def setup_owner(
 
 @router.post("/session")
 def sign_in(
-    body: SignInInput,
+    body: SignInRequest,
     request: Request,
     response: Response,
     accounts: ServerAccounts,
     now: CurrentTime,
-) -> SessionAnswer:
+) -> SessionResponse:
     """Sign in with email and password and receive a fresh session cookie."""
     result = _count_a_refusal(
         request,
@@ -97,7 +97,7 @@ def sign_out(
 
 @router.post("/me/password", status_code=204)
 def change_password(
-    body: PasswordChangeInput,
+    body: ChangePasswordRequest,
     request: Request,
     session_id: CurrentSessionId,
     person: CurrentPerson,
@@ -120,22 +120,22 @@ def change_password(
 @router.get("/me/sessions")
 def list_sessions(
     session_id: CurrentSessionId, person: CurrentPerson, service: Authentication
-) -> list[SessionItemAnswer]:
+) -> list[SessionItemResponse]:
     """List the signed-in person's active sessions."""
-    return [SessionItemAnswer.of(item, session_id) for item in service.list_sessions(person.id)]
+    return [SessionItemResponse.of(item, session_id) for item in service.list_sessions(person.id)]
 
 
 @router.delete("/me/sessions")
 def end_other_sessions(
     session_id: CurrentSessionId, person: CurrentPerson, service: Authentication
-) -> RemovedSessionsAnswer:
+) -> RemovedSessionsResponse:
     """End every session for the signed-in person except the current one."""
-    return RemovedSessionsAnswer(removed=service.end_other_sessions(person.id, session_id))
+    return RemovedSessionsResponse(removed=service.end_other_sessions(person.id, session_id))
 
 
 @router.post("/password-reset", status_code=204)
 def reset_password(
-    body: PasswordResetInput, _accounts: ServerAccounts, service: Authentication
+    body: ResetPasswordRequest, _accounts: ServerAccounts, service: Authentication
 ) -> None:
     """Set a new password using a one-time reset link token."""
     service.reset_password(token=body.token, new_password=body.password)
@@ -161,10 +161,10 @@ def _count_a_refusal[ResultT](
 
 def _signed_in(
     result: SignInResult, response: Response, accounts: PasswordAccounts
-) -> SessionAnswer:
+) -> SessionResponse:
     accounts.set_session_cookie(response, result.session_token)
-    return SessionAnswer(
-        mode=accounts.mode, person=PersonSummary.of(result.person), needs_setup=False
+    return SessionResponse(
+        mode=accounts.mode, person=PersonSummaryResponse.of(result.person), needs_setup=False
     )
 
 

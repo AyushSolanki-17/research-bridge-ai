@@ -15,7 +15,10 @@ from research_bridge_server.manuscripts.deadlines import ManuscriptDeadlines
 from research_bridge_server.manuscripts.exceptions import ManuscriptChanged, ManuscriptNotFound
 from research_bridge_server.manuscripts.models import Manuscript, ManuscriptState, count_checks
 from research_bridge_server.manuscripts.repository import ManuscriptRepository
-from research_bridge_server.manuscripts.schemas import ManuscriptChanges, NewManuscript
+from research_bridge_server.manuscripts.schemas import (
+    CreateManuscriptRequest,
+    UpdateManuscriptRequest,
+)
 from research_bridge_server.manuscripts.section_repository import SectionRepository
 from research_bridge_server.projects.models import Part, Project
 from research_bridge_server.projects.service import ProjectService
@@ -56,7 +59,7 @@ class ManuscriptService:
             raise _not_found()
         return self._build(self._projects.find(row.project_id), [row])[0]
 
-    def create(self, project_id: str, new: NewManuscript) -> Manuscript:
+    def create(self, project_id: str, new: CreateManuscriptRequest) -> Manuscript:
         """Create a manuscript and optionally attach a project milestone deadline."""
         self._require_research(project_id)
         milestone_id: str | None = None
@@ -80,7 +83,7 @@ class ManuscriptService:
         logger.info("manuscript created", extra={"manuscript_id": manuscript_id})
         return self.find(manuscript_id)
 
-    def change(self, manuscript_id: str, changes: ManuscriptChanges) -> Manuscript:
+    def change(self, manuscript_id: str, changes: UpdateManuscriptRequest) -> Manuscript:
         """Update a manuscript if its version matches."""
         if "version" not in changes:
             raise ManuscriptChanged(

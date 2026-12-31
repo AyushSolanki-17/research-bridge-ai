@@ -1,4 +1,4 @@
-"""What people send and see about invitations."""
+"""Requests and responses of invitations."""
 
 from datetime import datetime
 
@@ -9,7 +9,7 @@ from research_bridge_server.invitations.models import InvitationRecord
 from research_bridge_server.people.models import Role
 
 
-class InvitationInput(BaseModel):
+class CreateInvitationRequest(BaseModel):
     """Create a new invitation link."""
 
     model_config = STRICT
@@ -18,7 +18,7 @@ class InvitationInput(BaseModel):
     role: Role = Role.MEMBER
 
 
-class InvitationAnswer(BaseModel):
+class InvitationResponse(BaseModel):
     """An open invitation."""
 
     id: str
@@ -28,7 +28,7 @@ class InvitationAnswer(BaseModel):
     expires_at: datetime
 
     @classmethod
-    def of(cls, record: InvitationRecord) -> "InvitationAnswer":
+    def of(cls, record: InvitationRecord) -> "InvitationResponse":
         """Build an invitation list item."""
         return cls(
             id=record.id,
@@ -39,14 +39,14 @@ class InvitationAnswer(BaseModel):
         )
 
 
-class CreatedInvitationAnswer(InvitationAnswer):
+class CreatedInvitationResponse(InvitationResponse):
     """A newly created invitation including the one-time link to copy."""
 
     token: str
     link: str
 
 
-class OpenInvitationAnswer(BaseModel):
+class OpenInvitationResponse(BaseModel):
     """What an invited person sees before accepting."""
 
     name: str
@@ -54,7 +54,7 @@ class OpenInvitationAnswer(BaseModel):
     expires_at: datetime
 
 
-class AcceptInvitationInput(BaseModel):
+class AcceptInvitationRequest(BaseModel):
     """Details provided when accepting an invitation."""
 
     model_config = STRICT

@@ -10,7 +10,7 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.projects.exceptions import MilestoneNotFound
 from research_bridge_server.projects.milestone_repository import MilestoneRepository
 from research_bridge_server.projects.models import Milestone, Project
-from research_bridge_server.projects.schemas import MilestoneChanges, NewMilestone
+from research_bridge_server.projects.schemas import CreateMilestoneRequest, UpdateMilestoneRequest
 from research_bridge_server.projects.service import ProjectService
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ class MilestoneService:
         self._now = now
         self._projects = projects
 
-    def add(self, project_id: str, new: NewMilestone) -> Project:
+    def add(self, project_id: str, new: CreateMilestoneRequest) -> Project:
         """Add a milestone and return the project with it. Raises ProjectNotFound."""
         self._projects.lock(project_id)
         milestone = Milestone(str(uuid4()), new["name"], new.get("due_on"), done_at=None)
@@ -34,7 +34,9 @@ class MilestoneService:
         self._log("milestone added", project_id, milestone.id)
         return self._projects.find(project_id)
 
-    def change(self, project_id: str, milestone_id: str, changes: MilestoneChanges) -> Project:
+    def change(
+        self, project_id: str, milestone_id: str, changes: UpdateMilestoneRequest
+    ) -> Project:
         """Rename, move, finish or reopen a milestone, and return its project.
 
         Raises ProjectNotFound or MilestoneNotFound.

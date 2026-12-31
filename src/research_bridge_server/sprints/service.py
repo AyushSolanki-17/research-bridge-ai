@@ -16,7 +16,7 @@ from research_bridge_server.sprints.exceptions import SprintNotFound
 from research_bridge_server.sprints.models import Sprint, SprintOutlook
 from research_bridge_server.sprints.progress import SprintProgress
 from research_bridge_server.sprints.repository import SprintRepository
-from research_bridge_server.sprints.schemas import NewSprint, SprintChanges
+from research_bridge_server.sprints.schemas import CreateSprintRequest, UpdateSprintRequest
 
 
 class SprintService:
@@ -49,7 +49,7 @@ class SprintService:
         project = self._projects.find(self._project_of(sprint_id))
         return self._outlook(project, sprint_id)
 
-    def create(self, project_id: str, new: NewSprint) -> SprintOutlook:
+    def create(self, project_id: str, new: CreateSprintRequest) -> SprintOutlook:
         """Add a sprint after the others. Raises ProjectNotFound."""
         project = self._projects.lock(project_id)
         order = len(self._sprints.list_all(project_id)) + 1
@@ -58,7 +58,7 @@ class SprintService:
         self._history.record_sprint(project_id, sprint.id, ChangeKind.CREATED, "Created")
         return self._outlook(project, sprint.id)
 
-    def change(self, sprint_id: str, changes: SprintChanges) -> SprintOutlook:
+    def change(self, sprint_id: str, changes: UpdateSprintRequest) -> SprintOutlook:
         """Change the title, goal or place. Raises SprintNotFound."""
         project = self._projects.lock(self._project_of(sprint_id))
         sprints = list(self._sprints.list_all(project.id))

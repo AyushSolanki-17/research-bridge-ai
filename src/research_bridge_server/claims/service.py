@@ -12,7 +12,7 @@ from research_bridge_server.claims.exceptions import ClaimChanged, ClaimNotFound
 from research_bridge_server.claims.models import Claim, ClaimState, ResultProvider
 from research_bridge_server.claims.proof_repository import ProofRepository
 from research_bridge_server.claims.repository import ClaimRepository
-from research_bridge_server.claims.schemas import ClaimChanges, NewClaim
+from research_bridge_server.claims.schemas import CreateClaimRequest, UpdateClaimRequest
 from research_bridge_server.core.identity import Person
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
@@ -67,7 +67,9 @@ class ClaimService:
         if self._store.count_in_project(project_id, wanted) != len(wanted):
             raise ClaimNotFound("There is no such claim in this project.")
 
-    def create(self, project_id: str, new: NewClaim, *, suggested_by: str | None = None) -> Claim:
+    def create(
+        self, project_id: str, new: CreateClaimRequest, *, suggested_by: str | None = None
+    ) -> Claim:
         """Add a claim to a project."""
         self._require_research(project_id)
         question_id = new.get("question_id")
@@ -90,7 +92,7 @@ class ClaimService:
         logger.info("claim created", extra={"claim_id": claim_id})
         return self.find(claim_id)
 
-    def change(self, claim_id: str, changes: ClaimChanges) -> Claim:
+    def change(self, claim_id: str, changes: UpdateClaimRequest) -> Claim:
         """Change a claim if the version matches."""
         if "version" not in changes:
             raise ClaimChanged("Include the current version to change this claim. Reload the page.")

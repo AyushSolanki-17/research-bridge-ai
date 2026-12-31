@@ -8,7 +8,7 @@ from research_bridge_server.tickets.exceptions import MoveRefused
 from research_bridge_server.tickets.graph import TicketGraph, end_of
 from research_bridge_server.tickets.models import Ticket, TicketState
 from research_bridge_server.tickets.repository import TicketRepository
-from research_bridge_server.tickets.schemas import Move, NewBlock
+from research_bridge_server.tickets.schemas import BlockTicketRequest, MoveTicketRequest
 
 
 class TicketProgressService:
@@ -18,7 +18,7 @@ class TicketProgressService:
         self._tickets = tickets
         self._editor = editor
 
-    def move(self, ticket_id: str, move: Move) -> TicketInProject:
+    def move(self, ticket_id: str, move: MoveTicketRequest) -> TicketInProject:
         """Move a ticket one step, or to another place in its column.
 
         Raises TicketNotFound, TicketChangedMeanwhile, PartTurnedOff or MoveRefused.
@@ -65,7 +65,7 @@ class TicketProgressService:
                 f"The ticket is in {ticket.state.label}, so it cannot go to Review. Ask the person."
             )
 
-    def block(self, ticket_id: str, block: NewBlock) -> TicketInProject:
+    def block(self, ticket_id: str, block: BlockTicketRequest) -> TicketInProject:
         """Say why a ticket cannot go on.
 
         Raises TicketNotFound, TicketChangedMeanwhile, PartTurnedOff or BlockRefused.

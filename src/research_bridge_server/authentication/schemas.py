@@ -1,4 +1,4 @@
-"""What people send to sign in, and what they get back."""
+"""Requests and responses of authentication."""
 
 from datetime import datetime
 
@@ -9,7 +9,7 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.core.schemas import STRICT, Name, Secret
 
 
-class PersonSummary(BaseModel):
+class PersonSummaryResponse(BaseModel):
     """Safe person details returned to the browser."""
 
     id: str
@@ -17,20 +17,20 @@ class PersonSummary(BaseModel):
     role: str
 
     @classmethod
-    def of(cls, person: Person) -> "PersonSummary":
+    def of(cls, person: Person) -> "PersonSummaryResponse":
         """Build a summary from a Person."""
         return cls(id=person.id, name=person.name, role=person.role)
 
 
-class SessionAnswer(BaseModel):
+class SessionResponse(BaseModel):
     """The current session state."""
 
     mode: str
-    person: PersonSummary | None
+    person: PersonSummaryResponse | None
     needs_setup: bool
 
 
-class SetupInput(BaseModel):
+class SetUpRequest(BaseModel):
     """First-time owner account setup."""
 
     model_config = STRICT
@@ -41,7 +41,7 @@ class SetupInput(BaseModel):
     setup_code: Secret
 
 
-class SignInInput(BaseModel):
+class SignInRequest(BaseModel):
     """Email and password sign-in."""
 
     model_config = STRICT
@@ -50,7 +50,7 @@ class SignInInput(BaseModel):
     password: Secret
 
 
-class PasswordChangeInput(BaseModel):
+class ChangePasswordRequest(BaseModel):
     """Change the signed-in person's password."""
 
     model_config = STRICT
@@ -59,7 +59,7 @@ class PasswordChangeInput(BaseModel):
     new: Secret
 
 
-class PasswordResetInput(BaseModel):
+class ResetPasswordRequest(BaseModel):
     """Set a new password using a one-time reset token."""
 
     model_config = STRICT
@@ -68,7 +68,7 @@ class PasswordResetInput(BaseModel):
     password: Secret
 
 
-class SessionItemAnswer(BaseModel):
+class SessionItemResponse(BaseModel):
     """One active session shown in the person's session list."""
 
     id: str
@@ -78,7 +78,7 @@ class SessionItemAnswer(BaseModel):
     current: bool
 
     @classmethod
-    def of(cls, record: SessionRecord, current_id: str | None) -> "SessionItemAnswer":
+    def of(cls, record: SessionRecord, current_id: str | None) -> "SessionItemResponse":
         """Build a session list item."""
         return cls(
             id=record.id,
@@ -89,7 +89,7 @@ class SessionItemAnswer(BaseModel):
         )
 
 
-class RemovedSessionsAnswer(BaseModel):
+class RemovedSessionsResponse(BaseModel):
     """How many other sessions were ended."""
 
     removed: int

@@ -99,6 +99,7 @@ def _check_file(file: SourceFile, package: str) -> Iterator[Problem]:
     yield from _check_neighbours(file, package)
     yield from _check_shared_code(file, package)
     yield from _check_raw_sql(file)
+    yield from _check_schemas(file)
     yield from _check_broad_excepts(file)
 
 
@@ -191,6 +192,21 @@ def _is_raw_sql(call: ast.Call) -> bool:
         isinstance(first, ast.Constant) and isinstance(first.value, str)
     )
     return name in _QUERY_METHODS and is_words
+
+
+def _check_schemas(file: SourceFile) -> Iterator[Problem]:
+    if file.is_shared:
+        return
+    is_schema_file = file.path.stem.endswith("schemas")
+    for node in file.tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        place = f"{file.path}::{node.name}"
+        if not is_schema_file and "BaseModel" in {ast.unparse(base) for base in node.bases}:
+            yield Problem("schema-elsewhere", place, 1, "Move it to the folder's schemas.py.")
+        elif is_schema_file and not node.name.endswith(("Request", "Response")):
+            fix = "Name it after what it is, such as CreateTicketRequest or TicketResponse."
+            yield Problem("schema-name", place, 1, fix)
 
 
 def _check_broad_excepts(file: SourceFile) -> Iterator[Problem]:

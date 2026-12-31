@@ -6,9 +6,9 @@ from research_bridge_server.paper_search.openalex_client import OpenAlex
 from research_bridge_server.suggestions.dependencies import Suggestions
 from research_bridge_server.suggestions.models import SuggestionState
 from research_bridge_server.suggestions.schemas import (
-    AcceptSuggestionBody,
-    RefuseSuggestionBody,
-    SuggestionAnswer,
+    AcceptSuggestionRequest,
+    RefuseSuggestionRequest,
+    SuggestionResponse,
 )
 
 router = APIRouter(prefix="/api", tags=["suggestions"])
@@ -19,10 +19,10 @@ def list_suggestions(
     project_id: str,
     suggestions: Suggestions,
     state: SuggestionState | None = None,
-) -> list[SuggestionAnswer]:
+) -> list[SuggestionResponse]:
     """List agent suggestions for a project."""
     return [
-        SuggestionAnswer.from_model(item)
+        SuggestionResponse.from_model(item)
         for item in suggestions.list_for_project(project_id, state=state)
     ]
 
@@ -30,22 +30,22 @@ def list_suggestions(
 @router.post("/suggestions/{suggestion_id}/accept")
 def accept_suggestion(
     suggestion_id: str,
-    body: AcceptSuggestionBody,
+    body: AcceptSuggestionRequest,
     suggestions: Suggestions,
     request: Request,
-) -> SuggestionAnswer:
+) -> SuggestionResponse:
     """Accept a suggestion and create a normal record with the person as author."""
     openalex: OpenAlex | None = getattr(request.app.state, "openalex", None)
     item = suggestions.accept(suggestion_id, text=body.text, openalex=openalex)
-    return SuggestionAnswer.from_model(item)
+    return SuggestionResponse.from_model(item)
 
 
 @router.post("/suggestions/{suggestion_id}/refuse")
 def refuse_suggestion(
     suggestion_id: str,
-    body: RefuseSuggestionBody,
+    body: RefuseSuggestionRequest,
     suggestions: Suggestions,
-) -> SuggestionAnswer:
+) -> SuggestionResponse:
     """Refuse a suggestion with a reason."""
     item = suggestions.refuse(suggestion_id, body.reason)
-    return SuggestionAnswer.from_model(item)
+    return SuggestionResponse.from_model(item)

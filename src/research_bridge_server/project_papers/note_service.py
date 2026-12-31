@@ -12,7 +12,7 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.project_papers.exceptions import NoteChanged, NoteNotFound
 from research_bridge_server.project_papers.models import PaperNote
 from research_bridge_server.project_papers.note_repository import NoteRepository
-from research_bridge_server.project_papers.schemas import NewNote, NoteChanges
+from research_bridge_server.project_papers.schemas import CreateNoteRequest, UpdateNoteRequest
 from research_bridge_server.project_papers.service import PaperService
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
@@ -42,7 +42,7 @@ class NoteService:
         self._papers.find(paper_id)
         return self._store.of_paper(paper_id)
 
-    def add(self, paper_id: str, new: NewNote) -> PaperNote:
+    def add(self, paper_id: str, new: CreateNoteRequest) -> PaperNote:
         """Add a note to a project paper."""
         paper = self._papers.lock(paper_id)
         self._require_research(paper.project_id)
@@ -60,7 +60,7 @@ class NoteService:
         logger.info("paper note added", extra={"note_id": note.id, "project_paper_id": paper.id})
         return note
 
-    def change(self, note_id: str, changes: NoteChanges) -> PaperNote:
+    def change(self, note_id: str, changes: UpdateNoteRequest) -> PaperNote:
         """Change a note if the version matches."""
         if "version" not in changes:
             raise NoteChanged("Include the current version to change this note. Reload the page.")

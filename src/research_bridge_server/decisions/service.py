@@ -11,7 +11,7 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.decisions.exceptions import DecisionAlreadyReplaced, DecisionNotFound
 from research_bridge_server.decisions.models import Decision, RefusedOption
 from research_bridge_server.decisions.repository import DecisionRepository
-from research_bridge_server.decisions.schemas import NewDecision
+from research_bridge_server.decisions.schemas import CreateDecisionRequest
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.questions.service import QuestionService
@@ -48,7 +48,7 @@ class DecisionService:
             raise DecisionNotFound("There is no such decision. It may be in another organization.")
         return found
 
-    def create(self, project_id: str, new: NewDecision) -> Decision:
+    def create(self, project_id: str, new: CreateDecisionRequest) -> Decision:
         """Record a new immutable decision."""
         self._require_research(project_id)
         question_id = new.get("question_id")
@@ -70,7 +70,7 @@ class DecisionService:
         logger.info("decision created", extra={"decision_id": decision.id})
         return decision
 
-    def replace(self, decision_id: str, new: NewDecision) -> Decision:
+    def replace(self, decision_id: str, new: CreateDecisionRequest) -> Decision:
         """Replace an existing decision with a new one. Raises DecisionAlreadyReplaced."""
         current = self._store.find(decision_id, lock=True)
         if current is None:
@@ -109,7 +109,7 @@ class DecisionService:
         self._projects.lock(project_id).require_part(Part.RESEARCH)
 
 
-def _to_refused_options(new: NewDecision) -> tuple[RefusedOption, ...]:
+def _to_refused_options(new: CreateDecisionRequest) -> tuple[RefusedOption, ...]:
     return tuple(
         RefusedOption(option=item["option"], why=item["why"]) for item in new.get("refused", [])
     )

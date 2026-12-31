@@ -12,7 +12,10 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.hypotheses.exceptions import HypothesisChanged, HypothesisNotFound
 from research_bridge_server.hypotheses.models import Hypothesis, HypothesisState
 from research_bridge_server.hypotheses.repository import HypothesisRepository
-from research_bridge_server.hypotheses.schemas import HypothesisChanges, NewHypothesis
+from research_bridge_server.hypotheses.schemas import (
+    CreateHypothesisRequest,
+    UpdateHypothesisRequest,
+)
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.questions.service import QuestionService
@@ -51,7 +54,7 @@ class HypothesisService:
             )
         return found
 
-    def create(self, project_id: str, new: NewHypothesis) -> Hypothesis:
+    def create(self, project_id: str, new: CreateHypothesisRequest) -> Hypothesis:
         """Add an untested hypothesis tied to a research question in the same project."""
         self._require_research(project_id)
         self._questions.require_in_project(project_id, new["question_id"])
@@ -67,7 +70,7 @@ class HypothesisService:
         logger.info("hypothesis created", extra={"hypothesis_id": hypothesis.id})
         return hypothesis
 
-    def change(self, hypothesis_id: str, changes: HypothesisChanges) -> Hypothesis:
+    def change(self, hypothesis_id: str, changes: UpdateHypothesisRequest) -> Hypothesis:
         """Change a hypothesis if the version matches."""
         if "version" not in changes:
             raise HypothesisChanged(

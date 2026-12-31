@@ -34,7 +34,7 @@ from research_bridge_server.traceability.models import (
 )
 from research_bridge_server.traceability.record_repository import RecordRepository
 from research_bridge_server.traceability.repository import LinkRepository
-from research_bridge_server.traceability.schemas import NewLink
+from research_bridge_server.traceability.schemas import CreateLinkRequest
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class LinkService:
         self._now = now
         self._projects = projects
 
-    def create(self, project_id: str, new: NewLink) -> Link:
+    def create(self, project_id: str, new: CreateLinkRequest) -> Link:
         """Create a link between two records in the same project."""
         project = self._projects.lock(project_id)
         from_kind = new["from_kind"]

@@ -26,7 +26,7 @@ from research_bridge_server.claims.models import (
 )
 from research_bridge_server.claims.proof_repository import ProofRepository
 from research_bridge_server.claims.repository import ClaimRepository
-from research_bridge_server.claims.schemas import NewProof
+from research_bridge_server.claims.schemas import CreateProofRequest
 from research_bridge_server.core.identity import Person
 from research_bridge_server.project_papers.service import PaperService
 from research_bridge_server.projects.models import Part
@@ -55,7 +55,7 @@ class ProofService:
         self._papers = papers
         self._results = results
 
-    def add(self, claim_id: str, new: NewProof) -> Proof:
+    def add(self, claim_id: str, new: CreateProofRequest) -> Proof:
         """Attach a paper or run proof to a claim."""
         claim_row = self._claims.find_row(claim_id, lock=True)
         if claim_row is None:

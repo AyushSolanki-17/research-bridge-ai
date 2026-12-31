@@ -21,7 +21,10 @@ from research_bridge_server.project_papers.exceptions import (
 )
 from research_bridge_server.project_papers.models import ProjectPaper
 from research_bridge_server.project_papers.repository import PaperRepository
-from research_bridge_server.project_papers.schemas import NewProjectPaper, ProjectPaperChanges
+from research_bridge_server.project_papers.schemas import (
+    CreateProjectPaperRequest,
+    UpdateProjectPaperRequest,
+)
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.questions.service import QuestionService
@@ -71,7 +74,7 @@ class PaperService:
     async def add(
         self,
         project_id: str,
-        new: NewProjectPaper,
+        new: CreateProjectPaperRequest,
         openalex: OpenAlex,
         *,
         suggested_by: str | None = None,
@@ -129,7 +132,7 @@ class PaperService:
             raise PaperAlreadyAdded(f"The paper with DOI {paper.doi} is already in this project.")
         logger.info("project paper added", extra={"project_paper_id": paper.id})
 
-    def change(self, paper_id: str, changes: ProjectPaperChanges) -> ProjectPaper:
+    def change(self, paper_id: str, changes: UpdateProjectPaperRequest) -> ProjectPaper:
         """Link or unlink a paper to a research question if the version matches."""
         if "version" not in changes:
             raise PaperChanged("Include the current version to change this paper. Reload the page.")

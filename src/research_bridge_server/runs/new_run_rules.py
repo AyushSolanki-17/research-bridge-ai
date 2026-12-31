@@ -8,7 +8,11 @@ from typing import Any
 
 from research_bridge_server.runs.exceptions import RunInvalid
 from research_bridge_server.runs.models import NumberSource, RunState
-from research_bridge_server.runs.schemas import NewRun, NewRunFile, NewRunResult
+from research_bridge_server.runs.schemas import (
+    CreateRunFileRequest,
+    CreateRunRequest,
+    CreateRunResultRequest,
+)
 
 _ALLOWED_SOURCES = frozenset({NumberSource.TYPED_BY_PERSON, NumberSource.REPORTED_BY_AGENT})
 
@@ -52,7 +56,7 @@ class CheckedRun:
         }
 
 
-def check_new_run(new: NewRun) -> CheckedRun:
+def check_new_run(new: CreateRunRequest) -> CheckedRun:
     """Return the run ready to save. Raises RunInvalid."""
     ticket_id = new.get("ticket") or None
     experiment_id = new.get("experiment") or None
@@ -86,7 +90,7 @@ def check_new_run(new: NewRun) -> CheckedRun:
 
 
 def _check_results(
-    results: Sequence[NewRunResult], default_source: NumberSource
+    results: Sequence[CreateRunResultRequest], default_source: NumberSource
 ) -> tuple[CheckedResult, ...]:
     checked: dict[str, CheckedResult] = {}
     for result in results:
@@ -113,7 +117,7 @@ def _check_results(
     return tuple(checked.values())
 
 
-def _check_file(file: NewRunFile) -> dict[str, Any]:
+def _check_file(file: CreateRunFileRequest) -> dict[str, Any]:
     if int(file["size"]) < 0:
         raise RunInvalid(f"File {file['name']!r} cannot have a negative size.")
     return {key: file[key] for key in ("name", "size", "sha256", "place")}

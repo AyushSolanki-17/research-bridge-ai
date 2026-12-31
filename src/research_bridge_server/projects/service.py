@@ -21,8 +21,8 @@ from research_bridge_server.projects.models import Project, ProjectState
 from research_bridge_server.projects.purge import RECOVERY_DAYS
 from research_bridge_server.projects.repository import ProjectRepository
 from research_bridge_server.projects.schemas import (
-    NewProject,
-    ProjectChanges,
+    CreateProjectRequest,
+    UpdateProjectRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ class ProjectService:
             raise ProjectDeleted("This project is deleted. Restore it before making changes.")
         return project
 
-    def create(self, new: NewProject) -> Project:
+    def create(self, new: CreateProjectRequest) -> Project:
         """Add a project. Raises ShortNameTaken."""
         project = Project(id=str(uuid4()), **new)
         if not self._store.add(project, created_by=self._person.id, created_at=self._now):
@@ -69,7 +69,7 @@ class ProjectService:
         logger.info("project created", extra={"project_id": project.id})
         return project
 
-    def change(self, project_id: str, changes: ProjectChanges) -> Project:
+    def change(self, project_id: str, changes: UpdateProjectRequest) -> Project:
         """Change the name, goal, kind or uses_epics. Raises ProjectNotFound or 409."""
         current = self.lock(project_id)
         project = replace(current, **changes)

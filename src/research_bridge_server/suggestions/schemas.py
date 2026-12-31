@@ -1,11 +1,11 @@
-"""What a suggestion route receives and answers."""
+"""Requests and responses of suggestions."""
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind, SuggestionState
 
 
-class SuggestionAnswer(BaseModel):
+class SuggestionResponse(BaseModel):
     """Public shape of a suggestion."""
 
     id: str
@@ -21,7 +21,7 @@ class SuggestionAnswer(BaseModel):
     created_record_id: str | None
 
     @classmethod
-    def from_model(cls, item: Suggestion) -> "SuggestionAnswer":
+    def from_model(cls, item: Suggestion) -> "SuggestionResponse":
         """Build from a domain model."""
         return cls(
             id=item.id,
@@ -38,7 +38,7 @@ class SuggestionAnswer(BaseModel):
         )
 
 
-class AcceptSuggestionBody(BaseModel):
+class AcceptSuggestionRequest(BaseModel):
     """Input to accept a suggestion, optionally editing its text."""
 
     model_config = ConfigDict(extra="forbid")
@@ -46,7 +46,7 @@ class AcceptSuggestionBody(BaseModel):
     text: str | None = Field(default=None, max_length=10_000)
 
 
-class RefuseSuggestionBody(BaseModel):
+class RefuseSuggestionRequest(BaseModel):
     """Input to refuse a suggestion with a reason."""
 
     model_config = ConfigDict(extra="forbid")

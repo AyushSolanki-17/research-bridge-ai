@@ -3,15 +3,15 @@
 from fastapi import APIRouter, Depends, Request, Response
 
 from research_bridge_server.authentication.dependencies import ServerAccounts, password_accounts
-from research_bridge_server.authentication.schemas import PersonSummary, SessionAnswer
+from research_bridge_server.authentication.schemas import PersonSummaryResponse, SessionResponse
 from research_bridge_server.core.dependencies import CurrentPerson
 from research_bridge_server.invitations.dependencies import Invitations
 from research_bridge_server.invitations.schemas import (
-    AcceptInvitationInput,
-    CreatedInvitationAnswer,
-    InvitationAnswer,
-    InvitationInput,
-    OpenInvitationAnswer,
+    AcceptInvitationRequest,
+    CreatedInvitationResponse,
+    CreateInvitationRequest,
+    InvitationResponse,
+    OpenInvitationResponse,
 )
 from research_bridge_server.people.models import Role
 
@@ -21,22 +21,22 @@ router = APIRouter(
 
 
 @router.get("")
-def list_invitations(person: CurrentPerson, invitations: Invitations) -> list[InvitationAnswer]:
+def list_invitations(person: CurrentPerson, invitations: Invitations) -> list[InvitationResponse]:
     """List open invitations. Owner only."""
-    return [InvitationAnswer.of(item) for item in invitations.list_open(person)]
+    return [InvitationResponse.of(item) for item in invitations.list_open(person)]
 
 
 @router.post("", status_code=201)
 def create_invitation(
-    body: InvitationInput, request: Request, person: CurrentPerson, invitations: Invitations
-) -> CreatedInvitationAnswer:
+    body: CreateInvitationRequest, request: Request, person: CurrentPerson, invitations: Invitations
+) -> CreatedInvitationResponse:
     """Create a 7-day one-time invitation link. Owner only."""
     created = invitations.create(person, name=body.name, role=body.role)
     # Behind a proxy the request can show another address, so the configured one is used.
     public_address = request.app.state.public_address
     base_url = public_address.url if public_address else str(request.base_url).rstrip("/")
-    return CreatedInvitationAnswer(
-        **dict(InvitationAnswer.of(created.invitation)),
+    return CreatedInvitationResponse(
+        **dict(InvitationResponse.of(created.invitation)),
         token=created.token,
         link=f"{base_url}/invite/{created.token}",
     )
@@ -49,10 +49,10 @@ def cancel_invitation(invitation_id: str, person: CurrentPerson, invitations: In
 
 
 @router.get("/open/{token}")
-def open_invitation(token: str, invitations: Invitations) -> OpenInvitationAnswer:
+def open_invitation(token: str, invitations: Invitations) -> OpenInvitationResponse:
     """Check an invitation link before accepting it."""
     record = invitations.open(token)
-    return OpenInvitationAnswer(
+    return OpenInvitationResponse(
         name=record.name, role=Role(record.role), expires_at=record.expires_at
     )
 
@@ -60,14 +60,14 @@ def open_invitation(token: str, invitations: Invitations) -> OpenInvitationAnswe
 @router.post("/open/{token}", status_code=201)
 def accept_invitation(
     token: str,
-    body: AcceptInvitationInput,
+    body: AcceptInvitationRequest,
     response: Response,
     accounts: ServerAccounts,
     invitations: Invitations,
-) -> SessionAnswer:
+) -> SessionResponse:
     """Accept an invitation, create the account and sign in."""
     result = invitations.accept(token, email=body.email, password=body.password)
     accounts.set_session_cookie(response, result.session_token)
-    return SessionAnswer(
-        mode=accounts.mode, person=PersonSummary.of(result.person), needs_setup=False
+    return SessionResponse(
+        mode=accounts.mode, person=PersonSummaryResponse.of(result.person), needs_setup=False
     )

@@ -1,4 +1,4 @@
-"""What a connection route receives and answers."""
+"""Requests and responses of agent connections."""
 
 from datetime import datetime
 
@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from research_bridge_server.agent_connections.models import AgentConnection
 
 
-class CreateConnectionBody(BaseModel):
+class CreateConnectionRequest(BaseModel):
     """Input to create a new agent connection token."""
 
     model_config = ConfigDict(extra="forbid")
@@ -17,7 +17,7 @@ class CreateConnectionBody(BaseModel):
     expires_at: datetime
 
 
-class ConnectionAnswer(BaseModel):
+class ConnectionResponse(BaseModel):
     """An agent connection without its secret token."""
 
     id: str
@@ -29,7 +29,7 @@ class ConnectionAnswer(BaseModel):
     created_at: datetime
 
     @classmethod
-    def from_model(cls, item: AgentConnection) -> "ConnectionAnswer":
+    def from_model(cls, item: AgentConnection) -> "ConnectionResponse":
         """Build from a domain model."""
         return cls(
             id=item.id,
@@ -42,7 +42,7 @@ class ConnectionAnswer(BaseModel):
         )
 
 
-class CreatedConnectionAnswer(ConnectionAnswer):
+class CreatedConnectionResponse(ConnectionResponse):
     """Returned once when a connection is created; includes the bearer token."""
 
     token: str

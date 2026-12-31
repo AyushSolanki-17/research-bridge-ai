@@ -32,7 +32,7 @@ from research_bridge_server.runs.new_run_rules import (
 from research_bridge_server.runs.repository import RunRepository
 from research_bridge_server.runs.result_repository import ResultRepository
 from research_bridge_server.runs.run_reader import RunReader
-from research_bridge_server.runs.schemas import NewRun
+from research_bridge_server.runs.schemas import CreateRunRequest
 from research_bridge_server.runs.statistics import compute_comparison, downsample_series
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ class RunService:
         """Return what identifies the project's runs that came from table files."""
         return self._runs.import_fingerprints(project_id)
 
-    def create(self, project_id: str, new: NewRun) -> Run:
+    def create(self, project_id: str, new: CreateRunRequest) -> Run:
         """Save a run typed by a person. Raises RunInvalid or ProjectNotFound."""
         return self.find(self.create_all(project_id, [check_new_run(new)])[0])
 

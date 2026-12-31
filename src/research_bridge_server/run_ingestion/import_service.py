@@ -21,7 +21,7 @@ from research_bridge_server.run_ingestion.service import RunIngestion
 from research_bridge_server.runs.exceptions import RunInvalid
 from research_bridge_server.runs.models import NumberSource
 from research_bridge_server.runs.new_run_rules import CheckedRun, check_new_run
-from research_bridge_server.runs.schemas import NewRunResult
+from research_bridge_server.runs.schemas import CreateRunResultRequest
 from research_bridge_server.runs.service import RunService
 
 _TABLES: dict[str, Callable[[bytes], FileContent]] = {
@@ -129,9 +129,9 @@ class RunImportService:
 
 def _split_row(
     row: dict[str, Any], options: ImportOptions
-) -> tuple[dict[str, Any], list[NewRunResult]]:
+) -> tuple[dict[str, Any], list[CreateRunResultRequest]]:
     settings = {name: row[name] for name in options.setting_columns if name in row}
-    results: list[NewRunResult] = [
+    results: list[CreateRunResultRequest] = [
         {"name": name, "value": row[name], "source": NumberSource.TYPED_BY_PERSON}
         for name in options.result_columns
         if row.get(name) not in (None, "")
@@ -140,7 +140,10 @@ def _split_row(
 
 
 def _check_row(
-    options: ImportOptions, settings: dict[str, Any], results: list[NewRunResult], fingerprint: str
+    options: ImportOptions,
+    settings: dict[str, Any],
+    results: list[CreateRunResultRequest],
+    fingerprint: str,
 ) -> CheckedRun:
     return check_new_run(
         {
@@ -158,7 +161,7 @@ def _fingerprint(
     project_id: str,
     options: ImportOptions,
     settings: dict[str, Any],
-    results: list[NewRunResult],
+    results: list[CreateRunResultRequest],
 ) -> str:
     canonical = json.dumps(
         {

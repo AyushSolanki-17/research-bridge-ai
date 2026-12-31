@@ -10,7 +10,7 @@ One folder for each record, directly in the package: `tickets/`, `sprints/`. Som
 | File | Holds | Never |
 |---|---|---|
 | `router.py`, `tools.py` | Web routes, MCP tools: call one service method | Rules, SQL, building error answers |
-| `schemas.py` | `CreateTicketRequest`, `TicketResponse` | Rules |
+| `schemas.py` | All that comes in or goes out: `CreateTicketRequest`, `UpdateTicketRequest`, `TicketResponse` | Rules |
 | `service.py` | One method for each action | HTTP, SQL, creating its own repository |
 | `models.py` | Frozen dataclasses and their rules | Frameworks, database, clock |
 | `repository.py` | Queries, always limited to the organization | Decisions. It returns the record or `None` |

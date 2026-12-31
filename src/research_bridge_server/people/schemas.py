@@ -1,4 +1,4 @@
-"""What people send and see about the people of their organization."""
+"""Requests and responses of people."""
 
 from datetime import datetime
 
@@ -8,7 +8,7 @@ from research_bridge_server.core.schemas import STRICT
 from research_bridge_server.people.models import Member, Role
 
 
-class PersonAnswer(BaseModel):
+class PersonResponse(BaseModel):
     """A person in the organization. Email is visible only to owners."""
 
     id: str
@@ -19,7 +19,7 @@ class PersonAnswer(BaseModel):
     last_seen_at: datetime | None
 
     @classmethod
-    def of(cls, record: Member, *, show_email: bool) -> "PersonAnswer":
+    def of(cls, record: Member, *, show_email: bool) -> "PersonResponse":
         """Build a person answer, hiding email from non-owners."""
         return cls(
             id=record.id,
@@ -31,7 +31,7 @@ class PersonAnswer(BaseModel):
         )
 
 
-class RoleChangeInput(BaseModel):
+class ChangeRoleRequest(BaseModel):
     """Change a person's role."""
 
     model_config = STRICT

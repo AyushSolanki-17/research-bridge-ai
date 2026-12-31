@@ -9,7 +9,7 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.manuscripts.author_repository import AuthorRepository
 from research_bridge_server.manuscripts.exceptions import AuthorNotFound
 from research_bridge_server.manuscripts.models import Manuscript
-from research_bridge_server.manuscripts.schemas import AuthorChanges, NewAuthor
+from research_bridge_server.manuscripts.schemas import CreateAuthorRequest, UpdateAuthorRequest
 from research_bridge_server.manuscripts.service import ManuscriptService
 
 logger = logging.getLogger(__name__)
@@ -27,7 +27,7 @@ class AuthorService:
         self._store = AuthorRepository(connection, person.organization_id)
         self._manuscripts = manuscripts
 
-    def add(self, manuscript_id: str, new: NewAuthor) -> Manuscript:
+    def add(self, manuscript_id: str, new: CreateAuthorRequest) -> Manuscript:
         """Add an author to a manuscript. Never logs the author's name."""
         row = self._manuscripts.lock(manuscript_id)
         existing = self._store.of_manuscripts([manuscript_id]).get(manuscript_id, [])
@@ -45,7 +45,9 @@ class AuthorService:
         logger.info("manuscript author added", extra={"manuscript_id": manuscript_id})
         return self._manuscripts.record_change(manuscript_id)
 
-    def change(self, manuscript_id: str, author_id: str, changes: AuthorChanges) -> Manuscript:
+    def change(
+        self, manuscript_id: str, author_id: str, changes: UpdateAuthorRequest
+    ) -> Manuscript:
         """Update an author on a manuscript. Never logs the author's name."""
         self._manuscripts.lock(manuscript_id)
         if self._store.find_row(manuscript_id, author_id) is None:

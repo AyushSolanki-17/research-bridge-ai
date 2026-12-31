@@ -1,65 +1,36 @@
 """The web addresses of sprints."""
 
 from fastapi import APIRouter
-from pydantic import BaseModel
 
 from research_bridge_server.sprints.dependencies import Sprints
-from research_bridge_server.sprints.models import SprintOutlook, SprintStatus
-from research_bridge_server.sprints.schemas import NewSprint, SprintChanges
+from research_bridge_server.sprints.schemas import (
+    CreateSprintRequest,
+    SprintResponse,
+    UpdateSprintRequest,
+)
 
 router = APIRouter(prefix="/api", tags=["sprints"])
 
 
-class SprintAnswer(BaseModel):
-    """A sprint as the web app shows it."""
-
-    id: str
-    title: str
-    goal: str
-    order: int
-    status: SprintStatus
-    waiting_for: list[str]
-    needs: list[str]
-    column: int
-    ticket_count: int
-    done_count: int
-
-    @classmethod
-    def of(cls, outlook: SprintOutlook) -> "SprintAnswer":
-        """Build the answer."""
-        return cls(
-            id=outlook.sprint.id,
-            title=outlook.sprint.title,
-            goal=outlook.sprint.goal,
-            order=outlook.sprint.order,
-            status=outlook.status,
-            waiting_for=list(outlook.waiting_for),
-            needs=list(outlook.needs),
-            column=outlook.column,
-            ticket_count=outlook.ticket_count,
-            done_count=outlook.done_count,
-        )
-
-
 @router.get("/projects/{project_id}/sprints")
-def list_sprints(project_id: str, sprints: Sprints) -> list[SprintAnswer]:
+def list_sprints(project_id: str, sprints: Sprints) -> list[SprintResponse]:
     """Every sprint of a project, in order."""
-    return [SprintAnswer.of(outlook) for outlook in sprints.find_all(project_id)]
+    return [SprintResponse.of(outlook) for outlook in sprints.find_all(project_id)]
 
 
 @router.post("/projects/{project_id}/sprints", status_code=201)
-def create_sprint(project_id: str, new: NewSprint, sprints: Sprints) -> SprintAnswer:
+def create_sprint(project_id: str, new: CreateSprintRequest, sprints: Sprints) -> SprintResponse:
     """Add a sprint after the others."""
-    return SprintAnswer.of(sprints.create(project_id, new))
+    return SprintResponse.of(sprints.create(project_id, new))
 
 
 @router.get("/sprints/{sprint_id}")
-def show_sprint(sprint_id: str, sprints: Sprints) -> SprintAnswer:
+def show_sprint(sprint_id: str, sprints: Sprints) -> SprintResponse:
     """One sprint. Its tickets are at `/projects/{id}/tickets?sprint=`."""
-    return SprintAnswer.of(sprints.find(sprint_id))
+    return SprintResponse.of(sprints.find(sprint_id))
 
 
 @router.patch("/sprints/{sprint_id}")
-def change_sprint(sprint_id: str, changes: SprintChanges, sprints: Sprints) -> SprintAnswer:
+def change_sprint(sprint_id: str, changes: UpdateSprintRequest, sprints: Sprints) -> SprintResponse:
     """Change only the fields that are sent."""
-    return SprintAnswer.of(sprints.change(sprint_id, changes))
+    return SprintResponse.of(sprints.change(sprint_id, changes))

@@ -24,7 +24,7 @@ from research_bridge_server.epics.models import (
     compute_epic_state,
 )
 from research_bridge_server.epics.repository import EpicRepository
-from research_bridge_server.epics.schemas import EpicChanges, NewEpic
+from research_bridge_server.epics.schemas import CreateEpicRequest, UpdateEpicRequest
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.traceability.models import RecordKind, RecordSummary
@@ -75,7 +75,7 @@ class EpicService:
             )
         return self._build(project, [row])[0]
 
-    def create(self, project_id: str, new: NewEpic) -> Epic:
+    def create(self, project_id: str, new: CreateEpicRequest) -> Epic:
         """Create a new epic if epics are enabled on the project."""
         self._require_epics(project_id)
         epic_id = str(uuid4())
@@ -98,7 +98,7 @@ class EpicService:
         logger.info("epic created", extra={"epic_id": epic_id})
         return self.find(epic_id)
 
-    def change(self, epic_id: str, changes: EpicChanges) -> Epic:
+    def change(self, epic_id: str, changes: UpdateEpicRequest) -> Epic:
         """Update an epic if its version matches."""
         if "version" not in changes:
             raise EpicChanged("Include the current version to change this epic. Reload the page.")

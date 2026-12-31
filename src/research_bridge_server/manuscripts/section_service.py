@@ -10,7 +10,7 @@ from research_bridge_server.claims.service import ClaimService
 from research_bridge_server.core.identity import Person
 from research_bridge_server.manuscripts.exceptions import SectionNotFound
 from research_bridge_server.manuscripts.models import Manuscript, SectionState
-from research_bridge_server.manuscripts.schemas import NewSection, SectionChanges
+from research_bridge_server.manuscripts.schemas import CreateSectionRequest, UpdateSectionRequest
 from research_bridge_server.manuscripts.section_repository import SectionRepository
 from research_bridge_server.manuscripts.service import ManuscriptService
 from research_bridge_server.traceability.models import RecordKind
@@ -35,7 +35,7 @@ class SectionService:
         self._claims = claims
         self._links = links
 
-    def add(self, manuscript_id: str, new: NewSection) -> Manuscript:
+    def add(self, manuscript_id: str, new: CreateSectionRequest) -> Manuscript:
         """Add a section to a manuscript."""
         row = self._manuscripts.lock(manuscript_id)
         existing = self._store.of_manuscripts([manuscript_id]).get(manuscript_id, [])
@@ -55,7 +55,9 @@ class SectionService:
         logger.info("manuscript section added", extra={"manuscript_id": manuscript_id})
         return self._manuscripts.record_change(manuscript_id)
 
-    def change(self, manuscript_id: str, section_id: str, changes: SectionChanges) -> Manuscript:
+    def change(
+        self, manuscript_id: str, section_id: str, changes: UpdateSectionRequest
+    ) -> Manuscript:
         """Update a section and optionally replace its assigned claims."""
         row = self._manuscripts.lock(manuscript_id)
         if self._store.find_row(manuscript_id, section_id) is None:

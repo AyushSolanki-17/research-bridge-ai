@@ -4,9 +4,9 @@ from fastapi import APIRouter, Request, Response, status
 
 from research_bridge_server.agent_connections.dependencies import Connections
 from research_bridge_server.agent_connections.schemas import (
-    ConnectionAnswer,
-    CreateConnectionBody,
-    CreatedConnectionAnswer,
+    ConnectionResponse,
+    CreateConnectionRequest,
+    CreatedConnectionResponse,
 )
 from research_bridge_server.agent_connections.setup_text import SetupAgent, build_setup
 
@@ -34,19 +34,19 @@ def test_connection(connection_id: str, connections: Connections) -> dict[str, o
 
 
 @router.get("/agents/connections")
-def list_connections(connections: Connections) -> list[ConnectionAnswer]:
+def list_connections(connections: Connections) -> list[ConnectionResponse]:
     """List all agent connections for this organization."""
-    return [ConnectionAnswer.from_model(item) for item in connections.list_all()]
+    return [ConnectionResponse.from_model(item) for item in connections.list_all()]
 
 
 @router.post("/agents/connections", status_code=status.HTTP_201_CREATED)
 def create_connection(
-    body: CreateConnectionBody, connections: Connections
-) -> CreatedConnectionAnswer:
+    body: CreateConnectionRequest, connections: Connections
+) -> CreatedConnectionResponse:
     """Create a new agent connection token. The token is returned only once."""
     item, token = connections.create(body.name, body.project_ids, body.expires_at)
-    base = ConnectionAnswer.from_model(item)
-    return CreatedConnectionAnswer(**base.model_dump(), token=token)
+    base = ConnectionResponse.from_model(item)
+    return CreatedConnectionResponse(**base.model_dump(), token=token)
 
 
 @router.delete("/agents/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -17,7 +17,7 @@ from research_bridge_server.questions.exceptions import (
 )
 from research_bridge_server.questions.models import Question, QuestionState
 from research_bridge_server.questions.repository import QuestionRepository
-from research_bridge_server.questions.schemas import NewQuestion, QuestionChanges
+from research_bridge_server.questions.schemas import CreateQuestionRequest, UpdateQuestionRequest
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ class QuestionService:
             )
         return found
 
-    def create(self, project_id: str, new: NewQuestion) -> Question:
+    def create(self, project_id: str, new: CreateQuestionRequest) -> Question:
         """Add a research question to a project. Raises ProjectNotFound or PartTurnedOff."""
         self._require_research(project_id)
         question = Question(
@@ -71,7 +71,7 @@ class QuestionService:
         logger.info("research question created", extra={"question_id": question.id})
         return question
 
-    def change(self, question_id: str, changes: QuestionChanges) -> Question:
+    def change(self, question_id: str, changes: UpdateQuestionRequest) -> Question:
         """Change a research question if the version matches."""
         if "version" not in changes:
             raise QuestionChanged(

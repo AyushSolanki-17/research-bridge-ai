@@ -20,7 +20,7 @@ from research_bridge_server.tickets.graph import TicketGraph, end_of, is_shown
 from research_bridge_server.tickets.link_rules import require_valid_links
 from research_bridge_server.tickets.models import Priority, Side, Ticket, TicketNotice, TicketState
 from research_bridge_server.tickets.repository import TicketRepository
-from research_bridge_server.tickets.schemas import NewTicket, TicketChanges
+from research_bridge_server.tickets.schemas import CreateTicketRequest, UpdateTicketRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +98,7 @@ class TicketService:
         """Return what happened to a ticket, newest first. Find the ticket first."""
         return self._history.of_ticket(ticket_id)
 
-    def create(self, project_id: str, new: NewTicket) -> TicketInProject:
+    def create(self, project_id: str, new: CreateTicketRequest) -> TicketInProject:
         """Add a ticket at the end of To do.
 
         Raises ProjectNotFound, PartTurnedOff, LinkInvalid, SubtaskRefused or CircleRefused.
@@ -126,7 +126,7 @@ class TicketService:
         self._editor.add(ticket)
         return self._editor.show(ticket.id, project)
 
-    def change(self, ticket_id: str, changes: TicketChanges) -> TicketInProject:
+    def change(self, ticket_id: str, changes: UpdateTicketRequest) -> TicketInProject:
         """Change the fields that are sent.
 
         Raises TicketNotFound, TicketChangedMeanwhile, PartTurnedOff, ChecksMissing, LinkInvalid,
@@ -162,7 +162,7 @@ class TicketService:
         return self._editor.graph_of(self._projects.find(project_id)).has_sprint(sprint_id)
 
     def _epic_titles(
-        self, project: Project, ticket: Ticket, changes: TicketChanges
+        self, project: Project, ticket: Ticket, changes: UpdateTicketRequest
     ) -> dict[str, str]:
         """Return the project's epic titles, after checking a new epic for the ticket."""
         titles = self._tickets.epic_titles(project.id)
@@ -182,14 +182,16 @@ def _without_repeats(ids: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(ids))
 
 
-def _changed_needs(changes: TicketChanges, ticket: Ticket, graph: TicketGraph) -> tuple[str, ...]:
+def _changed_needs(
+    changes: UpdateTicketRequest, ticket: Ticket, graph: TicketGraph
+) -> tuple[str, ...]:
     """The person cannot see hidden needs, so a new list must not remove them."""
     if "needs" not in changes:
         return ticket.needs
     return _without_repeats([*changes["needs"], *graph.hidden_needs_of(ticket)])
 
 
-def _changed_parent(changes: TicketChanges, ticket: Ticket, graph: TicketGraph) -> str | None:
+def _changed_parent(changes: UpdateTicketRequest, ticket: Ticket, graph: TicketGraph) -> str | None:
     """As with needs: removing a parent that is hidden was not the person's intention."""
     parent_id = changes.get("parent_id", ticket.parent_id)
     if parent_id is None and graph.parent_of(ticket) is None:

@@ -6,15 +6,17 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response
 
 from research_bridge_server.projects.dependencies import Projects
-from research_bridge_server.runs.answers import (
-    RunAnswer,
-    RunComparisonAnswer,
-    RunEventAnswer,
-    SeriesPointAnswer,
-)
+from research_bridge_server.runs.comparison_schemas import RunComparisonResponse
 from research_bridge_server.runs.dependencies import Runs
 from research_bridge_server.runs.notebook import build_notebook
-from research_bridge_server.runs.schemas import CorrectResult, InvalidateRun, NewRun
+from research_bridge_server.runs.schemas import (
+    CorrectResultRequest,
+    CreateRunRequest,
+    InvalidateRunRequest,
+    RunEventResponse,
+    RunResponse,
+    SeriesPointResponse,
+)
 
 router = APIRouter(prefix="/api", tags=["runs"])
 
@@ -26,10 +28,10 @@ def list_runs(
     experiment: str | None = None,
     ticket: str | None = None,
     state: str | None = None,
-) -> list[RunAnswer]:
+) -> list[RunResponse]:
     """List runs of a project with optional filters."""
     return [
-        RunAnswer.of(run)
+        RunResponse.of(run)
         for run in runs.list_all(
             project_id,
             experiment_id=experiment,
@@ -40,9 +42,9 @@ def list_runs(
 
 
 @router.post("/projects/{project_id}/runs", status_code=201)
-def create_run(project_id: str, new: NewRun, runs: Runs) -> RunAnswer:
+def create_run(project_id: str, new: CreateRunRequest, runs: Runs) -> RunResponse:
     """Record a run typed by a person."""
-    return RunAnswer.of(runs.create(project_id, new))
+    return RunResponse.of(runs.create(project_id, new))
 
 
 @router.get("/projects/{project_id}/runs/compare")
@@ -50,16 +52,16 @@ def compare_runs(
     project_id: str,
     runs: Runs,
     ids: Annotated[str, Query(description="Comma-separated run IDs")] = "",
-) -> RunComparisonAnswer:
+) -> RunComparisonResponse:
     """Compare runs as rows, results as columns, and differing settings."""
     run_ids = [item.strip() for item in ids.split(",") if item.strip()]
-    return RunComparisonAnswer.of(runs.compare(project_id, run_ids))
+    return RunComparisonResponse.of(runs.compare(project_id, run_ids))
 
 
 @router.get("/runs/{run_id}")
-def show_run(run_id: str, runs: Runs) -> RunAnswer:
+def show_run(run_id: str, runs: Runs) -> RunResponse:
     """Return one run with its results, files, and warnings."""
-    return RunAnswer.of(runs.find(run_id))
+    return RunResponse.of(runs.find(run_id))
 
 
 @router.get("/runs/{run_id}/events")
@@ -68,27 +70,29 @@ def list_run_events(
     runs: Runs,
     after: int | None = None,
     kind: str | None = None,
-) -> list[RunEventAnswer]:
+) -> list[RunEventResponse]:
     """Return ordered events for a run."""
-    return [RunEventAnswer.of(event) for event in runs.list_events(run_id, after=after, kind=kind)]
+    return [
+        RunEventResponse.of(event) for event in runs.list_events(run_id, after=after, kind=kind)
+    ]
 
 
 @router.get("/runs/{run_id}/series")
-def run_series(run_id: str, name: str, runs: Runs) -> list[SeriesPointAnswer]:
+def run_series(run_id: str, name: str, runs: Runs) -> list[SeriesPointResponse]:
     """Return at most 1,000 points for one metric name."""
-    return [SeriesPointAnswer.of(point) for point in runs.series(run_id, name)]
+    return [SeriesPointResponse.of(point) for point in runs.series(run_id, name)]
 
 
 @router.post("/runs/{run_id}/correct")
-def correct_result(run_id: str, body: CorrectResult, runs: Runs) -> RunAnswer:
+def correct_result(run_id: str, body: CorrectResultRequest, runs: Runs) -> RunResponse:
     """Add a correction version to a result with a reason."""
-    return RunAnswer.of(runs.correct(run_id, body["result"], body["value"], body["reason"]))
+    return RunResponse.of(runs.correct(run_id, body["result"], body["value"], body["reason"]))
 
 
 @router.post("/runs/{run_id}/invalidate")
-def invalidate_run(run_id: str, body: InvalidateRun, runs: Runs) -> RunAnswer:
+def invalidate_run(run_id: str, body: InvalidateRunRequest, runs: Runs) -> RunResponse:
     """Mark a run as not_valid with a reason."""
-    return RunAnswer.of(runs.invalidate(run_id, body["reason"]))
+    return RunResponse.of(runs.invalidate(run_id, body["reason"]))
 
 
 @router.get("/projects/{project_id}/notebook")
