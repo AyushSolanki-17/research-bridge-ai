@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Column, Connection, MetaData, Table, Text, and_, func, or_, select
 
+from research_bridge_server.agents.service import link_run_to_task
 from research_bridge_server.database.connection import transaction
 from research_bridge_server.dependencies import current_time
 from research_bridge_server.error_answers import error_answer
@@ -436,7 +437,17 @@ def _ensure_run_exists(  # noqa: PLR0911
             "created_at": context.now,
         }
     )
+    _link_to_task(connection, context.organization_id, project_id, event)
     return project_id, None
+
+
+def _link_to_task(
+    connection: Connection, organization_id: str, project_id: str, event: dict[str, Any]
+) -> None:
+    """List the run under the agent's task that the script names, if it names one."""
+    task_id = event.get("task_id")
+    if isinstance(task_id, str) and task_id:
+        link_run_to_task(connection, organization_id, project_id, task_id, str(event["run_id"]))
 
 
 def _apply_event_side_effects(

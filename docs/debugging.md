@@ -53,3 +53,5 @@ The server writes no log lines of its own, and errors have no request ID.
 | `Multiple head revisions` | Two branches added a migration after the same one | Point your `down_revision` at the newest migration on `main` |
 | Every request hangs, also `/api/health` | An `async` route waited for a database lock on the event loop | Restart. Lock in a thread, and never hold a lock across a slow `await` |
 | `Refusing to upgrade the main database from a Git worktree` | `make start` or `make db` was run inside a worktree | Use `make try` (isolated database and port 8100+) and `make try-clean` when done |
+| Every request hangs after several Accept clicks | An `async` route waited for a row lock on the event loop | Keep routes that lock rows as plain `def` |
+| An agent gets 403 "Script keys can only send runs" | A new path takes Bearer tokens but the request gate does not know it | Add it to `_AGENT_PATHS` in `requests.py` |

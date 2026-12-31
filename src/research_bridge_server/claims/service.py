@@ -237,6 +237,7 @@ class ClaimService:
             proofs=tuple(proofs),
             version=row.version,
             suggested_by=row.suggested_by,
+            created_at=row.created_at,
         )
 
     def _inspect_proof(

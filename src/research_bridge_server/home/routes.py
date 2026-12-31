@@ -2,17 +2,20 @@
 
 from collections.abc import Sequence
 from datetime import date, datetime
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from research_bridge_server.agents.routes import Agents
-from research_bridge_server.claims.models import Claim
+from research_bridge_server.claims.models import Claim, ClaimState
 from research_bridge_server.claims.routes import Claims
 from research_bridge_server.dependencies import CurrentTime
-from research_bridge_server.home.service import HomeItem, HomeService, ItemKind
+from research_bridge_server.home.service import HomeItem, HomeService, ItemKind, Waiting
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.routes import Projects
+from research_bridge_server.runs.models import Run
+from research_bridge_server.runs.routes import Runs
 from research_bridge_server.suggestions.routes import Suggestions
 from research_bridge_server.tickets.routes import Tickets
 
@@ -47,57 +50,51 @@ class HomeAnswer(BaseModel):
     recent: list[HomeItemAnswer]
 
 
-@router.get("/decisions")
-def list_decisions(
+def waiting_for_person(
     projects: Projects,
-    tickets: Tickets,
     agents: Agents,
     suggestions: Suggestions,
     claims: Claims,
+    runs: Runs,
     now: CurrentTime,
+) -> Waiting:
+    """Collect what agents, claims and runs have waiting."""
+    return Waiting(
+        agent_questions=agents.list_open_question_notices(),
+        suggestions=suggestions.list_pending(),
+        flagged_claims=_flagged_claims(projects, claims, now),
+        quiet_runs=_quiet_runs(projects, runs),
+    )
+
+
+type WaitingItems = Annotated[Waiting, Depends(waiting_for_person)]
+
+
+@router.get("/decisions")
+def list_decisions(
+    projects: Projects, tickets: Tickets, waiting: WaitingItems, now: CurrentTime
 ) -> list[HomeItemAnswer]:
     """Everything waiting for this person, oldest first."""
-    questions = agents.list_open_question_notices()
-    pending = suggestions.list_pending()
-    flagged = _flagged_claims(projects, claims, now)
-    home = HomeService(
-        projects,
-        tickets,
-        now.date(),
-        agent_questions=questions,
-        suggestions=pending,
-        flagged_claims=flagged,
-    ).show()
+    home = HomeService(projects, tickets, now.date(), waiting).show()
     return _answers(home.needs_decision)
 
 
 @router.get("")
 def show_home(
-    projects: Projects,
-    tickets: Tickets,
-    agents: Agents,
-    suggestions: Suggestions,
-    claims: Claims,
-    now: CurrentTime,
+    projects: Projects, tickets: Tickets, waiting: WaitingItems, now: CurrentTime
 ) -> HomeAnswer:
     """What needs a decision, is blocked, is due, and changed last."""
-    questions = agents.list_open_question_notices()
-    pending = suggestions.list_pending()
-    flagged = _flagged_claims(projects, claims, now)
-    home = HomeService(
-        projects,
-        tickets,
-        now.date(),
-        agent_questions=questions,
-        suggestions=pending,
-        flagged_claims=flagged,
-    ).show()
+    home = HomeService(projects, tickets, now.date(), waiting).show()
     return HomeAnswer(
         needs_decision=_answers(home.needs_decision),
         blocked=_answers(home.blocked),
         due=_answers(home.due),
         recent=_answers(home.recent),
     )
+
+
+def _quiet_runs(projects: Projects, runs: Runs) -> list[Run]:
+    return [run for project in projects.list_all() for run in runs.list_quiet(project.id)]
 
 
 def _flagged_claims(
@@ -108,9 +105,8 @@ def _flagged_claims(
         if Part.RESEARCH not in project.parts:
             continue
         for claim in claims.list_all(project.id):
-            if claim.flags:
-                latest = max((p.checked_at for p in claim.proofs), default=now)
-                result.append((claim, latest))
+            if claim.flags and claim.state is not ClaimState.WITHDRAWN:
+                result.append((claim, claim.created_at or now))
     return result
 
 

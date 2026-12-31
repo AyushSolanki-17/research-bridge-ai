@@ -99,6 +99,17 @@ class RunService:
             runs = [run for run in runs if run.state.value == state]
         return runs
 
+    def list_quiet(self, project_id: str) -> Sequence[Run]:
+        """Return the running runs without news. Only those are loaded in full."""
+        self._projects.find(project_id)
+        quiet = [
+            row
+            for row in self._store.list_run_rows(project_id)
+            if effective_state(RunState(row.state), row.last_signal_at, self._now)
+            is RunState.NO_NEWS
+        ]
+        return self._build_runs(quiet)
+
     def find(self, run_id: str) -> Run:
         """Return one run with its results, files, and computed warnings."""
         row = self._store.find_run_row(run_id)

@@ -13,12 +13,12 @@ The server keeps script keys in [keys/](../../src/research_bridge_server/keys/).
   - `GET /api/projects/{project_id}/script-keys`
   - `POST /api/projects/{project_id}/script-keys` (returns `secret` once)
   - `DELETE /api/script-keys/{key_id}`
-- [requests.py](../../src/research_bridge_server/requests.py) rejects any `Authorization: Bearer` request on routes other than `POST /api/otlp/v1/logs` with `403`, and rejects requests over 5 MB with `413`.
+- [requests.py](../../src/research_bridge_server/requests.py) rejects any `Authorization: Bearer` request on routes other than `POST /api/otlp/v1/logs` (and `/mcp`, which checks [agent tokens](connect-an-agent.md) itself) with `403`, and rejects requests over 5 MB with `413`.
 
 ## Rules and limits
 
 - Only the SHA-256 hash is stored; the raw key is returned once on creation and never logged.
-- A script key works only on `POST /api/otlp/v1/logs` and only for the project that owns it. Every other route answers `403`.
+- A script key works only on `POST /api/otlp/v1/logs` and only for the project that owns it. Every other route answers `403`, and `/mcp` answers `401`.
 - Default expiration is 90 days; the person can pick another date on or after today.
 - Cancelled or expired keys are refused immediately.
 - Limits per key: 600 requests per minute (`429`), 5 MB per request (`413`), and 2 million events per run (`429`/`413`).

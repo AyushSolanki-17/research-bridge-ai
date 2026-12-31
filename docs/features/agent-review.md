@@ -16,8 +16,8 @@ comment that the next agent reads first.
 - `read_task` returns `latest_comment` (newest first), earlier `comments`, `answers`, and
   `reports` from previous attempts.
 - `GET /api/home/decisions` returns everything waiting for the person (reviews, open agent
-  questions, pending suggestions, and flagged claims), ordered oldest first. Runs without news
-  are omitted until run tracking is added.
+  questions, pending suggestions, flagged claims that are not withdrawn, and runs without news),
+  ordered oldest first. A claim is dated by when it was made.
 
 ## Rules and limits
 
@@ -25,7 +25,10 @@ comment that the next agent reads first.
   this computer could call `POST /api/tickets/{id}/review`. Use server mode when untrusted
   programs or people share access.
 - Agents have no MCP tool to call `review` or mark a ticket Done.
-- A stale `version` is refused with HTTP 409.
+- A stale `version` is refused with HTTP 409, and so is a decision on a ticket that is not in
+  Review.
+- A warning also names a run of the latest attempt that is marked not valid.
+- A question of an attempt that was given back or taken back is no longer listed.
 
 ## Checks
 

@@ -9,6 +9,7 @@ from research_bridge_server.agents.models import OpenQuestionNotice
 from research_bridge_server.claims.models import Claim
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
+from research_bridge_server.runs.models import Run
 from research_bridge_server.suggestions.models import Suggestion
 from research_bridge_server.tickets.history import RecentChange
 from research_bridge_server.tickets.models import TicketNotice, TicketState
@@ -25,6 +26,7 @@ class ItemKind(StrEnum):
     QUESTION = "question"
     SUGGESTION = "suggestion"
     FLAGGED_CLAIM = "flagged_claim"
+    QUIET_RUN = "quiet_run"
     BLOCKED = "blocked"
     MILESTONE = "milestone"
     CHANGE = "change"
@@ -52,6 +54,16 @@ class Home:
     recent: Sequence[HomeItem]
 
 
+@dataclass(frozen=True, slots=True)
+class Waiting:
+    """What other areas say is waiting for the person."""
+
+    agent_questions: Sequence[OpenQuestionNotice] = ()
+    suggestions: Sequence[Suggestion] = ()
+    flagged_claims: Sequence[tuple[Claim, datetime]] = ()
+    quiet_runs: Sequence[Run] = ()
+
+
 class HomeService:
     """The home page of one person."""
 
@@ -60,16 +72,12 @@ class HomeService:
         projects: ProjectService,
         tickets: TicketService,
         today: date,
-        agent_questions: Sequence[OpenQuestionNotice] = (),
-        suggestions: Sequence[Suggestion] = (),
-        flagged_claims: Sequence[tuple[Claim, datetime]] = (),
+        waiting: Waiting | None = None,
     ) -> None:
         self._projects = projects
         self._tickets = tickets
         self._today = today
-        self._agent_questions = agent_questions
-        self._suggestions = suggestions
-        self._flagged_claims = flagged_claims
+        self._waiting = waiting or Waiting()
 
     def show(self) -> Home:
         """Return what waits for the person, across every project. The oldest comes first."""
@@ -87,18 +95,23 @@ class HomeService:
         ]
         needs_decision.extend(
             _question_item(projects, question)
-            for question in self._agent_questions
+            for question in self._waiting.agent_questions
             if question.project_id in projects
         )
         needs_decision.extend(
             _suggestion_item(projects, suggestion)
-            for suggestion in self._suggestions
+            for suggestion in self._waiting.suggestions
             if suggestion.project_id in projects
         )
         needs_decision.extend(
             _flagged_claim_item(projects, claim, flagged_at)
-            for claim, flagged_at in self._flagged_claims
+            for claim, flagged_at in self._waiting.flagged_claims
             if claim.project_id in projects
+        )
+        needs_decision.extend(
+            _quiet_run_item(projects, run)
+            for run in self._waiting.quiet_runs
+            if run.project_id in projects
         )
         needs_decision.sort(key=lambda item: item.date)
         return Home(
@@ -169,3 +182,14 @@ def _flagged_claim_item(
     project = projects[claim.project_id]
     reasons = ", ".join(flag.value.replace("_", " ") for flag in claim.flags)
     return HomeItem(ItemKind.FLAGGED_CLAIM, project, claim.text, reasons, flagged_at)
+
+
+def _quiet_run_item(projects: Mapping[str, Project], run: Run) -> HomeItem:
+    return HomeItem(
+        ItemKind.QUIET_RUN,
+        projects[run.project_id],
+        f"Run {run.number}",
+        "No news from this run for more than 10 minutes.",
+        run.last_signal_at,
+        run.ticket,
+    )

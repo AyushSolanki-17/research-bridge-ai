@@ -24,7 +24,10 @@ any existing record.
 ## Rules and limits
 
 - Accepting a suggestion creates a normal record with the person as author and names the agent as
-  its source.
+  its source: in a question's scope, in a decision's reason, and in `suggested_by` of a claim or a
+  paper. The web app does not show `suggested_by` yet.
+- Only the agent that holds the task can suggest, with its `attempt_id`.
+- A suggestion can be decided once, also when Accept is pressed many times.
 - A suggested paper's DOI is syntax-checked on suggest and looked up in OpenAlex **only** when the
   person accepts it.
 - Agents never receive a PDF or its path, private notes, or answers from runs.

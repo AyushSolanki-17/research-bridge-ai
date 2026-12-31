@@ -1,5 +1,6 @@
 """Rules of the agent queue that protect the person's work and each agent's own task."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -299,3 +300,58 @@ def test_removing_a_person_ends_their_agent_tokens(server_app, owner):  # noqa: 
 
     connections = owner.get("/api/agents/connections").json()
     assert connections[0]["revoked_at"] is not None
+
+
+async def test_a_scripts_run_is_listed_under_the_task_and_quiet_runs_wait_for_the_person(
+    app, client, clock
+):
+    work = Work(client, kind="engineering")
+    ticket = work.add()
+    task = _queue_ticket(client, work, ticket)
+    start = {
+        "run_id": "run-of-a-script",
+        "number": 1,
+        "kind": "start",
+        "target": ticket["key"],
+        "task_id": task["id"],
+    }
+    record = {"body": {"stringValue": json.dumps(start)}}
+
+    async with app.state.mcp.mcp.session_manager.run(), mcp_session(app) as session:
+        await _take(session, task["id"])
+        key = client.post(f"{work.path}/script-keys", json={"name": "k"}).json()["secret"]
+        sent = client.post(
+            "/api/otlp/v1/logs",
+            json={"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert sent.status_code == 200, sent.text
+        assert _task(client, task["id"])["attempts"][0]["runs"] == ["run-of-a-script"]
+
+        clock.pass_days(1)
+        kinds = [item["kind"] for item in client.get("/api/home/decisions").json()]
+        assert "quiet_run" in kinds
+
+        await _report(session, task["id"])
+    client.post("/api/runs/run-of-a-script/invalidate", json={"reason": "Wrong data"})
+    body = {"decision": "approve", "version": work.show(ticket)["version"]}
+    answer = client.post(f"/api/tickets/{ticket['id']}/review", json=body).json()
+    assert any("not valid" in warning for warning in answer["warnings"])
+
+
+def test_flagged_claims_are_ordered_by_age_and_withdrawn_ones_are_left_out(client, clock):
+    work = Work(client, kind="research")
+    claims = f"{work.path}/claims"
+    old = client.post(claims, json={"text": "Old claim"}).json()
+    clock.pass_days(2)
+    client.post(claims, json={"text": "New claim"})
+
+    titles = [item["title"] for item in client.get("/api/home/decisions").json()]
+    assert titles == ["Old claim", "New claim"]
+    dates = [item["date"] for item in client.get("/api/home/decisions").json()]
+    assert dates[0] < dates[1]
+
+    change = {"state": "withdrawn", "version": old["version"]}
+    assert client.patch(f"/api/claims/{old['id']}", json=change).status_code == 200
+    titles = [item["title"] for item in client.get("/api/home/decisions").json()]
+    assert titles == ["New claim"]

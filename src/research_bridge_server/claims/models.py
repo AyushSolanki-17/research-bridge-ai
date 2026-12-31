@@ -101,6 +101,7 @@ class Claim:
     version: int
     suggested_by: str | None = None
     """The agent that suggested it. The person who accepted it is its author."""
+    created_at: datetime | None = None
 
 
 MAX_QUOTE_WORDS = 75

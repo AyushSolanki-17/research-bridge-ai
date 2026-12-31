@@ -46,6 +46,9 @@ from research_bridge_server.errors import InputInvalid
 from research_bridge_server.projects.errors import PartTurnedOff, ProjectNotFound
 from research_bridge_server.projects.models import Project, ProjectState
 from research_bridge_server.projects.service import ProjectService
+from research_bridge_server.runs.errors import RunNotFound
+from research_bridge_server.runs.models import RunState
+from research_bridge_server.runs.service import RunService
 from research_bridge_server.tickets.comments import CommentStore, TicketComment
 from research_bridge_server.tickets.errors import MoveRefused
 from research_bridge_server.tickets.models import Ticket, TicketState
@@ -73,6 +76,19 @@ def revoke_connections_made_by(
 ) -> None:
     """Cancel the agent tokens of a person who loses access to the organization."""
     AgentStore(connection, organization_id).revoke_connections_by(person_id, now)
+
+
+def link_run_to_task(
+    connection: Connection, organization_id: str, project_id: str, task_id: str, run_id: str
+) -> None:
+    """List a run that a script sent under the attempt that holds its task.
+
+    A task that is unknown, in another project or not held is left alone: the run is still saved.
+    """
+    store = AgentStore(connection, organization_id)
+    task = store.find_task(task_id, for_update=True)
+    if task is not None and task.project_id == project_id:
+        store.append_runs_to_active_attempt(task.id, [run_id])
 
 
 def follow_board_move(
@@ -124,6 +140,7 @@ class AgentService:
         self._comments = CommentStore(connection, person.organization_id)
         self._projects = ProjectService(connection, person, now)
         self._tickets = TicketService(connection, person, now, self._projects)
+        self._runs = RunService(connection, person, now, self._projects)
         self._person = person
         self._now = now
         self._allowed_project_ids = allowed_project_ids
@@ -424,6 +441,7 @@ class AgentService:
             "file_warnings": list(row.file_warnings),
             "attachments": list(row.attachments),
             "limits": row.limits,
+            "run_environment": {"RESEARCH_BRIDGE_TASK": row.id},
             "latest_comment": comments[0].text if comments else None,
             "comments": earlier_comments,
             "reports": reports,
@@ -537,11 +555,23 @@ class AgentService:
         attempts = self._store.list_attempts(task_id)
         if attempts:
             latest = attempts[-1]
+            warnings.extend(self._run_warnings(latest.runs))
             failed = [c.name for c in latest.checks if c.result is CheckResult.FAILED]
             if failed:
                 warnings.append(f"Failed checks reported: {', '.join(failed)}.")
             elif not latest.checks and not latest.no_checks_reason:
                 warnings.append("No checks were reported for the latest attempt.")
+        return warnings
+
+    def _run_warnings(self, run_ids: Sequence[str]) -> list[str]:
+        warnings: list[str] = []
+        for run_id in run_ids:
+            try:
+                run = self._runs.find(run_id)
+            except RunNotFound:
+                continue
+            if run.state is RunState.NOT_VALID:
+                warnings.append(f"Run {run.number} of this work is marked not valid.")
         return warnings
 
     def _apply_review_to_task(self, row: AgentTaskRow, decision: str, comment: str) -> str:
