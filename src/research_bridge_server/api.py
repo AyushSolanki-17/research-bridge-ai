@@ -11,6 +11,7 @@ from research_bridge_server.database.connection import open_engine, transaction
 from research_bridge_server.database.in_use import server_runs
 from research_bridge_server.error_answers import add_error_answers
 from research_bridge_server.home.routes import router as home
+from research_bridge_server.library.routes import router as library
 from research_bridge_server.papers.openalex import OpenAlexError
 from research_bridge_server.papers.routes import lifespan as open_openalex
 from research_bridge_server.papers.routes import openalex_error
@@ -49,7 +50,7 @@ def create_app(environment: Mapping[str, str] = os.environ) -> FastAPI:
             connection.execute(text("SELECT 1"))
         return {"status": "ok", "database": "ok"}
 
-    for router in (papers, home, projects, tickets, sprints, research):
+    for router in (papers, home, projects, tickets, sprints, research, library):
         app.include_router(router)
     if settings.web_folder:
         add_web_app(app, settings.web_folder)

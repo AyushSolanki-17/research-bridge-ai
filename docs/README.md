@@ -20,6 +20,7 @@ Start here to find how anything works.
 | [Saved answers](features/saved-answers.md) | Working |
 | [Projects](features/projects.md) | Working |
 | [Research records](features/research-records.md) | Working |
+| [Project papers and notes](features/project-papers.md) | Working |
 | [Tickets and sprints](features/tickets.md) | Working |
 | [Home page](features/home.md) | Working |
 | [Run the workspace](features/personal-mode.md) | Working, one person, no sign-in |

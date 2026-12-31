@@ -58,6 +58,7 @@ class Paper(PaperSummary):
 
     abstract: str | None
     open_url: str | None
+    licence: str | None
     reference_ids: list[str]
 
 
@@ -177,10 +178,12 @@ class OpenAlex:
         path = f"/works/doi:{paper_id}" if is_doi else f"/works/{paper_id.upper()}"
         work = await self._get(path, {"select": f"{LIST_FIELDS},{DETAIL_FIELDS}"})
         open_copy = work.get("best_oa_location") or {}
+        place = work.get("primary_location") or {}
         paper: Paper = {
             **to_paper(work, now_iso()),
             "abstract": abstract(work.get("abstract_inverted_index")),
             "open_url": open_copy.get("pdf_url") or open_copy.get("landing_page_url"),
+            "licence": open_copy.get("license") or place.get("license") or None,
             "reference_ids": reference_ids(work),
         }
         await self.cache.put(key, paper)
