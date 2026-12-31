@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 
 from research_bridge_server.accounts.auth import Accounts, LocalAccounts, PasswordAccounts
+from research_bridge_server.accounts.people_routes import router as people_router
 from research_bridge_server.accounts.person import current_person
 from research_bridge_server.accounts.routes import router as accounts_router
 from research_bridge_server.accounts.service import ensure_setup_code
@@ -65,6 +66,7 @@ def create_app(
         return {"status": "ok", "database": "ok"}
 
     app.include_router(accounts_router)
+    app.include_router(people_router)
     for router in (papers, home, projects, tickets, sprints):
         app.include_router(router, dependencies=signed_in)
     if settings.web_folder:
