@@ -24,6 +24,9 @@ from research_bridge_server.library.inputs import (
 )
 from research_bridge_server.library.models import PaperNote, ProjectPaper
 from research_bridge_server.library.store import LibraryStore
+from research_bridge_server.links.errors import RecordHasLinks
+from research_bridge_server.links.models import RecordKind
+from research_bridge_server.links.store import has_links
 from research_bridge_server.papers.openalex import DOI, OpenAlex
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
@@ -45,6 +48,8 @@ class LibraryService:
         research: ResearchService,
     ) -> None:
         self._store = LibraryStore(connection, person.organization_id)
+        self._connection = connection
+        self._organization_id = person.organization_id
         self._person = person
         self._now = now
         self._projects = projects
@@ -143,6 +148,10 @@ class LibraryService:
         if current is None:
             raise PaperNotFound("There is no such paper. It may be in another organization.")
         self._require_research(current.project_id)
+        if has_links(self._connection, self._organization_id, RecordKind.PAPER, paper_id):
+            raise RecordHasLinks(
+                "This paper is linked to other records. Remove its links before deleting it."
+            )
         if current.note_count > 0 and not with_notes:
             noun = "note" if current.note_count == 1 else "notes"
             raise PaperHasNotes(
