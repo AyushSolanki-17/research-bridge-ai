@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import Column, Connection, MetaData, Table, Text, and_, func, or_, select
 
@@ -27,6 +28,11 @@ from research_bridge_server.keys.models import (
     extract_bearer_token,
 )
 from research_bridge_server.keys.service import verify_script_key
+from research_bridge_server.runs.errors import (
+    ProjectNotReceiving,
+    RunHasTooManyEvents,
+    ScriptKeyForOtherProject,
+)
 from research_bridge_server.runs.models import NumberSource
 from research_bridge_server.runs.scoring import (
     RecountScope,
@@ -102,7 +108,6 @@ class IngestSummary:
     accepted: int
     duplicates: int
     errors: tuple[str, ...]
-    status_code: int = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,7 +308,6 @@ def _resolve_target(
     connection: Connection,
     organization_id: str,
     target: str,
-    allowed_project_id: str | None,
 ) -> tuple[str, str | None, str | None] | None:
     """Resolve a ticket key (e.g. LDM-13), ticket ID, or experiment ID."""
     clean = target.strip()
@@ -312,8 +316,6 @@ def _resolve_target(
     ticket_row = _find_ticket_by_id_or_key(connection, organization_id, clean)
     if ticket_row is not None:
         proj_id, ticket_id = ticket_row
-        if allowed_project_id is not None and proj_id != allowed_project_id:
-            return ("__forbidden__", None, None)
         experiment_id = _find_experiment_for_ticket(connection, organization_id, proj_id, ticket_id)
         return proj_id, ticket_id, experiment_id
     exp_row = connection.execute(
@@ -322,10 +324,7 @@ def _resolve_target(
         .where(_experiments.c.id == clean)
     ).first()
     if exp_row is not None:
-        proj_id = str(exp_row.project_id)
-        if allowed_project_id is not None and proj_id != allowed_project_id:
-            return ("__forbidden__", None, None)
-        return proj_id, None, str(exp_row.id)
+        return str(exp_row.project_id), None, str(exp_row.id)
     return None
 
 
@@ -381,7 +380,16 @@ def _time_of_event(event: dict[str, Any], now: datetime) -> datetime:
     return min(_event_time(event, now), now)
 
 
-def _ensure_run_exists(  # noqa: PLR0911
+def _require_receiving(connection: Connection, context: IngestContext, project_id: str) -> None:
+    if context.allowed_project_id is not None and project_id != context.allowed_project_id:
+        raise ScriptKeyForOtherProject("This script key cannot send runs to another project.")
+    if not _project_is_active(connection, context.organization_id, project_id):
+        raise ProjectNotReceiving(
+            "This project is archived or deleted and cannot receive new runs."
+        )
+
+
+def _ensure_run_exists(
     connection: Connection,
     store: RunStore,
     event: dict[str, Any],
@@ -392,25 +400,17 @@ def _ensure_run_exists(  # noqa: PLR0911
     existing = store.find_run_row(run_id)
     if existing is not None:
         proj_id = str(existing.project_id)
-        if context.allowed_project_id is not None and proj_id != context.allowed_project_id:
-            return None, "forbidden"
-        if not _project_is_active(connection, context.organization_id, proj_id):
-            return None, "archived"
+        _require_receiving(connection, context, proj_id)
         return proj_id, None
 
     target = str(event.get("target", "")).strip()
     if not target:
         return None, f"Event {event['number']} for unknown run {run_id} has no target."
-    resolved = _resolve_target(
-        connection, context.organization_id, target, context.allowed_project_id
-    )
+    resolved = _resolve_target(connection, context.organization_id, target)
     if resolved is None:
         return None, f"Target {target!r} was not found."
-    if resolved[0] == "__forbidden__":
-        return None, "forbidden"
     project_id, ticket_id, experiment_id = resolved
-    if not _project_is_active(connection, context.organization_id, project_id):
-        return None, "archived"
+    _require_receiving(connection, context, project_id)
 
     store.add_run(
         {
@@ -551,10 +551,14 @@ def _record_result_event(
     return name
 
 
-def ingest_events(  # noqa: C901, PLR0915
+def ingest_events(  # noqa: PLR0915
     connection: Connection, context: IngestContext, events: Sequence[dict[str, Any]]
 ) -> IngestSummary:
-    """Ingest normalized run events idempotently using (run_id, number) uniqueness."""
+    """Save run events. An event that is already there is counted, not saved again.
+
+    Raises ScriptKeyForOtherProject, ProjectNotReceiving or RunHasTooManyEvents. The caller's
+    transaction must then undo the events before it.
+    """
     organization_id = context.organization_id
     now = context.now
     store = RunStore(connection, organization_id)
@@ -575,20 +579,6 @@ def ingest_events(  # noqa: C901, PLR0915
         at = _event_time(event, now)
 
         project_id, err = _ensure_run_exists(connection, store, event, context)
-        if err == "forbidden":
-            return IngestSummary(
-                accepted=accepted,
-                duplicates=duplicates,
-                errors=("This script key cannot send runs to another project.",),
-                status_code=403,
-            )
-        if err == "archived":
-            return IngestSummary(
-                accepted=accepted,
-                duplicates=duplicates,
-                errors=("This project is archived or deleted and cannot receive new runs.",),
-                status_code=409,
-            )
         if project_id is None:
             errors.append(err or f"Event {number} could not be saved.")
             continue
@@ -604,14 +594,8 @@ def ingest_events(  # noqa: C901, PLR0915
                 or 0
             )
         if count >= MAX_EVENTS_PER_RUN:
-            return IngestSummary(
-                accepted=accepted,
-                duplicates=duplicates,
-                errors=(
-                    "This run reached the 2,000,000 event limit. "
-                    "Log less often or start a new run.",
-                ),
-                status_code=429,
+            raise RunHasTooManyEvents(
+                "This run reached the 2,000,000 event limit. Log less often or start a new run."
             )
 
         raw_val = event.get("value")
@@ -712,7 +696,12 @@ def _decode_request_body(body: bytes) -> dict[str, Any] | JSONResponse:
 @router.post(RECEIVING_PATH)
 async def receive_otlp_logs(request: Request) -> JSONResponse:
     """Receive run events encoded as OTLP/HTTP JSON."""
-    payload = _decode_request_body(await request.body())
+    # In a thread: saving a large batch must not stop every other request.
+    return await run_in_threadpool(_receive, request, await request.body())
+
+
+def _receive(request: Request, body: bytes) -> JSONResponse:
+    payload = _decode_request_body(body)
     if isinstance(payload, JSONResponse):
         return payload
 
@@ -733,8 +722,6 @@ async def receive_otlp_logs(request: Request) -> JSONResponse:
         context = IngestContext(organization_id, allowed_project_id, now, created_by)
         summary = ingest_events(connection, context, events)
     all_errors = list(parse_errors) + list(summary.errors)
-    if summary.status_code != 200:  # noqa: PLR2004
-        return error_answer(summary.status_code, " ".join(all_errors))
     return JSONResponse(
         {
             "accepted": summary.accepted,

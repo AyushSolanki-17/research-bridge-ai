@@ -40,6 +40,7 @@ from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
 from research_bridge_server.research.routes import router as research
+from research_bridge_server.runs.import_routes import router as run_imports
 from research_bridge_server.runs.receive import router as run_receive
 from research_bridge_server.runs.routes import router as runs
 from research_bridge_server.settings import AppMode, read_settings
@@ -165,6 +166,7 @@ def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
         epics,
         links,
         runs,
+        run_imports,
         script_keys,
         agents,
         suggestions,

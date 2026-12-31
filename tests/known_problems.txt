@@ -19,10 +19,10 @@ file-too-long claims/service.py 301
 file-too-long manuscripts/service.py 363
 file-too-long mcp/server.py 439
 file-too-long research/store.py 302
-file-too-long runs/imports.py 419
+file-too-long runs/imports.py 390
 file-too-long runs/models.py 356
-file-too-long runs/receive.py 745
-file-too-long runs/routes.py 447
+file-too-long runs/receive.py 732
+file-too-long runs/routes.py 405
 file-too-long runs/scoring.py 638
 file-too-long runs/service.py 446
 file-too-long runs/store.py 488
@@ -51,9 +51,9 @@ function-too-long runs/imports.py::_import_tabular 70
 function-too-long runs/models.py::compute_comparison 47
 function-too-long runs/notebook.py::build_notebook 152
 function-too-long runs/receive.py::_apply_event_side_effects 43
-function-too-long runs/receive.py::_ensure_run_exists 58
+function-too-long runs/receive.py::_ensure_run_exists 50
 function-too-long runs/receive.py::_record_result_event 54
-function-too-long runs/receive.py::ingest_events 95
+function-too-long runs/receive.py::ingest_events 79
 function-too-long runs/scoring.py::_save_recount_version 48
 function-too-long runs/scoring.py::record_predictions_and_recount 69
 function-too-long runs/scoring.py::recount_run_answers 89
@@ -118,8 +118,7 @@ repeated-table run_result_version 2
 repeated-table sprints 2
 repeated-table tickets 7
 size-rule-silenced mcp/server.py 1
-size-rule-silenced runs/receive.py 6
-size-rule-silenced runs/routes.py 1
+size-rule-silenced runs/receive.py 5
 size-rule-silenced runs/scoring.py 1
 vague-name home/__init__.py 1
 vague-name home/routes.py 1
@@ -127,5 +126,4 @@ vague-name home/service.py 1
 web-outside-router accounts/auth.py 1
 web-outside-router accounts/person.py 1
 web-outside-router mcp/server.py 1
-web-outside-router runs/imports.py 1
 web-outside-router runs/receive.py 1

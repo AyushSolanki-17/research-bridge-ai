@@ -10,16 +10,14 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from email.parser import BytesParser
-from email.policy import default as email_policy
 from pathlib import PurePosixPath
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from fastapi import Request
 from sqlalchemy import Connection
 
 from research_bridge_server.accounts.person import Person
+from research_bridge_server.errors import ProductError
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.runs.errors import RunInvalid
 from research_bridge_server.runs.inputs import NewRun, NewRunResult
@@ -55,35 +53,6 @@ class ImportOptions:
     experiment: str | None = None
     setting_columns: tuple[str, ...] = ()
     result_columns: tuple[str, ...] = ()
-
-
-async def read_uploaded_file(request: Request, fallback_name: str = "") -> tuple[str, bytes]:
-    """Read filename and raw bytes from multipart/form-data or raw request body."""
-    content_type = request.headers.get("content-type", "")
-    body = await request.body()
-    if content_type.lower().startswith("multipart/form-data"):
-        parsed = _extract_multipart_file(content_type, body)
-        if parsed is not None:
-            return parsed
-        raise RunInvalid("Include one file in the multipart request.")
-    filename = fallback_name.strip() or request.headers.get("x-filename", "").strip()
-    if not filename:
-        raise RunInvalid("Include the filename query parameter or X-Filename header.")
-    return filename, body
-
-
-def _extract_multipart_file(content_type: str, body: bytes) -> tuple[str, bytes] | None:
-    raw = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1") + body
-    message = BytesParser(policy=email_policy).parsebytes(raw)
-    if not message.is_multipart():
-        return None
-    for part in message.iter_parts():
-        filename = part.get_filename()
-        if filename:
-            payload = part.get_payload(decode=True)
-            if isinstance(payload, bytes):
-                return filename, payload
-    return None
 
 
 def _decode_utf8_text(data: bytes) -> str:
@@ -219,9 +188,11 @@ def _import_rbrun(scope: ImportScope, data: bytes, options: ImportOptions) -> di
         scope.person.organization_id, scope.project_id, scope.now, scope.person.id
     )
     for line_no, event in numbered_events:
-        summary = ingest_events(scope.connection, context, [event])
-        if summary.status_code != 200:  # noqa: PLR2004
-            errors.append({"line": line_no, "message": " ".join(summary.errors)})
+        try:
+            summary = ingest_events(scope.connection, context, [event])
+        except ProductError as error:
+            # Raised before this event is saved, so the lines around it stay correct.
+            errors.append({"line": line_no, "message": str(error)})
             continue
         accepted += summary.accepted
         already += summary.duplicates

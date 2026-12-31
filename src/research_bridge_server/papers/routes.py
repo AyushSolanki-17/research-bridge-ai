@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as UrlPath
 from fastapi.responses import FileResponse, JSONResponse
 
+from research_bridge_server.error_answers import error_answer
 from research_bridge_server.papers.cache import FileCache
 from research_bridge_server.papers.citation_map import (
     DEFAULT_PAPERS,
@@ -62,7 +63,7 @@ Papers = Annotated[OpenAlex, Depends(get_openalex)]
 @app.exception_handler(OpenAlexError)
 async def openalex_error(_request: Request, error: OpenAlexError) -> JSONResponse:
     """Turn a failure in OpenAlex into an answer the web app can show."""
-    return JSONResponse({"detail": str(error)}, error.status)
+    return error_answer(error.status, str(error))
 
 
 router = APIRouter(prefix="/api", tags=["papers"])

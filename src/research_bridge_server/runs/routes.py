@@ -4,17 +4,11 @@ import json
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.projects.routes import Projects
-from research_bridge_server.runs.imports import (
-    ImportOptions,
-    ImportScope,
-    import_run_file,
-    read_uploaded_file,
-)
 from research_bridge_server.runs.inputs import CorrectResult, InvalidateRun, NewRun
 from research_bridge_server.runs.models import (
     NumberSource,
@@ -390,42 +384,6 @@ def remove_run_answers(
     runs.find(run_id)
     delete_run_answers(transaction, person.organization_id, run_id)
     return Response(status_code=204)
-
-
-@router.post("/projects/{project_id}/runs/import")
-async def import_runs(  # noqa: PLR0913, PLR0917
-    project_id: str,
-    request: Request,
-    transaction: RequestTransaction,
-    person: CurrentPerson,
-    now: CurrentTime,
-    projects: Projects,
-    runs: Runs,
-    preview: bool = False,
-    filename: str = "",
-    ticket: str | None = None,
-    experiment: str | None = None,
-    settings: str = "",
-    results: str = "",
-) -> dict[str, Any]:
-    """Import one .rbrun, .jsonl, or .csv run file into a project."""
-    name, data = await read_uploaded_file(request, fallback_name=filename)
-    scope = ImportScope(
-        connection=transaction,
-        person=person,
-        project_id=project_id,
-        now=now,
-        projects=projects,
-        runs=runs,
-    )
-    options = ImportOptions(
-        preview=preview,
-        ticket=ticket or None,
-        experiment=experiment or None,
-        setting_columns=tuple(c.strip() for c in settings.split(",") if c.strip()),
-        result_columns=tuple(c.strip() for c in results.split(",") if c.strip()),
-    )
-    return import_run_file(scope, name, data, options)
 
 
 @router.get("/projects/{project_id}/notebook")
