@@ -25,6 +25,14 @@ _QUERIES: tuple[str, ...] = (
     " WHERE organization_id = :org AND project_id = :project AND kind = 'paper'",
     "SELECT 'claim', claim_id, 'section', section_id, '', NULL, '' FROM manuscript_section_claims"
     " WHERE organization_id = :org AND project_id = :project",
+    "SELECT 'experiment', experiment_id, 'run', id, '', created_at, created_by FROM run"
+    " WHERE organization_id = :org AND project_id = :project AND experiment_id IS NOT NULL",
+    "SELECT 'ticket', ticket_id, 'run', id, '', created_at, created_by FROM run"
+    " WHERE organization_id = :org AND project_id = :project AND ticket_id IS NOT NULL",
+    "SELECT 'run', r.run_id, 'claim', p.claim_id, p.meaning, p.created_at, p.created_by"
+    " FROM claim_proofs p JOIN run_result r"
+    " ON r.organization_id = p.organization_id AND r.id = p.target_id"
+    " WHERE p.organization_id = :org AND p.project_id = :project AND p.kind = 'run'",
 )
 
 

@@ -11,7 +11,6 @@ from research_bridge_server.claims.models import (
     Claim,
     ClaimFlag,
     ClaimState,
-    NoRunsProvider,
     Proof,
     ProofKind,
     ProofMeaning,
@@ -23,6 +22,7 @@ from research_bridge_server.library.routes import Library
 from research_bridge_server.links.models import RecordKind
 from research_bridge_server.links.routes import Links, TraceAnswer, TraceStepAnswer
 from research_bridge_server.projects.routes import Projects
+from research_bridge_server.runs.provider import DatabaseResultProvider
 
 router = APIRouter(prefix="/api", tags=["claims"])
 
@@ -81,9 +81,9 @@ class ClaimAnswer(BaseModel):
         )
 
 
-def get_result_provider() -> ResultProvider:
-    """Provide run results for claim proofs. Tests and later modules replace this."""
-    return NoRunsProvider()
+def get_result_provider(transaction: RequestTransaction) -> ResultProvider:
+    """Provide run results for claim proofs. Tests may replace this."""
+    return DatabaseResultProvider(transaction)
 
 
 type Results = Annotated[ResultProvider, Depends(get_result_provider)]
