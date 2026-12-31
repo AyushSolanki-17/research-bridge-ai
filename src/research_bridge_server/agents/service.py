@@ -29,6 +29,7 @@ from research_bridge_server.agents.models import (
     AgentTask,
     AgentTaskRow,
     AttemptStatus,
+    CheckResult,
     OpenQuestionNotice,
     TaskState,
     TaskTicketSummary,
@@ -39,6 +40,7 @@ from research_bridge_server.agents.store import AgentStore, find_connection_by_t
 from research_bridge_server.errors import InputInvalid
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
+from research_bridge_server.tickets.comments import CommentStore, TicketComment
 from research_bridge_server.tickets.errors import MoveRefused
 from research_bridge_server.tickets.models import Ticket, TicketState
 from research_bridge_server.tickets.service import TicketFilter, TicketService
@@ -96,6 +98,7 @@ class AgentService:
         connection_id: str | None = None,
     ) -> None:
         self._store = AgentStore(connection, person.organization_id)
+        self._comments = CommentStore(connection, person.organization_id)
         self._projects = ProjectService(connection, person, now)
         self._tickets = TicketService(connection, person, now, self._projects)
         self._person = person
@@ -306,8 +309,25 @@ class AgentService:
         self._touch_if_holder(row)
         on_board = self._tickets.find(row.ticket_id)
         ticket = on_board.ticket
+        comments = self._comments.list_for_ticket(ticket.id)
         history = self._tickets.history_of(ticket.id)
-        latest_comment = history[0].text if history else None
+        attempts = self._store.list_attempts(row.id)
+        latest_comment = comments[0].text if comments else (history[0].text if history else None)
+        earlier_comments = [
+            {"id": c.id, "text": c.text, "kind": c.kind, "created_at": c.created_at.isoformat()}
+            for c in comments[1:]
+        ]
+        reports = [
+            {
+                "attempt_id": a.id,
+                "agent": a.agent_name,
+                "model": a.agent_model,
+                "status": a.status.value,
+                "summary": a.summary,
+            }
+            for a in attempts
+            if a.summary
+        ]
         left_out: list[str] = ["other tickets", "unrelated history", "other projects"]
         if len(history) > 1:
             left_out.append(f"{len(history) - 1} earlier history lines")
@@ -324,9 +344,103 @@ class AgentService:
             "attachments": list(row.attachments),
             "limits": row.limits,
             "latest_comment": latest_comment,
+            "comments": earlier_comments,
+            "reports": reports,
             "left_out": left_out,
             "answers": answers,
         }
+
+    def list_comments(self, ticket_id: str) -> list[TicketComment]:
+        """List comments on a ticket, newest first."""
+        self._tickets.find(ticket_id)
+        return self._comments.list_for_ticket(ticket_id)
+
+    def add_comment(self, ticket_id: str, text: str, kind: str = "comment") -> TicketComment:
+        """Add a person's comment to a ticket."""
+        cleaned = _check_text(text, "Comment", required=True)
+        on_board = self._tickets.find(ticket_id)
+        return self._comments.add(
+            project_id=on_board.ticket.project_id,
+            ticket_id=ticket_id,
+            author_id=self._person.id,
+            text=cleaned,
+            now=self._now,
+            kind=kind,
+        )
+
+    def review_ticket(
+        self, ticket_id: str, *, decision: str, version: int, comment: str = ""
+    ) -> dict[str, object]:
+        """Let a person approve (Done) or send back (requeue) a ticket in Review."""
+        if decision not in {"approve", "send_back"}:
+            raise InputInvalid("decision must be 'approve' or 'send_back'.")
+        cleaned_comment = _check_text(comment, "Comment", required=(decision == "send_back"))
+        on_board = self._tickets.find(ticket_id)
+        target_state = TicketState.DONE if decision == "approve" else TicketState.IN_PROGRESS
+        moved = self._tickets.move(ticket_id, {"to": target_state, "version": version})
+        if cleaned_comment:
+            self._comments.add(
+                project_id=on_board.ticket.project_id,
+                ticket_id=ticket_id,
+                author_id=self._person.id,
+                text=cleaned_comment,
+                now=self._now,
+                kind=decision,
+            )
+        task_row = self._store.find_latest_task_for_ticket(ticket_id)
+        warnings: list[str] = []
+        new_task_state: str | None = None
+        if task_row is not None:
+            warnings = self._review_warnings(task_row.id)
+            new_task_state = self._apply_review_to_task(task_row, decision, cleaned_comment)
+        return {
+            "ticket_id": moved.ticket.id,
+            "ticket_state": moved.ticket.state.value,
+            "version": moved.ticket.version,
+            "task_state": new_task_state,
+            "warnings": warnings,
+        }
+
+    def _review_warnings(self, task_id: str) -> list[str]:
+        warnings: list[str] = []
+        questions = self._store.list_questions(task_id)
+        open_count = sum(1 for q in questions if q.answered_at is None)
+        if open_count:
+            warnings.append(f"{open_count} open agent question(s) are unanswered.")
+        attempts = self._store.list_attempts(task_id)
+        if attempts:
+            latest = attempts[-1]
+            failed = [c.name for c in latest.checks if c.result is CheckResult.FAILED]
+            if failed:
+                warnings.append(f"Failed checks reported: {', '.join(failed)}.")
+            elif not latest.checks and not latest.no_checks_reason:
+                warnings.append("No checks were reported for the latest attempt.")
+        return warnings
+
+    def _apply_review_to_task(self, row: AgentTaskRow, decision: str, comment: str) -> str:
+        if decision == "approve":
+            self._store.close_active_attempt(row.id, AttemptStatus.APPROVED, self._now)
+            self._store.update_latest_attempt_status(row.id, AttemptStatus.APPROVED)
+            self._store.update_task(
+                row.id,
+                state=TaskState.APPROVED,
+                last_word=comment[:300] or "Approved by person.",
+            )
+            return TaskState.APPROVED.value
+        self._store.close_active_attempt(
+            row.id, AttemptStatus.SENT_BACK, self._now, summary=comment
+        )
+        self._store.update_latest_attempt_status(row.id, AttemptStatus.SENT_BACK)
+        self._store.update_task(
+            row.id,
+            state=TaskState.QUEUED,
+            agent_name=None,
+            agent_model=None,
+            agent_computer=None,
+            connection_id=None,
+            last_word=f"Sent back: {comment[:250]}",
+        )
+        return TaskState.QUEUED.value
 
     def add_progress(
         self, task_id: str, note: str, *, runs: Sequence[str] = ()

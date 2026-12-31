@@ -16,6 +16,7 @@ from research_bridge_server.agents.models import (
     TaskState,
     TaskTicketSummary,
 )
+from research_bridge_server.tickets.comments import TicketComment
 
 
 class CreateConnectionBody(BaseModel):
@@ -78,6 +79,47 @@ class CreateTasksBody(BaseModel):
         if bool(self.ticket_id) == bool(self.sprint_id):
             raise ValueError("Provide either ticket_id or sprint_id, not both.")
         return self
+
+
+class ReviewTicketBody(BaseModel):
+    """Person decision on a ticket in Review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: str
+    comment: str = Field(default="", max_length=10_000)
+    version: int
+
+
+class AddCommentBody(BaseModel):
+    """Input to add a comment to a ticket."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=10_000)
+
+
+class CommentAnswer(BaseModel):
+    """One comment on a ticket."""
+
+    id: str
+    ticket_id: str
+    author_id: str
+    text: str
+    kind: str
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, item: TicketComment) -> "CommentAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=item.id,
+            ticket_id=item.ticket_id,
+            author_id=item.author_id,
+            text=item.text,
+            kind=item.kind,
+            created_at=item.created_at,
+        )
 
 
 class AnswerQuestionBody(BaseModel):

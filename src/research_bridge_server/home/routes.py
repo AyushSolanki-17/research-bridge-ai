@@ -43,6 +43,16 @@ class HomeAnswer(BaseModel):
     recent: list[HomeItemAnswer]
 
 
+@router.get("/decisions")
+def list_decisions(
+    projects: Projects, tickets: Tickets, agents: Agents, now: CurrentTime
+) -> list[HomeItemAnswer]:
+    """Everything waiting for this person, oldest first."""
+    questions = agents.list_open_question_notices()
+    home = HomeService(projects, tickets, now.date(), agent_questions=questions).show()
+    return _answers(home.needs_decision)
+
+
 @router.get("")
 def show_home(projects: Projects, tickets: Tickets, agents: Agents, now: CurrentTime) -> HomeAnswer:
     """What needs a decision, is blocked, is due, and changed last."""

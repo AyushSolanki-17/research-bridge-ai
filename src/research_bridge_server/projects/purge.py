@@ -35,6 +35,7 @@ PROJECT_TABLES: tuple[str, ...] = (
     "agent_activity",
     "agent_attempts",
     "agent_tasks",
+    "ticket_comments",
     "ticket_history",
     "ticket_needs",
     "tickets",

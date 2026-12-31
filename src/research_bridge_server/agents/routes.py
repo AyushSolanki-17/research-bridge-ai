@@ -6,13 +6,16 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from research_bridge_server.agents.inputs import (
+    AddCommentBody,
     AgentActivityAnswer,
     AnswerQuestionBody,
     AttemptAnswer,
+    CommentAnswer,
     ConnectionAnswer,
     CreateConnectionBody,
     CreatedConnectionAnswer,
     CreateTasksBody,
+    ReviewTicketBody,
     TaskAnswer,
     TicketWorkAnswer,
 )
@@ -57,6 +60,26 @@ def create_tasks(project_id: str, body: CreateTasksBody, agents: Agents) -> list
         project_id, ticket_id=body.ticket_id, sprint_id=body.sprint_id, options=opts
     )
     return [TaskAnswer.from_model(task) for task in created]
+
+
+@router.post("/tickets/{ticket_id}/review")
+def review_ticket(ticket_id: str, body: ReviewTicketBody, agents: Agents) -> dict[str, object]:
+    """Approve a ticket (moves to Done) or send it back to the queue with a comment."""
+    return agents.review_ticket(
+        ticket_id, decision=body.decision, version=body.version, comment=body.comment
+    )
+
+
+@router.get("/tickets/{ticket_id}/comments")
+def list_ticket_comments(ticket_id: str, agents: Agents) -> list[CommentAnswer]:
+    """List comments on a ticket, newest first."""
+    return [CommentAnswer.from_model(item) for item in agents.list_comments(ticket_id)]
+
+
+@router.post("/tickets/{ticket_id}/comments", status_code=status.HTTP_201_CREATED)
+def add_ticket_comment(ticket_id: str, body: AddCommentBody, agents: Agents) -> CommentAnswer:
+    """Add a person's comment to a ticket."""
+    return CommentAnswer.from_model(agents.add_comment(ticket_id, body.text))
 
 
 @router.get("/tickets/{ticket_id}/work")

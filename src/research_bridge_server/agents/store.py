@@ -276,6 +276,41 @@ class AgentStore:
         )
         return [_to_task(row) for row in rows]
 
+    def find_latest_task_for_ticket(self, ticket_id: str) -> AgentTaskRow | None:
+        """Find the newest task for a ticket within this organization."""
+        row = (
+            self._conn.execute(
+                select(TASKS)
+                .where(
+                    TASKS.c.organization_id == self._org,
+                    TASKS.c.ticket_id == ticket_id,
+                )
+                .order_by(TASKS.c.created_at.desc())
+            )
+            .mappings()
+            .first()
+        )
+        return _to_task(row) if row else None
+
+    def update_latest_attempt_status(self, task_id: str, status: AttemptStatus) -> None:
+        """Update the status of the most recent attempt for a task."""
+        latest = (
+            self._conn.execute(
+                select(ATTEMPTS.c.id)
+                .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.task_id == task_id)
+                .order_by(ATTEMPTS.c.started_at.desc())
+            )
+            .mappings()
+            .first()
+        )
+        if latest is None:
+            return
+        self._conn.execute(
+            update(ATTEMPTS)
+            .where(ATTEMPTS.c.organization_id == self._org, ATTEMPTS.c.id == str(latest["id"]))
+            .values(status=status.value)
+        )
+
     def has_open_task_for_ticket(self, ticket_id: str) -> bool:
         """Whether there is already a non-approved task for this ticket."""
         row = self._conn.execute(
