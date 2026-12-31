@@ -58,7 +58,8 @@ uv add git+https://github.com/AyushSolanki-17/research-bridge-ai.git
 import asyncio
 
 import httpx
-from research_bridge import FileCache, OpenAlex
+from research_bridge_server.papers.cache import FileCache
+from research_bridge_server.papers.openalex import OpenAlex
 
 
 async def main():
