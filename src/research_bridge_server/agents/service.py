@@ -114,6 +114,10 @@ class AgentService:
         cleaned_name = name.strip()
         if not cleaned_name:
             raise InputInvalid("Give the agent connection a name.")
+        if expires_at.tzinfo is None or expires_at.utcoffset() is None:
+            raise InputInvalid(
+                "The connection end date must include a timezone offset (for example, ending in Z)."
+            )
         if expires_at <= self._now:
             raise InputInvalid("The connection end date must be in the future.")
         unique_projects = tuple(dict.fromkeys(project_ids))
