@@ -8,7 +8,7 @@ export DATABASE_URL ?= $(MAIN_DATABASE_URL)
 TRY_DB := $(shell python3 -c "import pathlib, re; p = pathlib.Path.cwd(); name = p.parent.name if p.parent.parent.name == '.worktrees' else p.name; slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_'); print(('try_' + slug)[:63])")
 TRY_DATABASE_URL := postgresql://research_bridge:local-only@127.0.0.1:5433/$(TRY_DB)
 
-.PHONY: help setup start try try-clean db db-server backup restore migration reset-password check-connection check fix
+.PHONY: help setup start try try-clean db db-server backup restore migration reset-password check-connection connect check fix
 
 start: db ## Start the server on port 8000. Needs Docker
 	APP_MODE=personal uv run python -m research_bridge_server --reload
@@ -51,6 +51,11 @@ reset-password: ## Print a one-time password reset link: make reset-password ema
 
 check-connection: ## Check whether PUBLIC_URL answers properly from outside
 	uv run python -m research_bridge_server.connection_check "$(PUBLIC_URL)"
+
+connect: ## Add or remove MCP settings in a code folder: make connect repo=/path project=LDM [url=...] [remove=1]
+	@test -n "$(repo)" || { echo 'Name the folder: make connect repo=/path project=LDM'; exit 1; }
+	@test -n "$(project)" || { echo 'Name the project: make connect repo=/path project=LDM'; exit 1; }
+	uv run python -m research_bridge_server.agents.setup_text --repo "$(repo)" --project "$(project)" $(if $(url),--url "$(url)",) $(if $(filter 1,$(remove)),--remove,)
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'

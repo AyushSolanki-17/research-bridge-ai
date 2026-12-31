@@ -31,6 +31,11 @@ Start here to find how anything works.
 | [Epics](features/epics.md) | Working |
 | [Tickets and sprints](features/tickets.md) | Working |
 | [Home page](features/home.md) | Working |
+| [Agent queue](features/agent-queue.md) | Working |
+| [Connect an agent](features/connect-an-agent.md) | Working |
+| [Record of agent work](features/agent-work.md) | Working |
+| [Approve or send back](features/agent-review.md) | Working |
+| [Research tools for agents](features/agent-suggestions.md) | Working |
 | [Run the workspace](features/personal-mode.md) | Working, one person, no sign-in |
 | [Server mode and sign-in](features/server-mode.md) | Working, shared server with passwords and invitations |
 | [Database](features/database.md) | Working |

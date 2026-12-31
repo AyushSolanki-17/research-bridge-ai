@@ -23,6 +23,8 @@ Address and script key are resolved in this order:
 2. Environment variables `RESEARCH_BRIDGE_URL` and `RESEARCH_BRIDGE_KEY`
 3. `~/.research-bridge/config.json` with `{"url": "...", "key": "..."}`
 
+If `RESEARCH_BRIDGE_TASK` holds the ID of an agent's task, the run is listed under that task.
+
 Without an address, runs are written safely to `~/.research-bridge/runs/<run>/` only.
 
 ## How it stays out of the way

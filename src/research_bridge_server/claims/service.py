@@ -74,7 +74,7 @@ class ClaimService:
         proof_rows = self._store.proof_rows_for_claims([row.id]).get(row.id, [])
         return self._build_claim(row, proof_rows)
 
-    def create(self, project_id: str, new: NewClaim) -> Claim:
+    def create(self, project_id: str, new: NewClaim, *, suggested_by: str | None = None) -> Claim:
         """Add a claim to a project."""
         self._require_research(project_id)
         question_id = new.get("question_id")
@@ -91,6 +91,7 @@ class ClaimService:
                 "version": 1,
                 "created_by": self._person.id,
                 "created_at": self._now,
+                "suggested_by": suggested_by,
             }
         )
         logger.info("claim created", extra={"claim_id": claim_id})
@@ -235,6 +236,8 @@ class ClaimService:
             flags=ordered_flags,
             proofs=tuple(proofs),
             version=row.version,
+            suggested_by=row.suggested_by,
+            created_at=row.created_at,
         )
 
     def _inspect_proof(

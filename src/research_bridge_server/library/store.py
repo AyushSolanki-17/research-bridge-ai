@@ -47,6 +47,7 @@ _project_papers = Table(
     Column("added_at", DateTime(timezone=True)),
     Column("version", Integer),
     Column("retracted", Boolean),
+    Column("suggested_by", Text),
 )
 
 _paper_notes = Table(
@@ -126,6 +127,7 @@ class LibraryStore:
                 question_id=paper.question_id,
                 added_at=paper.added_at,
                 retracted=paper.retracted,
+                suggested_by=paper.suggested_by,
                 version=paper.version,
             )
             .on_conflict_do_nothing(index_elements=["project_id", "doi"])
@@ -236,6 +238,7 @@ def _to_paper(row: Row[tuple[Any, ...]], note_count: int) -> ProjectPaper:
         added_at=row.added_at,
         version=row.version,
         retracted=bool(row.retracted),
+        suggested_by=row.suggested_by,
     )
 
 

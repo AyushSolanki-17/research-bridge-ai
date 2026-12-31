@@ -1,11 +1,11 @@
 """The web addresses of tickets."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from research_bridge_server.accounts.store import AccountsStore
@@ -77,6 +77,21 @@ def ticket_service(
 type Tickets = Annotated[TicketService, Depends(ticket_service)]
 
 
+def move_event(
+    request: Request, transaction: RequestTransaction, person: CurrentPerson, now: CurrentTime
+) -> Callable[[str], None]:
+    """Event: tell the areas that follow a person's move, without depending on them."""
+
+    def announce(ticket_id: str) -> None:
+        for follow in request.app.state.after_ticket_move:
+            follow(transaction, person, now, ticket_id)
+
+    return announce
+
+
+type Moved = Annotated[Callable[[str], None], Depends(move_event)]
+
+
 @router.get("/projects/{project_id}/tickets")
 def list_tickets(
     project_id: str, wanted: Annotated[TicketFilter, Depends()], tickets: Tickets
@@ -117,9 +132,11 @@ def change_ticket(ticket_id: str, changes: TicketChanges, tickets: Tickets) -> T
 
 
 @router.post("/tickets/{ticket_id}/move")
-def move_ticket(ticket_id: str, move: Move, tickets: Tickets) -> TicketAnswer:
+def move_ticket(ticket_id: str, move: Move, tickets: Tickets, moved_event: Moved) -> TicketAnswer:
     """Move a ticket one step, or to another place in its column."""
-    return _answer(tickets.move(ticket_id, move))
+    moved = tickets.move(ticket_id, move)
+    moved_event(ticket_id)
+    return _answer(moved)
 
 
 @router.post("/tickets/{ticket_id}/block")

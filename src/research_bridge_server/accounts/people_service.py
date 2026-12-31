@@ -17,6 +17,7 @@ from research_bridge_server.accounts.passwords import (
 from research_bridge_server.accounts.person import Person
 from research_bridge_server.accounts.service import SignInResult, normalize_email
 from research_bridge_server.accounts.store import AccountRecord, AccountsStore, InvitationRecord
+from research_bridge_server.agents.service import revoke_connections_made_by
 from research_bridge_server.errors import Forbidden, NotFound, RefusedByRule
 
 INVITATION_LIFETIME = timedelta(days=7)
@@ -47,6 +48,7 @@ class PeopleService:
 
     def __init__(self, connection: Connection, now: datetime) -> None:
         self._store = AccountsStore(connection)
+        self._connection = connection
         self._now = now
 
     def list_people(self, actor: Person) -> Sequence[AccountRecord]:
@@ -87,6 +89,8 @@ class PeopleService:
             raise RefusedByRule("The last owner cannot be removed.")
         self._store.mark_person_removed(actor.organization_id, person_id, self._now)
         self._store.delete_all_sessions(person_id)
+        # Their agent tokens end with their access.
+        revoke_connections_made_by(self._connection, actor.organization_id, person_id, self._now)
         # A link they kept must not let them back in.
         self._store.cancel_invitations_by(person_id, self._now)
 

@@ -22,6 +22,8 @@ from research_bridge_server.settings import PublicAddress
 logger = logging.getLogger(__name__)
 
 _OWN_NAMES = frozenset({"localhost", "127.0.0.1"})
+# Agents send their own tokens here, and the MCP app checks them itself.
+_AGENT_PATHS = frozenset({"/mcp", "/mcp/"})
 _READING_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Whoever has one of these links can use it, so the log must not hold it.
 _SECRET_IN_PATH = re.compile(r"^(/api/invitations/open|/invite|/reset-password)/.+")
@@ -98,6 +100,8 @@ class RequestGate:
 def _script_key_refused(scope: Scope, headers: Headers) -> bool:
     """Return True if a Bearer script key tries to use a route other than receiving runs."""
     if not is_script_key_header(headers.get("authorization")):
+        return False
+    if scope["path"] in _AGENT_PATHS:
         return False
     return not (scope["method"] == "POST" and scope["path"] == RECEIVING_PATH)
 

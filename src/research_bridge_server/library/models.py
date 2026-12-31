@@ -25,6 +25,8 @@ class ProjectPaper:
     version: int
     retracted: bool = False
     """Whether OpenAlex marked the paper retracted when it was added."""
+    suggested_by: str | None = None
+    """The agent that suggested it. The person who accepted it added it."""
 
 
 @dataclass(frozen=True, slots=True)

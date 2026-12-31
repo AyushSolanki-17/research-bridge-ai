@@ -128,6 +128,8 @@ class Run:
                 "settings": dict(config or {}),
                 "environment": read_environment(),
                 "computer": read_computer_name(),
+                # Set by an agent, so that the run is listed under its task.
+                "task_id": os.environ.get("RESEARCH_BRIDGE_TASK") or None,
             },
         )
         cleanup_old_sent_runs(base_dir)
