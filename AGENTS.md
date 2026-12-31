@@ -14,23 +14,19 @@ Commit and push only when the user asks. Use Conventional Commits, such as `feat
 
 ## Code standard
 
-A developer who has never seen the code must be able to find and fix a bug in it at midnight. Skills in `.agents/skills/` say how. Read the one you need before you start:
+A developer who has never seen the code must be able to find and fix a bug in it at midnight. The rules are in short skills in `.agents/skills/`. Read one when you reach its step, not all at the start, and open its reference files only when it tells you to.
 
 | Skill | Use it |
 |---|---|
 | [build-feature](.agents/skills/build-feature/SKILL.md) | At the start of any change |
-| [design-code](.agents/skills/design-code/SKILL.md) | Before writing code: structure, classes, patterns, names, errors and logs |
+| [design-code](.agents/skills/design-code/SKILL.md) | Before writing code: folders, files, names, sizes, errors and logs |
 | [debug-problem](.agents/skills/debug-problem/SKILL.md) | When something behaves unexpectedly |
 | [review-change](.agents/skills/review-change/SKILL.md) | Before a commit, a pull request or a request for review |
 | [write-docs](.agents/skills/write-docs/SKILL.md) | When behaviour, structure or setup changes |
 
-- Keep rules with the data they protect, in small classes with one job. Pass in what a class needs. Prefer composition to inheritance. Use a plain function when there is no state.
-- Use a design pattern when it solves a problem you have today, and name it. No layer, setting or option for later.
-- Write for the reader: clear names, small functions, one statement on a line, types everywhere. Never write clever or squeezed code.
-- Every failure says what happened, to what, and what to do next. Never hide an error or weaken a test, a type or a lint rule to make a check pass.
+- Never hide an error or weaken a test, a type or a lint rule to make a check pass. `tests/known_problems.txt` lists old structure problems: lines are only removed.
 - Add a dependency only when the current work needs it. No empty folders, placeholders or dead code.
-- Test behaviour, not private details. Tests never call real services.
-- After two failed fixes for the same problem, stop and find the cause.
+- Tests never call real services.
 
 ## Rules for this repository
 

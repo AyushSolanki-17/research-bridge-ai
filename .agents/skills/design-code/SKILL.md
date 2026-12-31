@@ -1,77 +1,52 @@
 ---
 name: design-code
-description: How Python code is structured here - where code goes, classes, design patterns, naming, errors and logs. Use before writing or refactoring any Python in this repository, and when choosing a class, pattern or file.
+description: Where Python code goes here, and the rules for names, errors, logs and comments. Read before writing or refactoring Python.
 ---
 
 # Design code
 
-The test for every choice: a developer who has never seen this file must be able to find and fix a bug in it at midnight.
+One folder for each record, directly in the package: `tickets/`, `sprints/`. Something with its own address and actions gets its own folder. A part that exists only inside a parent stays there, such as milestones in `projects/`.
 
-## Where code goes
-
-One folder for each area of the product, such as `projects/` or `tickets/`. Create a file only when it has content.
-
-| File | Holds | Must not |
+| File | Holds | Never |
 |---|---|---|
-| `routes.py` | HTTP: read the request, call one service method, return the result | Hold rules or SQL |
-| `service.py` | Use cases: one public method for each thing a person or agent can do | Know about HTTP |
-| `models.py` | Domain objects and the rules about them | Import a framework, the database or the network |
-| `store.py` | All reading and writing for one kind of record | Decide anything |
-| `errors.py` | The errors this area can raise | |
+| `router.py`, `tools.py` | Web routes, MCP tools: call one service method | Rules, SQL, building error answers |
+| `schemas.py` | `CreateTicketRequest`, `TicketResponse` | Rules |
+| `service.py` | One method for each action | HTTP, SQL, creating its own repository |
+| `models.py` | Frozen dataclasses and their rules | Frameworks, database, clock |
+| `repository.py` | Queries, always limited to the organization | Decisions. It returns the record or `None` |
+| `exceptions.py`, `dependencies.py` | Our errors. Building the services | |
+| `<name>_client.py` | One outside service. Its names and errors stop here | Rules |
 
-Imports go one way: `routes` to `service` to `models`. `store` may import `models`. Nothing imports `routes`. One area uses another only through its service.
+Tables are in `database/tables/`, next to `database/migrations/`. Only repositories import them, and each table is described once. Shared technical code is in `core/`, which imports no record folder. Folders import each other in one direction, never in a circle, and never another folder's repository.
 
-A small library or script does not need all of these. Keep the direction and leave out the layers.
+**The code is still moving to this.** A new folder follows it. In an old folder, keep its file names (`routes.py`, `store.py`, `inputs.py`, `errors.py`) and follow the rules. Move or rename files only when that is the task. Until `core/` exists, use the shared files in the package root.
 
-## Classes
+## Principles
 
-- **Rules live with the data they protect.** Write `ticket.approve()`, not `if ticket.state == ...` in three places. An object must never be able to exist in a wrong state.
-- **Pass in what a class needs** through its constructor. Never create a database, client or clock inside a method.
-- **Build on parts, not parents.** Use inheritance only for errors and where a framework requires it.
-- **One reason to change.** If you need "and" to describe a class, split it.
-- Use `@dataclass(frozen=True, slots=True)` for values, `StrEnum` for fixed choices, and Pydantic only for data entering or leaving the program.
-- Use a plain function when there is nothing to remember between calls. A class with only `__init__` and one method should be a function.
+- **One job:** a class or function has one reason to change. If you need "and" to describe it, split it.
+- **Open for extension:** new work adds a folder, class, event or port. A growing `if kind == ...` chain becomes a table or one class for each kind.
+- **Substitution:** every class behind a `Protocol` keeps the same promise and passes the same tests.
+- **Small interfaces:** a `Protocol` has one to three methods and belongs to the code that asks.
+- **Dependency inversion:** a class gets its repository, client and clock through its constructor. It never creates them.
+- **Objects protect themselves:** data and its rules live together, `ticket.move_to(...)`, and a wrong state cannot be built. Compose, do not inherit, except for errors.
+- **DRY:** one rule or table, one place. Code that only looks alike may stay apart.
+- **KISS:** no layer, option or pattern without a problem that exists today. Name the pattern you use in the class docstring.
 
-## Patterns
+## Rules
 
-Use a pattern when you have the problem in the middle column today. Name it in the docstring, so a reader can recognise it.
+- **Size:** file 300 lines, function 40, class 15 methods. Never use `noqa` for size.
+- **Names:** backend words, never screens: no `home`, `page`, `card`. No `utils`, `helpers`, `common`, `manager`. `get` returns or raises, `find` may return `None`.
+- **Types:** no bare `dict` or `Any` past the edge. Make a small class.
+- **Errors:** raise our own, saying what happened and what to do. Never hide one, return `(result, error)`, or raise `HTTPException` in a service. Catch only what you can handle, with `raise ... from error`.
+- **Logs:** a service logs each change once, with IDs. Never keys, prompts or private text.
+- **Comments:** at most 2 lines, and why, not what. Docstrings are short and list `Raises:`.
+- **Routes** that use the database are `def`, not `async def`.
 
-| Pattern | Use it when | Do not use it when |
-|---|---|---|
-| Service | Web routes, MCP tools and agents need the same action | It would only pass the call on |
-| Repository (`store.py`) | Records are saved. One for each kind of record | You want one generic store for everything |
-| Unit of work | Several changes must all happen or none | One statement does it |
-| State machine | A record moves through fixed steps | There are two states and one move |
-| Adapter | You call an outside service, such as OpenAlex or an AI provider. Its names and errors stop here | The code is ours |
-| Strategy, with a `Protocol` | Two real ways to do one thing exist now, or an outside service needs a fake in tests | "We may need another one later" |
-| Factory function | Building an object takes several steps or choices | The constructor is enough |
-| Events | One action must start work in another area without depending on it | A direct call is clear |
+`make check` tests the sizes, names, layers, tables and import circles, and says how to fix each. Fix the code. Never add to `tests/known_problems.txt`.
 
-Avoid singletons, global state, abstract base classes with one child, and anything named `Manager`, `Helper`, `Utils` or `Base`.
+## Open only when needed
 
-[references/example.py](references/example.py) shows these together in one short file. Copy its shape.
-
-## Readable code
-
-- Names say what a thing is in the product's own words: `overdue_tickets`, not `data`, `res` or `tmp`. Functions are verbs. Booleans read as a fact: `is_blocked`.
-- A function does one thing at one level of detail, and usually fits on a screen. Handle the refusals first, then the main path without nesting.
-- One statement on a line. No nested conditional expressions, no comprehension with more than one condition, no clever tricks.
-- Everything has types. No `Any` or bare `dict` past the edge of the program. Give the data a class.
-- Every module, public class and public function has a docstring that says what it promises and which errors it raises. Skip it only when the name already says everything.
-- Comments explain why. If a comment explains what, rename or split the code.
-- Name every number that has a meaning.
-
-## Errors
-
-- Raise an error of our own that says what happened, to which record, and what to do next: `PaperNotFound("OpenAlex has no paper W123. Check the ID.")`.
-- Catch only an error you can handle. Add context and keep the cause with `raise ... from error`.
-- Never write `except Exception: pass`, return `None` to hide a failure, or continue with half a result silently.
-- Turn errors into HTTP answers in one place, never in each route.
-
-## Logs
-
-- Use `logging.getLogger(__name__)`. Never `print` in the product.
-- Log one line when a use case changes something, with its IDs: `logger.info("ticket approved", extra={"ticket_id": ticket.id})`.
-- Log an error once, where it is handled, with its traceback.
-- In a server, every log line and error answer has the request ID, so one search shows the whole story.
-- Never log keys, private text, prompts or paper content.
+- [example.py](references/example.py): the shape in code. Skip it if a neighbouring folder already shows it.
+- [patterns.md](references/patterns.md): choosing a pattern, or splitting a class that is too big.
+- [new-folder.md](references/new-folder.md): adding a record folder, table, event or port.
+- [errors-and-logs.md](references/errors-and-logs.md): choosing an error, or work in jobs, MCP and outside calls.

@@ -1,0 +1,131 @@
+# Problems from before the structure was checked. Only delete lines here, or lower a number.
+broad-except database/backup.py 2
+broad-except requests.py 1
+class-too-big accounts/store.py::AccountsStore 39
+class-too-big agents/service.py::AgentService 43
+class-too-big agents/store.py::AgentStore 32
+class-too-big manuscripts/service.py::ManuscriptService 17
+class-too-big manuscripts/store.py::ManuscriptStore 18
+class-too-big projects/service.py::ProjectService 17
+class-too-big runs/store.py::RunStore 24
+class-too-big tickets/board.py::Board 19
+class-too-big tickets/service.py::TicketService 21
+file-too-long accounts/store.py 666
+file-too-long agents/inputs.py 328
+file-too-long agents/service.py 1015
+file-too-long agents/setup_text.py 335
+file-too-long agents/store.py 819
+file-too-long claims/service.py 301
+file-too-long manuscripts/service.py 363
+file-too-long mcp/server.py 439
+file-too-long research/store.py 302
+file-too-long runs/imports.py 419
+file-too-long runs/models.py 356
+file-too-long runs/receive.py 745
+file-too-long runs/routes.py 447
+file-too-long runs/scoring.py 638
+file-too-long runs/service.py 446
+file-too-long runs/store.py 488
+file-too-long suggestions/service.py 303
+file-too-long tickets/service.py 349
+foreign-repository library/service.py -> claims.store 1
+foreign-repository library/service.py -> links.store 1
+foreign-repository manuscripts/service.py -> links.store 1
+foreign-repository tickets/routes.py -> accounts.store 1
+function-too-long agents/service.py::_hydrate 41
+function-too-long agents/service.py::read_task 65
+function-too-long agents/service.py::take_task 58
+function-too-long agents/store.py::list_open_question_notices 55
+function-too-long api.py::create_app 52
+function-too-long claims/service.py::_build_claim 43
+function-too-long connection_check.py::check_connection 45
+function-too-long epics/service.py::_build 54
+function-too-long home/service.py::show 47
+function-too-long library/service.py::add_paper 42
+function-too-long library/service.py::change_paper 42
+function-too-long manuscripts/service.py::change 43
+function-too-long mcp/server.py::_register_research_tools 101
+function-too-long mcp/server.py::_register_write_tools 76
+function-too-long papers/citation_map.py::citation_map 41
+function-too-long runs/imports.py::_import_tabular 70
+function-too-long runs/models.py::compute_comparison 47
+function-too-long runs/notebook.py::build_notebook 152
+function-too-long runs/receive.py::_apply_event_side_effects 43
+function-too-long runs/receive.py::_ensure_run_exists 58
+function-too-long runs/receive.py::_record_result_event 54
+function-too-long runs/receive.py::ingest_events 95
+function-too-long runs/scoring.py::_save_recount_version 48
+function-too-long runs/scoring.py::record_predictions_and_recount 69
+function-too-long runs/scoring.py::recount_run_answers 89
+function-too-long runs/service.py::_add_initial_results 47
+function-too-long runs/service.py::_build_runs 109
+function-too-long runs/service.py::create 55
+function-too-long suggestions/service.py::accept 54
+function-too-long suggestions/service.py::get_research_context 43
+function-too-long suggestions/service.py::suggest 45
+import-circle accounts -> agents 1
+import-circle agents -> accounts 1
+import-circle agents -> projects 1
+import-circle agents -> runs 1
+import-circle agents -> tickets 1
+import-circle claims -> accounts 1
+import-circle claims -> library 1
+import-circle claims -> links 1
+import-circle claims -> projects 1
+import-circle claims -> research 1
+import-circle claims -> runs 1
+import-circle keys -> accounts 1
+import-circle keys -> projects 1
+import-circle library -> accounts 1
+import-circle library -> claims 1
+import-circle library -> links 1
+import-circle library -> projects 1
+import-circle library -> research 1
+import-circle links -> accounts 1
+import-circle links -> projects 1
+import-circle projects -> accounts 1
+import-circle research -> accounts 1
+import-circle research -> projects 1
+import-circle runs -> accounts 1
+import-circle runs -> agents 1
+import-circle runs -> claims 1
+import-circle runs -> keys 1
+import-circle runs -> projects 1
+import-circle tickets -> accounts 1
+import-circle tickets -> projects 1
+query-outside-repository links/builtin.py 1
+query-outside-repository links/fields.py 1
+query-outside-repository papers/cache.py 4
+query-outside-repository projects/purge.py 6
+query-outside-repository runs/receive.py 6
+query-outside-repository runs/scoring.py 14
+query-outside-repository tickets/comments.py 2
+query-outside-repository tickets/history.py 3
+repeated-table claims 2
+repeated-table decisions 2
+repeated-table epics 3
+repeated-table experiments 4
+repeated-table hypotheses 2
+repeated-table links 3
+repeated-table manuscript_sections 2
+repeated-table project_papers 3
+repeated-table projects 2
+repeated-table questions 3
+repeated-table run 3
+repeated-table run_event 3
+repeated-table run_result 2
+repeated-table run_result_version 2
+repeated-table sprints 2
+repeated-table tickets 7
+size-rule-silenced mcp/server.py 1
+size-rule-silenced runs/receive.py 6
+size-rule-silenced runs/routes.py 1
+size-rule-silenced runs/scoring.py 1
+vague-name home/__init__.py 1
+vague-name home/routes.py 1
+vague-name home/service.py 1
+web-outside-router accounts/auth.py 1
+web-outside-router accounts/person.py 1
+web-outside-router mcp/server.py 1
+web-outside-router runs/imports.py 1
+web-outside-router runs/receive.py 1
