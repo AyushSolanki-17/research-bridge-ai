@@ -42,6 +42,10 @@ ALLOWED_PAIRS: set[tuple[RecordKind, RecordKind]] = {
     (RecordKind.PAPER, RecordKind.DECISION),
     (RecordKind.PAPER, RecordKind.TICKET),
     (RecordKind.DECISION, RecordKind.TICKET),
+    (RecordKind.TICKET, RecordKind.EXPERIMENT),
+    (RecordKind.PAPER, RecordKind.EXPERIMENT),
+    (RecordKind.DECISION, RecordKind.EXPERIMENT),
+    (RecordKind.EXPERIMENT, RecordKind.DECISION),
 }
 
 TRACE_STEPS: tuple[str, ...] = (

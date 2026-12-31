@@ -22,6 +22,7 @@ Start here to find how anything works.
 | [Research records](features/research-records.md) | Working |
 | [Project papers and notes](features/project-papers.md) | Working |
 | [Links and traces](features/links.md) | Working |
+| [Experiments](features/experiments.md) | Working |
 | [Tickets and sprints](features/tickets.md) | Working |
 | [Home page](features/home.md) | Working |
 | [Run the workspace](features/personal-mode.md) | Working, one person, no sign-in |
