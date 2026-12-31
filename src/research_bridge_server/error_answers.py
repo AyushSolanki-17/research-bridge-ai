@@ -10,12 +10,27 @@ from sqlalchemy.exc import DataError, OperationalError
 from starlette.exceptions import HTTPException
 
 from research_bridge_server.database.errors import DatabaseUnavailable
-from research_bridge_server.errors import InputInvalid, NotFound, ProductError, RefusedByRule
+from research_bridge_server.errors import (
+    Forbidden,
+    InputInvalid,
+    NotFound,
+    ProductError,
+    RefusedByRule,
+    TooManyAttempts,
+    Unauthorized,
+)
 from research_bridge_server.logs import current_request_id, describe_safely
 
 logger = logging.getLogger(__name__)
 
-_STATUS = {NotFound: 404, RefusedByRule: 409, InputInvalid: 422}
+_STATUS = {
+    Unauthorized: 401,
+    Forbidden: 403,
+    NotFound: 404,
+    RefusedByRule: 409,
+    InputInvalid: 422,
+    TooManyAttempts: 429,
+}
 
 
 def error_answer(

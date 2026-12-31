@@ -1,0 +1,412 @@
+"""Database tables and queries for people, sessions, setup, limits and password resets."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import uuid4
+
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    Connection,
+    DateTime,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    delete,
+    func,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+_metadata = MetaData()
+
+people_table = Table(
+    "people",
+    _metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("email", Text, nullable=False),
+    Column("password_hash", Text, nullable=False),
+    Column("role", Text, nullable=False),
+    Column("joined_at", DateTime(timezone=True), nullable=False),
+    Column("last_seen_at", DateTime(timezone=True)),
+)
+
+sessions_table = Table(
+    "sessions",
+    _metadata,
+    Column("id", Text, primary_key=True),
+    Column("person_id", Text, nullable=False),
+    Column("token_hash", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_seen_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+)
+
+setup_state_table = Table(
+    "setup_state",
+    _metadata,
+    Column("id", Integer, primary_key=True),
+    Column("code_hash", Text, nullable=False),
+    Column("used_at", DateTime(timezone=True)),
+)
+
+login_failures_table = Table(
+    "login_failures",
+    _metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("client_ip", Text, nullable=False),
+    Column("email_key", Text, nullable=False),
+    Column("failed_at", DateTime(timezone=True), nullable=False),
+)
+
+password_resets_table = Table(
+    "password_resets",
+    _metadata,
+    Column("id", Text, primary_key=True),
+    Column("person_id", Text, nullable=False),
+    Column("token_hash", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("used_at", DateTime(timezone=True)),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AccountRecord:
+    """A stored person record including the password hash for authentication."""
+
+    id: str
+    organization_id: str
+    name: str
+    email: str
+    password_hash: str
+    role: str
+    joined_at: datetime
+    last_seen_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRecord:
+    """A stored session joined with its owner."""
+
+    id: str
+    person_id: str
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class SetupState:
+    """The one-time setup code record."""
+
+    code_hash: str
+    used_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class PasswordResetRecord:
+    """A stored password reset token record."""
+
+    id: str
+    person_id: str
+    expires_at: datetime
+    used_at: datetime | None
+
+
+class AccountsStore:
+    """Repository for authentication and session records."""
+
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
+    def count_people(self) -> int:
+        """Return how many people have accounts."""
+        count = self._connection.execute(
+            select(func.count()).select_from(people_table)
+        ).scalar_one()
+        return int(count)
+
+    def find_person_by_email(self, email: str) -> AccountRecord | None:
+        """Find a person by normalized email address."""
+        row = self._connection.execute(
+            select(people_table).where(people_table.c.email == email)
+        ).first()
+        if row is None:
+            return None
+        return _to_account(row)
+
+    def find_person_by_id(self, person_id: str) -> AccountRecord | None:
+        """Find a person by ID."""
+        row = self._connection.execute(
+            select(people_table).where(people_table.c.id == person_id)
+        ).first()
+        if row is None:
+            return None
+        return _to_account(row)
+
+    def create_person(
+        self,
+        *,
+        organization_id: str,
+        name: str,
+        email: str,
+        password_hash: str,
+        role: str,
+        now: datetime,
+    ) -> AccountRecord:
+        """Insert a new person record."""
+        person_id = uuid4().hex
+        self._connection.execute(
+            insert(people_table).values(
+                id=person_id,
+                organization_id=organization_id,
+                name=name,
+                email=email,
+                password_hash=password_hash,
+                role=role,
+                joined_at=now,
+                last_seen_at=now,
+            )
+        )
+        return AccountRecord(
+            id=person_id,
+            organization_id=organization_id,
+            name=name,
+            email=email,
+            password_hash=password_hash,
+            role=role,
+            joined_at=now,
+            last_seen_at=now,
+        )
+
+    def update_password_hash(self, person_id: str, password_hash: str) -> None:
+        """Replace a person's stored password hash."""
+        self._connection.execute(
+            update(people_table)
+            .where(people_table.c.id == person_id)
+            .values(password_hash=password_hash)
+        )
+
+    def touch_person(self, person_id: str, now: datetime) -> None:
+        """Record when the person was last seen."""
+        self._connection.execute(
+            update(people_table).where(people_table.c.id == person_id).values(last_seen_at=now)
+        )
+
+    def get_setup_state(self) -> SetupState | None:
+        """Return the setup row if it exists."""
+        row = self._connection.execute(
+            select(setup_state_table).where(setup_state_table.c.id == 1)
+        ).first()
+        if row is None:
+            return None
+        return SetupState(code_hash=row.code_hash, used_at=row.used_at)
+
+    def save_setup_code_hash(self, code_hash: str) -> None:
+        """Store or replace the unused setup code hash."""
+        statement = pg_insert(setup_state_table).values(id=1, code_hash=code_hash, used_at=None)
+        statement = statement.on_conflict_do_update(
+            index_elements=[setup_state_table.c.id],
+            set_={"code_hash": code_hash, "used_at": None},
+        )
+        self._connection.execute(statement)
+
+    def mark_setup_used(self, now: datetime) -> None:
+        """Mark the one-time setup code as used."""
+        self._connection.execute(
+            update(setup_state_table).where(setup_state_table.c.id == 1).values(used_at=now)
+        )
+
+    def create_session(
+        self,
+        *,
+        person_id: str,
+        token_hash: str,
+        now: datetime,
+        expires_at: datetime,
+    ) -> SessionRecord:
+        """Insert a new session row storing only the SHA-256 token hash."""
+        session_id = uuid4().hex
+        self._connection.execute(
+            insert(sessions_table).values(
+                id=session_id,
+                person_id=person_id,
+                token_hash=token_hash,
+                created_at=now,
+                last_seen_at=now,
+                expires_at=expires_at,
+            )
+        )
+        return SessionRecord(
+            id=session_id,
+            person_id=person_id,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=expires_at,
+        )
+
+    def find_session_by_token_hash(
+        self, token_hash: str
+    ) -> tuple[SessionRecord, AccountRecord] | None:
+        """Find a session and its person by token hash."""
+        row = self._connection.execute(
+            select(sessions_table, people_table)
+            .join(people_table, people_table.c.id == sessions_table.c.person_id)
+            .where(sessions_table.c.token_hash == token_hash)
+        ).first()
+        if row is None:
+            return None
+        session = SessionRecord(
+            id=row.id,
+            person_id=row.person_id,
+            created_at=row.created_at,
+            last_seen_at=row.last_seen_at,
+            expires_at=row.expires_at,
+        )
+        person = AccountRecord(
+            id=row.id_1,
+            organization_id=row.organization_id,
+            name=row.name,
+            email=row.email,
+            password_hash=row.password_hash,
+            role=row.role,
+            joined_at=row.joined_at,
+            last_seen_at=row.last_seen_at_1,
+        )
+        return session, person
+
+    def touch_session(self, session_id: str, now: datetime) -> None:
+        """Update the session's last_seen_at timestamp."""
+        self._connection.execute(
+            update(sessions_table).where(sessions_table.c.id == session_id).values(last_seen_at=now)
+        )
+
+    def delete_session_by_token_hash(self, token_hash: str) -> None:
+        """Delete a single session by its token hash."""
+        self._connection.execute(
+            delete(sessions_table).where(sessions_table.c.token_hash == token_hash)
+        )
+
+    def delete_other_sessions(self, person_id: str, keep_session_id: str) -> int:
+        """Delete every session for a person except the given one."""
+        result = self._connection.execute(
+            delete(sessions_table)
+            .where(sessions_table.c.person_id == person_id)
+            .where(sessions_table.c.id != keep_session_id)
+        )
+        return int(result.rowcount or 0)
+
+    def delete_all_sessions(self, person_id: str) -> int:
+        """Delete every session for a person."""
+        result = self._connection.execute(
+            delete(sessions_table).where(sessions_table.c.person_id == person_id)
+        )
+        return int(result.rowcount or 0)
+
+    def list_sessions(self, person_id: str) -> Sequence[SessionRecord]:
+        """List a person's sessions, newest first."""
+        rows = self._connection.execute(
+            select(sessions_table)
+            .where(sessions_table.c.person_id == person_id)
+            .order_by(sessions_table.c.last_seen_at.desc())
+        )
+        return [
+            SessionRecord(
+                id=row.id,
+                person_id=row.person_id,
+                created_at=row.created_at,
+                last_seen_at=row.last_seen_at,
+                expires_at=row.expires_at,
+            )
+            for row in rows
+        ]
+
+    def count_recent_failures(
+        self, client_ip: str, email_key: str, since: datetime
+    ) -> tuple[int, int]:
+        """Count recent login failures by IP address and by account key."""
+        ip_count = self._connection.execute(
+            select(func.count())
+            .select_from(login_failures_table)
+            .where(login_failures_table.c.client_ip == client_ip)
+            .where(login_failures_table.c.failed_at >= since)
+        ).scalar_one()
+        email_count = self._connection.execute(
+            select(func.count())
+            .select_from(login_failures_table)
+            .where(login_failures_table.c.email_key == email_key)
+            .where(login_failures_table.c.failed_at >= since)
+        ).scalar_one()
+        return int(ip_count), int(email_count)
+
+    def record_failure(self, client_ip: str, email_key: str, now: datetime) -> None:
+        """Record one failed login attempt without storing the email address."""
+        self._connection.execute(
+            insert(login_failures_table).values(
+                client_ip=client_ip,
+                email_key=email_key,
+                failed_at=now,
+            )
+        )
+
+    def create_password_reset(
+        self,
+        *,
+        person_id: str,
+        token_hash: str,
+        now: datetime,
+        expires_at: datetime,
+    ) -> None:
+        """Save a one-time password reset token hash."""
+        self._connection.execute(
+            insert(password_resets_table).values(
+                id=uuid4().hex,
+                person_id=person_id,
+                token_hash=token_hash,
+                created_at=now,
+                expires_at=expires_at,
+                used_at=None,
+            )
+        )
+
+    def find_password_reset(self, token_hash: str) -> PasswordResetRecord | None:
+        """Find a password reset record by token hash."""
+        row = self._connection.execute(
+            select(password_resets_table).where(password_resets_table.c.token_hash == token_hash)
+        ).first()
+        if row is None:
+            return None
+        return PasswordResetRecord(
+            id=row.id,
+            person_id=row.person_id,
+            expires_at=row.expires_at,
+            used_at=row.used_at,
+        )
+
+    def mark_password_reset_used(self, reset_id: str, now: datetime) -> None:
+        """Mark a password reset link as used."""
+        self._connection.execute(
+            update(password_resets_table)
+            .where(password_resets_table.c.id == reset_id)
+            .values(used_at=now)
+        )
+
+
+def _to_account(row: object) -> AccountRecord:
+    return AccountRecord(
+        id=row.id,  # type: ignore[attr-defined]
+        organization_id=row.organization_id,  # type: ignore[attr-defined]
+        name=row.name,  # type: ignore[attr-defined]
+        email=row.email,  # type: ignore[attr-defined]
+        password_hash=row.password_hash,  # type: ignore[attr-defined]
+        role=row.role,  # type: ignore[attr-defined]
+        joined_at=row.joined_at,  # type: ignore[attr-defined]
+        last_seen_at=row.last_seen_at,  # type: ignore[attr-defined]
+    )

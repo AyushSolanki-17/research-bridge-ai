@@ -18,3 +18,15 @@ class RefusedByRule(ProductError):
 
 class InputInvalid(ProductError):
     """The request has a value that cannot be used."""
+
+
+class Unauthorized(ProductError):
+    """The request needs a valid signed-in session."""
+
+
+class Forbidden(ProductError):
+    """The person is not allowed to do this."""
+
+
+class TooManyAttempts(ProductError):
+    """Too many failed attempts happened in a short time."""

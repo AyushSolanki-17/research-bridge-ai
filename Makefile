@@ -8,7 +8,7 @@ export DATABASE_URL ?= $(MAIN_DATABASE_URL)
 TRY_DB := $(shell python3 -c "import pathlib, re; p = pathlib.Path.cwd(); name = p.parent.name if p.parent.parent.name == '.worktrees' else p.name; slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_'); print(('try_' + slug)[:63])")
 TRY_DATABASE_URL := postgresql://research_bridge:local-only@127.0.0.1:5433/$(TRY_DB)
 
-.PHONY: help setup start try try-clean db db-server backup restore migration check fix
+.PHONY: help setup start try try-clean db db-server backup restore migration reset-password check fix
 
 start: db ## Start the server on port 8000. Needs Docker
 	APP_MODE=personal uv run python -m research_bridge_server --reload
@@ -44,6 +44,10 @@ migration: ## Start a database change: make migration name="add projects"
 	@test -n "$(name)" || { echo 'Give it a name: make migration name="add projects"'; exit 1; }
 	uv run alembic revision -m "$(name)"
 	uv run ruff format src/research_bridge_server/database/migrations
+
+reset-password: ## Print a one-time password reset link: make reset-password email=...
+	@test -n "$(email)" || { echo 'Give an email: make reset-password email=you@example.org'; exit 1; }
+	uv run python -m research_bridge_server.accounts.reset "$(email)"
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
