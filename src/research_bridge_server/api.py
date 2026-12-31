@@ -26,6 +26,7 @@ from research_bridge_server.epics.routes import router as epics
 from research_bridge_server.error_answers import add_error_answers
 from research_bridge_server.experiments.routes import router as experiments
 from research_bridge_server.home.routes import router as home
+from research_bridge_server.keys.routes import router as script_keys
 from research_bridge_server.library.routes import router as library
 from research_bridge_server.links.builtin import register_builtin_kinds
 from research_bridge_server.links.routes import router as links
@@ -39,6 +40,8 @@ from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
 from research_bridge_server.research.routes import router as research
+from research_bridge_server.runs.receive import router as run_receive
+from research_bridge_server.runs.routes import router as runs
 from research_bridge_server.settings import AppMode, read_settings
 from research_bridge_server.suggestions.routes import router as suggestions
 from research_bridge_server.tickets.routes import router as tickets
@@ -147,6 +150,7 @@ class _NormalizeMcpPath:
 def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
     app.include_router(accounts_router)
     app.include_router(people_router)
+    app.include_router(run_receive)
     for router in (
         papers,
         home,
@@ -160,6 +164,8 @@ def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
         manuscripts,
         epics,
         links,
+        runs,
+        script_keys,
         agents,
         suggestions,
     ):
