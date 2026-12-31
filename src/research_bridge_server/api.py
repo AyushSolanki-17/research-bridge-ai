@@ -39,6 +39,7 @@ from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
 from research_bridge_server.research.routes import router as research
 from research_bridge_server.settings import AppMode, read_settings
+from research_bridge_server.suggestions.routes import router as suggestions
 from research_bridge_server.tickets.routes import router as tickets
 from research_bridge_server.tickets.sprint_routes import router as sprints
 from research_bridge_server.web import add_web_app
@@ -158,6 +159,7 @@ def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
         epics,
         links,
         agents,
+        suggestions,
     ):
         app.include_router(router, dependencies=signed_in)  # type: ignore[arg-type]
 

@@ -8,6 +8,7 @@ from enum import StrEnum
 from research_bridge_server.agents.models import OpenQuestionNotice
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
+from research_bridge_server.suggestions.models import Suggestion
 from research_bridge_server.tickets.history import RecentChange
 from research_bridge_server.tickets.models import TicketNotice, TicketState
 from research_bridge_server.tickets.service import TicketService
@@ -21,6 +22,7 @@ class ItemKind(StrEnum):
 
     REVIEW = "review"
     QUESTION = "question"
+    SUGGESTION = "suggestion"
     BLOCKED = "blocked"
     MILESTONE = "milestone"
     CHANGE = "change"
@@ -57,11 +59,13 @@ class HomeService:
         tickets: TicketService,
         today: date,
         agent_questions: Sequence[OpenQuestionNotice] = (),
+        suggestions: Sequence[Suggestion] = (),
     ) -> None:
         self._projects = projects
         self._tickets = tickets
         self._today = today
         self._agent_questions = agent_questions
+        self._suggestions = suggestions
 
     def show(self) -> Home:
         """Return what waits for the person, across every project. The oldest comes first."""
@@ -81,6 +85,11 @@ class HomeService:
             _question_item(projects, question)
             for question in self._agent_questions
             if question.project_id in projects
+        )
+        needs_decision.extend(
+            _suggestion_item(projects, suggestion)
+            for suggestion in self._suggestions
+            if suggestion.project_id in projects
         )
         needs_decision.sort(key=lambda item: item.date)
         return Home(
@@ -137,3 +146,9 @@ def _question_item(projects: Mapping[str, Project], question: OpenQuestionNotice
     return HomeItem(
         ItemKind.QUESTION, project, title, question.question, question.asked_at, question.ticket_id
     )
+
+
+def _suggestion_item(projects: Mapping[str, Project], suggestion: Suggestion) -> HomeItem:
+    project = projects[suggestion.project_id]
+    title = f"Suggested {suggestion.kind.value}"
+    return HomeItem(ItemKind.SUGGESTION, project, title, suggestion.text, suggestion.created_at)

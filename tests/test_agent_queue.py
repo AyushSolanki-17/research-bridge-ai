@@ -288,6 +288,12 @@ async def test_forbidden_actions_are_not_exposed_as_mcp_tools(app, client, clock
         "ask_question",
         "report_result",
         "give_back_task",
+        "get_research_context",
+        "get_paper",
+        "suggest_question",
+        "suggest_decision",
+        "suggest_paper",
+        "suggest_claim",
     }
     async with (
         app.state.mcp.mcp.session_manager.run(),

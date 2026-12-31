@@ -10,6 +10,7 @@ from research_bridge_server.agents.routes import Agents
 from research_bridge_server.dependencies import CurrentTime
 from research_bridge_server.home.service import HomeItem, HomeService, ItemKind
 from research_bridge_server.projects.routes import Projects
+from research_bridge_server.suggestions.routes import Suggestions
 from research_bridge_server.tickets.routes import Tickets
 
 router = APIRouter(prefix="/api/home", tags=["home"])
@@ -45,19 +46,35 @@ class HomeAnswer(BaseModel):
 
 @router.get("/decisions")
 def list_decisions(
-    projects: Projects, tickets: Tickets, agents: Agents, now: CurrentTime
+    projects: Projects,
+    tickets: Tickets,
+    agents: Agents,
+    suggestions: Suggestions,
+    now: CurrentTime,
 ) -> list[HomeItemAnswer]:
     """Everything waiting for this person, oldest first."""
     questions = agents.list_open_question_notices()
-    home = HomeService(projects, tickets, now.date(), agent_questions=questions).show()
+    pending = suggestions.list_pending()
+    home = HomeService(
+        projects, tickets, now.date(), agent_questions=questions, suggestions=pending
+    ).show()
     return _answers(home.needs_decision)
 
 
 @router.get("")
-def show_home(projects: Projects, tickets: Tickets, agents: Agents, now: CurrentTime) -> HomeAnswer:
+def show_home(
+    projects: Projects,
+    tickets: Tickets,
+    agents: Agents,
+    suggestions: Suggestions,
+    now: CurrentTime,
+) -> HomeAnswer:
     """What needs a decision, is blocked, is due, and changed last."""
     questions = agents.list_open_question_notices()
-    home = HomeService(projects, tickets, now.date(), agent_questions=questions).show()
+    pending = suggestions.list_pending()
+    home = HomeService(
+        projects, tickets, now.date(), agent_questions=questions, suggestions=pending
+    ).show()
     return HomeAnswer(
         needs_decision=_answers(home.needs_decision),
         blocked=_answers(home.blocked),

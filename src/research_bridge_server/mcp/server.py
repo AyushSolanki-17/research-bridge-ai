@@ -32,6 +32,8 @@ from research_bridge_server.dependencies import current_time
 from research_bridge_server.error_answers import error_answer
 from research_bridge_server.errors import ProductError
 from research_bridge_server.settings import AppMode
+from research_bridge_server.suggestions.models import Suggestion, SuggestionKind
+from research_bridge_server.suggestions.service import SuggestionService
 
 _current_caller: ContextVar[AgentCaller] = ContextVar("mcp_agent_caller")
 _ResultT = TypeVar("_ResultT")
@@ -51,7 +53,7 @@ class AgentMCPServer:
                 "ask questions, and finish with report_result. Only a person can mark work Done."
             ),
         )
-        _register_tools(self._mcp, self._run)
+        _register_tools(self._mcp, self._run, self._run_suggestions)
         self._http_app = self._mcp.streamable_http_app(
             streamable_http_path="/",
             stateless_http=True,
@@ -92,6 +94,21 @@ class AgentMCPServer:
                     now,
                     allowed_project_ids=caller.allowed_project_ids,
                     connection_id=caller.connection_id,
+                )
+                return action(service)
+        except ProductError as error:
+            raise ToolError(str(error)) from error
+
+    def _run_suggestions(self, action: Callable[[SuggestionService], _ResultT]) -> _ResultT:
+        caller = _current_caller.get()
+        now = self._now()
+        try:
+            with transaction(self._engine()) as connection:
+                service = SuggestionService(
+                    connection,
+                    caller.person,
+                    now,
+                    allowed_project_ids=caller.allowed_project_ids,
                 )
                 return action(service)
         except ProductError as error:
@@ -141,10 +158,13 @@ def _extract_bearer(header: str) -> str | None:
 
 
 def _register_tools(
-    mcp: MCPServer, run: Callable[[Callable[[AgentService], object]], object]
+    mcp: MCPServer,
+    run: Callable[[Callable[[AgentService], object]], object],
+    run_suggestions: Callable[[Callable[[SuggestionService], object]], object],
 ) -> None:
     _register_read_tools(mcp, run)
     _register_write_tools(mcp, run)
+    _register_research_tools(mcp, run_suggestions)
 
 
 def _register_read_tools(
@@ -252,6 +272,87 @@ def _register_write_tools(
     def give_back_task(task_id: str, reason: str = "") -> dict[str, object]:
         """Return a task you hold back to the queue."""
         return run(lambda service: service.give_back_task(task_id, reason))  # type: ignore[return-value]
+
+
+def _register_research_tools(
+    mcp: MCPServer,
+    run: Callable[[Callable[[SuggestionService], object]], object],
+) -> None:
+    @mcp.tool()
+    def get_research_context(task_id: str) -> dict[str, object]:
+        """Read research questions, decisions, papers, and claims linked to this task's ticket."""
+        return run(lambda svc: svc.get_research_context(task_id))  # type: ignore[return-value]
+
+    @mcp.tool()
+    def get_paper(task_id: str, paper_id: str) -> dict[str, object]:
+        """Read public metadata for a paper linked to this task's ticket. Never returns PDFs."""
+        return run(lambda svc: svc.get_paper(task_id, paper_id))  # type: ignore[return-value]
+
+    @mcp.tool()
+    def suggest_question(
+        task_id: str, text: str, reason: str = "", sources: list[str] | None = None
+    ) -> dict[str, object]:
+        """Suggest a new research question for a person to accept or refuse."""
+        return _format_suggestion(
+            run(  # type: ignore[arg-type]
+                lambda svc: svc.suggest(
+                    task_id, SuggestionKind.QUESTION, text, reason=reason, sources=sources or ()
+                )
+            )
+        )
+
+    @mcp.tool()
+    def suggest_decision(
+        task_id: str, text: str, reason: str = "", sources: list[str] | None = None
+    ) -> dict[str, object]:
+        """Suggest a new decision for a person to accept or refuse."""
+        return _format_suggestion(
+            run(  # type: ignore[arg-type]
+                lambda svc: svc.suggest(
+                    task_id, SuggestionKind.DECISION, text, reason=reason, sources=sources or ()
+                )
+            )
+        )
+
+    @mcp.tool()
+    def suggest_paper(
+        task_id: str, doi: str, reason: str = "", sources: list[str] | None = None
+    ) -> dict[str, object]:
+        """Suggest a paper by DOI. Looked up only when a person accepts it."""
+        return _format_suggestion(
+            run(  # type: ignore[arg-type]
+                lambda svc: svc.suggest(
+                    task_id, SuggestionKind.PAPER, doi, reason=reason, sources=sources or ()
+                )
+            )
+        )
+
+    @mcp.tool()
+    def suggest_claim(
+        task_id: str, text: str, reason: str = "", sources: list[str] | None = None
+    ) -> dict[str, object]:
+        """Suggest a claim for a person to accept or refuse."""
+        return _format_suggestion(
+            run(  # type: ignore[arg-type]
+                lambda svc: svc.suggest(
+                    task_id, SuggestionKind.CLAIM, text, reason=reason, sources=sources or ()
+                )
+            )
+        )
+
+
+def _format_suggestion(item: Suggestion) -> dict[str, object]:
+    return {
+        "id": item.id,
+        "kind": item.kind.value,
+        "text": item.text,
+        "reason": item.reason,
+        "sources": list(item.sources),
+        "agent": item.agent,
+        "model": item.model,
+        "task_id": item.task_id,
+        "state": item.state.value,
+    }
 
 
 def _parse_checks(raw_checks: object) -> tuple[ReportedCheck, ...]:
