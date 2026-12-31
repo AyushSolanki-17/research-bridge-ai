@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from research_bridge._git_state import find_untracked_files, read_head_tree_blobs
+
 _INDEX_HEADER_SIZE = 12
 _INDEX_ENTRY_FIXED_SIZE = 62
 _EXTENDED_FLAG_BIT = 0x4000
@@ -21,14 +23,58 @@ _NAME_MASK = 0x0FFF
 
 
 def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list[str]]:
-    """Read (commit, has_uncommitted_changes, changed_files) directly from .git."""
+    """Read (commit, has_uncommitted_changes, changed_files) directly from .git.
+
+    Detects:
+    - working-tree modifications & deletions (DIRC index v2, v3, and v4)
+    - staged changes & deletions (comparing index against HEAD tree)
+    - untracked files (respecting .gitignore and .git/info/exclude)
+
+    If the index format is unknown or cannot be read, reports has_uncommitted_changes=True
+    rather than falsely reporting a clean tree.
+    """
     git_dir = _find_git_dir(start_dir or Path.cwd())
     if git_dir is None:
         return None, False, []
+    common_dir = _read_common_dir(git_dir)
     commit = _read_head_commit(git_dir)
     work_tree = _work_tree_for(git_dir)
-    changed = _read_modified_files_from_index(git_dir / "index", work_tree)
+
+    parsed_index = _read_index(git_dir / "index")
+    if parsed_index is None:
+        # Unknown index version or unreadable index: never claim clean.
+        return commit, True, []
+
+    changed_set: set[str] = set()
+    tracked_paths: set[str] = set()
+    index_blobs: dict[str, bytes] = {}
+    for rel_path, mtime_sec, file_size, blob_id in parsed_index:
+        tracked_paths.add(rel_path)
+        index_blobs[rel_path] = blob_id
+        if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size, blob_id):
+            changed_set.add(rel_path)
+
+    # Staged-but-uncommitted changes: compare index blobs against HEAD tree.
+    changed_set.update(_staged_changes(common_dir, commit, index_blobs))
+
+    # Untracked files not excluded by .gitignore / info/exclude.
+    changed_set.update(find_untracked_files(work_tree, common_dir, tracked_paths))
+
+    changed = sorted(changed_set)
     return commit, bool(changed), changed
+
+
+def _staged_changes(
+    common_dir: Path, commit: str | None, index_blobs: dict[str, bytes]
+) -> set[str]:
+    if commit is None:
+        return set(index_blobs)
+    head_blobs = read_head_tree_blobs(common_dir, commit)
+    if head_blobs is None:
+        return set()
+    staged = {path for path, blob_id in index_blobs.items() if head_blobs.get(path) != blob_id}
+    staged.update(path for path in head_blobs if path not in index_blobs)
+    return staged
 
 
 def _work_tree_for(git_dir: Path) -> Path:
@@ -37,31 +83,34 @@ def _work_tree_for(git_dir: Path) -> Path:
     return Path.cwd()
 
 
-def _read_modified_files_from_index(index_path: Path, work_tree: Path) -> list[str]:
-    """Compare Git index entries (DIRC v2/v3) against working tree stats without git."""
+def _read_index(index_path: Path) -> list[tuple[str, int, int, bytes]] | None:
+    """Parse DIRC index v2, v3, or v4. Returns None if version is unsupported."""
+    if not index_path.is_file():
+        return []
     data = _read_dirc_bytes(index_path)
     if data is None:
-        return []
+        return None
     version, entry_count = struct.unpack(">II", data[4:12])
-    if version not in (2, 3):
-        return []
-    changed: list[str] = []
+    if version not in (2, 3, 4):
+        return None
+
+    entries: list[tuple[str, int, int, bytes]] = []
     pos = _INDEX_HEADER_SIZE
+    prev_path = ""
     for _ in range(entry_count):
         if pos + _INDEX_ENTRY_FIXED_SIZE > len(data):
-            break
+            return None
         blob_id = data[pos + _BLOB_ID_START : pos + _BLOB_ID_START + _BLOB_ID_SIZE]
-        rel_path, mtime_sec, file_size, pos = _parse_index_entry(data, pos, version)
-        if rel_path is None:
-            break
-        if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size, blob_id):
-            changed.append(rel_path)
-    return changed
+        parsed = _parse_index_entry(data, pos, version, prev_path)
+        if parsed is None:
+            return None
+        rel_path, mtime_sec, file_size, pos = parsed
+        prev_path = rel_path
+        entries.append((rel_path, mtime_sec, file_size, blob_id))
+    return entries
 
 
 def _read_dirc_bytes(index_path: Path) -> bytes | None:
-    if not index_path.is_file():
-        return None
     try:
         data = index_path.read_bytes()
     except OSError:
@@ -71,14 +120,45 @@ def _read_dirc_bytes(index_path: Path) -> bytes | None:
     return data
 
 
-def _parse_index_entry(data: bytes, pos: int, version: int) -> tuple[str | None, int, int, int]:
+def _read_varint(data: bytes, pos: int) -> tuple[int, int] | None:
+    if pos >= len(data):
+        return None
+    byte = data[pos]
+    pos += 1
+    value = byte & 0x7F
+    while byte & 0x80:
+        if pos >= len(data):
+            return None
+        byte = data[pos]
+        pos += 1
+        value = ((value + 1) << 7) | (byte & 0x7F)
+    return value, pos
+
+
+def _parse_index_entry(
+    data: bytes, pos: int, version: int, prev_path: str
+) -> tuple[str, int, int, int] | None:
     header = struct.unpack(">IIIIIIIIII20sH", data[pos : pos + _INDEX_ENTRY_FIXED_SIZE])
     mtime_sec = int(header[2])
     file_size = int(header[9])
     flags = int(header[11])
     name_start = pos + _INDEX_ENTRY_FIXED_SIZE
-    if version == 3 and (flags & _EXTENDED_FLAG_BIT):  # noqa: PLR2004
+    if version >= 3 and (flags & _EXTENDED_FLAG_BIT):  # noqa: PLR2004
         name_start += 2
+
+    if version == 4:  # noqa: PLR2004
+        varint = _read_varint(data, name_start)
+        if varint is None:
+            return None
+        strip_len, suffix_start = varint
+        nul_pos = data.find(b"\x00", suffix_start)
+        if nul_pos == -1:
+            return None
+        suffix = data[suffix_start:nul_pos].decode("utf-8", errors="replace")
+        keep = max(0, len(prev_path) - strip_len)
+        rel_path = f"{prev_path[:keep]}{suffix}"
+        return rel_path, mtime_sec, file_size, nul_pos + 1
+
     name_len = flags & _NAME_MASK
     if name_len < _NAME_MASK:
         raw_name = data[name_start : name_start + name_len]
@@ -86,10 +166,10 @@ def _parse_index_entry(data: bytes, pos: int, version: int) -> tuple[str | None,
     else:
         nul_pos = data.find(b"\x00", name_start)
         if nul_pos == -1:
-            return None, 0, 0, len(data)
+            return None
         raw_name = data[name_start:nul_pos]
         entry_end = nul_pos
-    # Entries are padded with 1-8 NUL bytes to an 8-byte boundary.
+    # v2/v3 entries are padded with 1-8 NUL bytes to an 8-byte boundary.
     entry_size = ((entry_end - pos) + 8) & ~7
     rel_path = raw_name.decode("utf-8", errors="replace")
     return rel_path, mtime_sec, file_size, pos + entry_size
