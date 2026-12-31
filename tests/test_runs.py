@@ -1,11 +1,12 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
 
-from research_bridge_server.runs.models import SeriesPoint, downsample_series
-from research_bridge_server.runs.repository import RunRepository
+from research_bridge_server.runs.models import RunEvent, SeriesPoint
+from research_bridge_server.runs.run_recorder import RunRecorder
+from research_bridge_server.runs.statistics import downsample_series
 
 RESEARCH_PROJECT = {
     "name": "Run Project",
@@ -129,6 +130,25 @@ def test_run_works_in_engineering_project(client, engineering_project):
     assert [item["id"] for item in listed.json()] == [run["id"]]
 
 
+def save_two_events_and_a_late_one(app, project_id: str, run_id: str, start: datetime) -> None:
+    def loss(number: int, value: float, at: datetime) -> RunEvent:
+        return RunEvent(str(uuid4()), run_id, number, "metric", "loss", number, value, {}, at)
+
+    with app.state.engine.begin() as conn:
+        org_id = conn.scalar(text("SELECT organization_id FROM run WHERE id = :id"), {"id": run_id})
+        runs = RunRecorder(conn, str(org_id))
+        projects = {run_id: project_id}
+        second = start + timedelta(minutes=2)
+        assert runs.add_events([loss(2, 0.4, second)], projects)
+        # Repeat of number 2 is dropped.
+        assert not runs.add_events([loss(2, 999.0, second)], projects)
+        # Late event number 1 is saved, and last_signal_at does not move backwards.
+        early = start + timedelta(seconds=30)
+        assert runs.add_events([loss(1, 0.8, early)], projects)
+        runs.record_signal(run_id, second)
+        runs.record_signal(run_id, early)
+
+
 def test_repeated_and_late_events_and_no_news_after_ten_minutes(app, client, clock, project):
     experiment = make_experiment(client, project["id"])
     created = client.post(
@@ -139,56 +159,7 @@ def test_repeated_and_late_events_and_no_news_after_ten_minutes(app, client, clo
     run_id = created.json()["id"]
     first_signal = clock.now
 
-    # Find organization_id of the run so we can insert events via RunRepository.
-    with app.state.engine.begin() as conn:
-        org_id = conn.scalar(text("SELECT organization_id FROM run WHERE id = :id"), {"id": run_id})
-        store = RunRepository(conn, str(org_id))
-        assert store.insert_event_if_new(
-            {
-                "id": str(uuid4()),
-                "project_id": project["id"],
-                "run_id": run_id,
-                "number": 2,
-                "kind": "metric",
-                "name": "loss",
-                "step": 2,
-                "value": 0.4,
-                "payload": {},
-                "at": first_signal + timedelta(minutes=2),
-            }
-        )
-        # Repeat of number 2 is dropped.
-        assert not store.insert_event_if_new(
-            {
-                "id": str(uuid4()),
-                "project_id": project["id"],
-                "run_id": run_id,
-                "number": 2,
-                "kind": "metric",
-                "name": "loss",
-                "step": 2,
-                "value": 999.0,
-                "payload": {},
-                "at": first_signal + timedelta(minutes=2),
-            }
-        )
-        # Late event number 1 is saved, and last_signal_at does not move backwards.
-        assert store.insert_event_if_new(
-            {
-                "id": str(uuid4()),
-                "project_id": project["id"],
-                "run_id": run_id,
-                "number": 1,
-                "kind": "metric",
-                "name": "loss",
-                "step": 1,
-                "value": 0.8,
-                "payload": {},
-                "at": first_signal + timedelta(seconds=30),
-            }
-        )
-        store.update_run_signal(run_id, last_signal_at=first_signal + timedelta(minutes=2))
-        store.update_run_signal(run_id, last_signal_at=first_signal + timedelta(seconds=30))
+    save_two_events_and_a_late_one(app, project["id"], run_id, first_signal)
 
     events = client.get(f"/api/runs/{run_id}/events").json()
     assert [event["number"] for event in events] == [1, 2]

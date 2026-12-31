@@ -1,12 +1,6 @@
 """Errors raised by the runs area."""
 
-from research_bridge_server.core.exceptions import (
-    Forbidden,
-    InputInvalid,
-    NotFound,
-    RefusedByRule,
-    TooManyAttempts,
-)
+from research_bridge_server.core.exceptions import InputInvalid, NotFound, RefusedByRule
 
 
 class RunNotFound(NotFound):
@@ -25,13 +19,5 @@ class RunRefused(RefusedByRule):
     """A run rule refused the requested action."""
 
 
-class ScriptKeyForOtherProject(Forbidden):
-    """The script key belongs to another project."""
-
-
-class ProjectNotReceiving(RefusedByRule):
-    """An archived or deleted project takes no new runs."""
-
-
-class RunHasTooManyEvents(TooManyAttempts):
-    """The run reached the most events that one run may have."""
+class RunIdTaken(RefusedByRule):
+    """Another run already has the ID that a script chose."""

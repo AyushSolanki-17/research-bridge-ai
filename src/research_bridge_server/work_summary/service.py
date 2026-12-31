@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 
-from research_bridge_server.agents.models import OpenQuestionNotice
+from research_bridge_server.agent_tasks.models import OpenQuestionNotice
 from research_bridge_server.change_history.models import RecentChange
 from research_bridge_server.claims.models import Claim
 from research_bridge_server.projects.models import Project

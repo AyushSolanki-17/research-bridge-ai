@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from research_bridge_server.agents.router import Agents
+from research_bridge_server.agent_tasks.dependencies import TaskQueue
 from research_bridge_server.claims.models import Claim, ClaimState
 from research_bridge_server.claims.router import Claims
 from research_bridge_server.core.dependencies import CurrentTime
@@ -15,7 +15,7 @@ from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.router import Projects
 from research_bridge_server.runs.models import Run
 from research_bridge_server.runs.router import Runs
-from research_bridge_server.suggestions.router import Suggestions
+from research_bridge_server.suggestions.dependencies import Suggestions
 from research_bridge_server.tickets.dependencies import Tickets
 from research_bridge_server.work_summary.service import HomeItem, HomeService, ItemKind, Waiting
 
@@ -52,7 +52,7 @@ class HomeAnswer(BaseModel):
 
 def waiting_for_person(
     projects: Projects,
-    agents: Agents,
+    queue: TaskQueue,
     suggestions: Suggestions,
     claims: Claims,
     runs: Runs,
@@ -60,7 +60,7 @@ def waiting_for_person(
 ) -> Waiting:
     """Collect what agents, claims and runs have waiting."""
     return Waiting(
-        agent_questions=agents.list_open_question_notices(),
+        agent_questions=queue.list_open_questions(),
         suggestions=suggestions.list_pending(),
         flagged_claims=_flagged_claims(projects, claims, now),
         quiet_runs=_quiet_runs(projects, runs),
@@ -93,8 +93,8 @@ def show_home(
     )
 
 
-def _quiet_runs(projects: Projects, runs: Runs) -> list[Run]:
-    return [run for project in projects.list_all() for run in runs.list_quiet(project.id)]
+def _quiet_runs(projects: Projects, runs: Runs) -> Sequence[Run]:
+    return runs.list_quiet([project.id for project in projects.list_all()])
 
 
 def _flagged_claims(

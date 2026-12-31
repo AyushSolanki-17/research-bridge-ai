@@ -9,12 +9,12 @@ import pytest
 from conftest import THIS_COMPUTER
 from work import Work
 
-from research_bridge_server.agents.setup_text import (
-    CHECKED_ON,
+from research_bridge_server.agent_connections.connect_repository import (
     SECTION_START,
     apply_changes,
     plan_repo_connect,
 )
+from research_bridge_server.agent_connections.setup_text import CHECKED_ON
 
 
 @pytest.mark.parametrize(

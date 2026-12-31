@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from research_bridge_server.claims.models import (
@@ -20,7 +20,6 @@ from research_bridge_server.claims.service import ClaimService
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.project_papers.router import Library
 from research_bridge_server.projects.router import Projects
-from research_bridge_server.runs.provider import DatabaseResultProvider
 from research_bridge_server.traceability.models import RecordKind
 from research_bridge_server.traceability.router import Links, TraceAnswer, TraceStepAnswer
 
@@ -83,9 +82,10 @@ class ClaimAnswer(BaseModel):
         )
 
 
-def get_result_provider(transaction: RequestTransaction) -> ResultProvider:
-    """Provide run results for claim proofs. Tests may replace this."""
-    return DatabaseResultProvider(transaction)
+def get_result_provider(request: Request, transaction: RequestTransaction) -> ResultProvider:
+    """Give claims what looks up a run's result, without knowing runs."""
+    provider: ResultProvider = request.app.state.result_provider(transaction)
+    return provider
 
 
 type Results = Annotated[ResultProvider, Depends(get_result_provider)]

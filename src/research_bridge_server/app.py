@@ -12,8 +12,11 @@ from sqlalchemy import text
 from starlette.routing import Mount
 from starlette.types import Lifespan, Receive, Scope, Send
 
-from research_bridge_server.agents.listeners import follow_board_move, revoke_tokens_of
-from research_bridge_server.agents.router import router as agents
+from research_bridge_server.agent_connections.router import router as agent_connections
+from research_bridge_server.agent_connections.service import revoke_tokens_of
+from research_bridge_server.agent_tasks.listeners import follow_board_move, list_run_under_task
+from research_bridge_server.agent_tasks.router import router as agent_tasks
+from research_bridge_server.agent_tasks.tools import register_task_tools
 from research_bridge_server.authentication.dependencies import (
     LocalAccounts,
     PasswordAccounts,
@@ -22,6 +25,7 @@ from research_bridge_server.authentication.dependencies import (
 from research_bridge_server.authentication.router import router as authentication
 from research_bridge_server.authentication.service import end_sessions_of, ensure_setup_code
 from research_bridge_server.claims.router import router as claims
+from research_bridge_server.comments.router import router as comments
 from research_bridge_server.core.clock import system_time
 from research_bridge_server.core.config import AppMode, read_settings
 from research_bridge_server.core.http.exception_handlers import add_error_answers
@@ -45,12 +49,15 @@ from research_bridge_server.project_papers.router import router as library
 from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.router import router as projects
 from research_bridge_server.research.router import router as research
-from research_bridge_server.runs.import_router import router as run_imports
-from research_bridge_server.runs.receive import router as run_receive
+from research_bridge_server.run_ingestion.import_router import router as run_imports
+from research_bridge_server.run_ingestion.router import router as run_receive
+from research_bridge_server.run_scoring.router import router as run_answers
+from research_bridge_server.runs.provider import DatabaseResultProvider
 from research_bridge_server.runs.router import router as runs
 from research_bridge_server.script_keys.router import router as script_keys
 from research_bridge_server.sprints.router import router as sprints
 from research_bridge_server.suggestions.router import router as suggestions
+from research_bridge_server.suggestions.tools import register_research_tools
 from research_bridge_server.tickets.router import router as tickets
 from research_bridge_server.tickets.sprint_progress import TicketSprintProgress
 from research_bridge_server.traceability.builtin import register_builtin_kinds
@@ -122,6 +129,8 @@ def _configure_app(
     app.state.accounts = accounts
     app.state.clock = system_time
     app.state.access_listeners = (end_sessions_of, cancel_links_of, revoke_tokens_of)
+    app.state.result_provider = DatabaseResultProvider
+    app.state.run_listeners = (list_run_under_task,)
     app.state.after_ticket_move = (follow_board_move,)
     app.state.sprint_progress = TicketSprintProgress
     app.add_middleware(RequestGate, public_address=public_address)  # type: ignore[arg-type]
@@ -130,7 +139,7 @@ def _configure_app(
 
 
 def _setup_mcp(app: FastAPI, mode: AppMode) -> AgentMCPServer:
-    mcp_server = AgentMCPServer(app, mode)
+    mcp_server = AgentMCPServer(app, mode, (register_task_tools, register_research_tools))
     app.state.mcp = mcp_server
     _mount_mcp(app, mcp_server)
     return mcp_server
@@ -179,8 +188,11 @@ def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
         links,
         runs,
         run_imports,
+        run_answers,
         script_keys,
-        agents,
+        comments,
+        agent_connections,
+        agent_tasks,
         suggestions,
     ):
         app.include_router(router, dependencies=signed_in)  # type: ignore[arg-type]

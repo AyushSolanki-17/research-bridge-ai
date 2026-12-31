@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+MAX_COMMENT_LENGTH = 10_000
+
 
 @dataclass(frozen=True, slots=True)
 class TicketComment:

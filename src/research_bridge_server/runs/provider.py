@@ -3,8 +3,10 @@
 from sqlalchemy import Connection
 
 from research_bridge_server.claims.models import RunResult
+from research_bridge_server.runs.file_repository import FileRepository
 from research_bridge_server.runs.models import NumberSource
 from research_bridge_server.runs.repository import RunRepository
+from research_bridge_server.runs.result_repository import ResultRepository
 
 
 class DatabaseResultProvider:
@@ -15,12 +17,13 @@ class DatabaseResultProvider:
 
     def lookup(self, organization_id: str, project_id: str, target_id: str) -> RunResult | None:
         """Return the current result and provenance for target_id, or None."""
-        store = RunRepository(self._connection, organization_id)
-        row = store.find_result_with_run(project_id, target_id)
+        runs = RunRepository(self._connection, organization_id)
+        results = ResultRepository(self._connection, organization_id)
+        row = results.find_with_run(project_id, target_id)
         if row is None:
             return None
-        group_ids = store.valid_runs_in_group(project_id, row.experiment_id, row.ticket_id)
-        file_count = store.count_files(row.run_id)
+        group_ids = runs.valid_runs_in_group(project_id, row.experiment_id, row.ticket_id)
+        file_count = FileRepository(self._connection, organization_id).count(row.run_id)
         return RunResult(
             value=row.value,
             source=row.source,

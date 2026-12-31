@@ -1,19 +1,18 @@
 """Rules for agent research reads and suggestions, shared by web routes and MCP tools."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from uuid import uuid4
 
 from anyio import from_thread
-from sqlalchemy import Connection
 
-from research_bridge_server.agents.exceptions import AgentForbidden
-from research_bridge_server.agents.models import MAX_ITEMS, MAX_TEXT_LENGTH, AgentTaskRow
-from research_bridge_server.agents.service import AgentService
-from research_bridge_server.claims.models import NoRunsProvider
+from research_bridge_server.agent_tasks.access import TaskAccess
+from research_bridge_server.agent_tasks.exceptions import AgentForbidden
+from research_bridge_server.agent_tasks.models import MAX_ITEMS, MAX_TEXT_LENGTH, AgentTaskRow
 from research_bridge_server.claims.service import ClaimService
-from research_bridge_server.core.exceptions import InputInvalid, NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import InputInvalid
 from research_bridge_server.core.identity import Person
 from research_bridge_server.paper_search.openalex_client import DOI, OpenAlex
 from research_bridge_server.project_papers.exceptions import InvalidDoi
@@ -22,18 +21,25 @@ from research_bridge_server.project_papers.service import LibraryService
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.research.service import ResearchService
+from research_bridge_server.suggestions.exceptions import (
+    SuggestionAlreadyDecided,
+    SuggestionNotFound,
+)
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind, SuggestionState
 from research_bridge_server.suggestions.repository import SuggestionRepository
 from research_bridge_server.traceability.models import RecordKind
 from research_bridge_server.traceability.service import LinkService
 
 
-class SuggestionNotFound(NotFound):
-    """The suggestion does not exist in this organization."""
+@dataclass(frozen=True, slots=True)
+class ResearchAreas:
+    """The research services that suggestions read from and write to."""
 
-
-class SuggestionAlreadyDecided(RefusedByRule):
-    """The suggestion was already accepted or refused."""
+    projects: ProjectService
+    records: ResearchService
+    papers: LibraryService
+    claims: ClaimService
+    links: LinkService
 
 
 class SuggestionService:
@@ -41,34 +47,25 @@ class SuggestionService:
 
     def __init__(
         self,
-        connection: Connection,
+        suggestions: SuggestionRepository,
+        tasks: TaskAccess,
+        research: ResearchAreas,
         person: Person,
         now: datetime,
-        *,
-        allowed_project_ids: frozenset[str] | None = None,
-        connection_id: str | None = None,
     ) -> None:
-        self._store = SuggestionRepository(connection, person.organization_id)
-        self._agents = AgentService(
-            connection,
-            person,
-            now,
-            allowed_project_ids=allowed_project_ids,
-            connection_id=connection_id,
-        )
-        self._projects = ProjectService(connection, person, now)
-        self._research = ResearchService(connection, person, now, self._projects)
-        self._library = LibraryService(connection, person, now, self._projects, self._research)
-        self._claims = ClaimService(
-            connection, person, now, self._projects, self._library, NoRunsProvider()
-        )
-        self._links = LinkService(connection, person, now, self._projects)
+        self._store = suggestions
+        self._tasks = tasks
+        self._projects = research.projects
+        self._research = research.records
+        self._library = research.papers
+        self._claims = research.claims
+        self._links = research.links
         self._person = person
         self._now = now
 
     def get_research_context(self, task_id: str) -> dict[str, object]:
         """Return only research records linked to this task's ticket. No PDFs, notes, or runs."""
-        row = self._research_task(self._agents.visible_task(task_id))
+        row = self._research_task(self._tasks.require(task_id))
         linked = self._linked_ids(row.ticket_id)
         questions = [
             {
@@ -112,7 +109,7 @@ class SuggestionService:
 
     def get_paper(self, task_id: str, paper_id: str) -> dict[str, object]:
         """Return public metadata for a paper linked to this task's ticket."""
-        row = self._research_task(self._agents.visible_task(task_id))
+        row = self._research_task(self._tasks.require(task_id))
         linked = self._linked_ids(row.ticket_id)
         if paper_id not in linked.get(RecordKind.PAPER, set()):
             raise AgentForbidden("This paper is not linked to the task's ticket.")
@@ -130,8 +127,8 @@ class SuggestionService:
         sources: Sequence[str] = (),
     ) -> Suggestion:
         """Save a new pending suggestion without modifying any research record."""
-        self._research_task(self._agents.visible_task(task_id))
-        row = self._agents.hold_task(task_id, attempt_id)
+        self._research_task(self._tasks.require(task_id))
+        row = self._tasks.hold(task_id, attempt_id)
         cleaned_text = text.strip()
         if not cleaned_text:
             raise InputInvalid("Suggestion text must not be empty.")
@@ -173,7 +170,7 @@ class SuggestionService:
         return self._store.list_for_project(project_id, state=state)
 
     def list_pending(self) -> list[Suggestion]:
-        """List pending suggestions for the home page, where research is still on."""
+        """List pending suggestions where research is still on."""
         projects = {project.id: project for project in self._projects.list_all()}
         return [
             item

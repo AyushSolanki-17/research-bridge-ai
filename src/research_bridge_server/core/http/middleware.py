@@ -11,9 +11,9 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from research_bridge_server.core.config import PublicAddress
+from research_bridge_server.core.http.body_limit import LimitedBody
 from research_bridge_server.core.http.exception_handlers import error_answer
 from research_bridge_server.core.http.request_rules import (
-    MAX_REQUEST_BYTES,
     RECEIVING_PATH,
     is_script_key_header,
 )
@@ -38,6 +38,7 @@ class RequestGate:
 
     def __init__(self, app: ASGIApp, public_address: PublicAddress | None = None) -> None:
         self._app = app
+        self._limited_app = LimitedBody(app)
         self._public_address = public_address
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -83,18 +84,11 @@ class RequestGate:
                 "Use a signed-in session for this address.",
             )(scope, receive, send)
             return
-        if _receiving_body_too_large(scope, headers):
-            await _drain_body(receive, MAX_REQUEST_BYTES * 2)
-            await error_answer(
-                413,
-                "Request body exceeds the 5 MB limit. Send smaller batches.",
-            )(scope, receive, send)
-            return
         refusal = _why_refused(scope, self._public_address)
         if refusal:
             await error_answer(403, refusal)(scope, receive, send)
             return
-        await self._app(scope, receive, send)
+        await self._limited_app(scope, receive, send)
 
 
 def _script_key_refused(scope: Scope, headers: Headers) -> bool:
@@ -104,32 +98,6 @@ def _script_key_refused(scope: Scope, headers: Headers) -> bool:
     if scope["path"] in _AGENT_PATHS:
         return False
     return not (scope["method"] == "POST" and scope["path"] == RECEIVING_PATH)
-
-
-def _receiving_body_too_large(scope: Scope, headers: Headers) -> bool:
-    """Return True if Content-Length on the receiving route exceeds 5 MB."""
-    if scope["method"] != "POST" or scope["path"] != RECEIVING_PATH:
-        return False
-    raw = headers.get("content-length")
-    if raw is None:
-        return False
-    try:
-        return int(raw) > MAX_REQUEST_BYTES
-    except ValueError:
-        return False
-
-
-async def _drain_body(receive: Receive, max_bytes: int) -> None:
-    """Read and discard request body up to max_bytes so clients receive the 413 cleanly."""
-    seen = 0
-    while seen < max_bytes:
-        message = await receive()
-        if message["type"] != "http.request":
-            break
-        chunk = message.get("body", b"")
-        seen += len(chunk)
-        if not message.get("more_body", False):
-            break
 
 
 def _why_refused(scope: Scope, public_address: PublicAddress | None) -> str:

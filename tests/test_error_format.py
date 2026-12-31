@@ -55,17 +55,17 @@ def test_a_refused_batch_saves_nothing(client, project):
 
 def test_saving_runs_does_not_stop_other_requests(client, project, monkeypatch):
     """The server's loop must stay free while the database works."""
-    from research_bridge_server.runs import receive
+    from research_bridge_server.run_ingestion import router
 
     ticket = add_ticket(client, project)
     loop_threads: list[str] = []
-    real = receive.ingest_events
+    real = router._receive
 
     def spy(*args):
         loop_threads.append(threading.current_thread().name)
         return real(*args)
 
-    monkeypatch.setattr(receive, "ingest_events", spy)
+    monkeypatch.setattr(router, "_receive", spy)
     event = {"run_id": str(uuid4()), "number": 1, "kind": "start", "target": ticket["key"]}
     assert client.post("/api/otlp/v1/logs", json=encode_otlp_logs([event])).status_code == 200
 

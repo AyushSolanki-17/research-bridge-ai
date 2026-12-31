@@ -138,7 +138,7 @@ def build_notebook(
                 f"config = {config_json}",
                 f"seed = {int(seed)}",
                 "",
-                f'with rb.start("{clean_ticket}", config=config, seed=seed, '
+                f"with rb.start({json.dumps(clean_ticket)}, config=config, seed=seed, "
                 "url=server_url if can_send_live else None, key=script_key or None) as run:",
                 "    for step in range(5):",
                 "        run.log({'loss': 1.0 / (step + 1)}, step=step)",
