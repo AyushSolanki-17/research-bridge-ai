@@ -181,3 +181,56 @@ def test_qa_delete_answers_redacts_prediction_events_and_validates_only_param(cl
     events = client.get(f"/api/runs/{run_id}/events?kind=predictions").json()
     assert events[0]["payload"]["rows"] == []
     assert events[0]["payload"]["answers_deleted"] is True
+
+
+def test_answers_sent_in_parts_are_counted_once_all_have_arrived(client, ticket):
+    run_id = str(uuid4())
+    right = [{"document_id": "1", "right": True}]
+    wrong = [{"document_id": "2", "right": False}]
+    _send(
+        client,
+        [
+            {"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"]},
+            {"run_id": run_id, "number": 2, "kind": "result", "name": "accuracy", "value": 50.0},
+            {"run_id": run_id, "number": 3, "kind": "predictions", "rows": right, "more": True},
+            {"run_id": run_id, "number": 4, "kind": "predictions", "rows": wrong},
+        ],
+    )
+
+    result = client.get(f"/api/runs/{run_id}").json()["results"][0]
+    assert [version["value"] for version in result["versions"]] == ["50.0"]
+
+
+def test_a_later_answer_that_restores_the_sent_score_also_restores_the_value(client, ticket):
+    run_id = str(uuid4())
+    right = [{"document_id": "1", "right": True}]
+    wrong = [{"document_id": "2", "right": False}]
+    _send(
+        client,
+        [
+            {"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"]},
+            {"run_id": run_id, "number": 2, "kind": "result", "name": "accuracy", "value": 50.0},
+            {"run_id": run_id, "number": 3, "kind": "predictions", "rows": right},
+            {"run_id": run_id, "number": 4, "kind": "predictions", "rows": wrong},
+        ],
+    )
+
+    result = client.get(f"/api/runs/{run_id}").json()["results"][0]
+    assert result["value"] == "50.0"
+
+
+def test_another_result_does_not_replace_the_recount_of_a_score(client, ticket):
+    run_id = str(uuid4())
+    rows = [{"document_id": "1", "right": True}, {"document_id": "2", "right": False}]
+    _send(
+        client,
+        [
+            {"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"]},
+            {"run_id": run_id, "number": 2, "kind": "result", "name": "accuracy", "value": 81.4},
+            {"run_id": run_id, "number": 3, "kind": "predictions", "rows": rows},
+            {"run_id": run_id, "number": 4, "kind": "result", "name": "loss", "value": 0.3},
+        ],
+    )
+
+    recount = client.get(f"/api/runs/{run_id}").json()["recount"]
+    assert (recount["name"], recount["counted"]) == ("accuracy", 50.0)

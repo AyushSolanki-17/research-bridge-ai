@@ -178,3 +178,19 @@ def test_qa_malformed_otlp_payloads_never_500_and_late_events_respect_correction
     run = client.get(f"/api/runs/{run_id}").json()
     assert run["state"] == "not_valid"
     assert run["results"][0]["value"] == "70"
+
+
+def test_a_run_keeps_the_times_at_which_the_script_ran(client, ticket):
+    run_id = str(uuid4())
+    started = 1_700_000_000
+    events = [
+        {"run_id": run_id, "number": 1, "kind": "start", "target": ticket["key"], "ts": started},
+        {"run_id": run_id, "number": 2, "kind": "finish", "ts": started + 3600},
+    ]
+    client.post("/api/otlp/v1/logs", json=encode_otlp_logs(events))
+
+    run = client.get(f"/api/runs/{run_id}").json()
+
+    assert run["started_at"].startswith("2023-11-14T22:13:20")
+    assert run["ended_at"].startswith("2023-11-14T23:13:20")
+    assert not run["last_signal_at"].startswith("2023")

@@ -6,6 +6,7 @@ import io
 import json
 import zipfile
 import zlib
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -23,7 +24,7 @@ from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.runs.errors import RunInvalid
 from research_bridge_server.runs.inputs import NewRun, NewRunResult
 from research_bridge_server.runs.models import NumberSource
-from research_bridge_server.runs.receive import ingest_events, validate_event_dict
+from research_bridge_server.runs.receive import IngestContext, ingest_events, validate_event_dict
 from research_bridge_server.runs.service import RunService
 from research_bridge_server.runs.store import RunStore
 
@@ -214,15 +215,11 @@ def _import_rbrun(scope: ImportScope, data: bytes, options: ImportOptions) -> di
 
     accepted = 0
     already = 0
+    context = IngestContext(
+        scope.person.organization_id, scope.project_id, scope.now, scope.person.id
+    )
     for line_no, event in numbered_events:
-        summary = ingest_events(
-            scope.connection,
-            scope.person.organization_id,
-            [event],
-            allowed_project_id=scope.project_id,
-            now=scope.now,
-            created_by=scope.person.id,
-        )
+        summary = ingest_events(scope.connection, context, [event])
         if summary.status_code != 200:  # noqa: PLR2004
             errors.append({"line": line_no, "message": " ".join(summary.errors)})
             continue
@@ -358,7 +355,7 @@ def _import_tabular(
 ) -> dict[str, Any]:
     columns, rows, errors = parsed
     has_mapping = bool(options.setting_columns or options.result_columns)
-    if options.preview or not has_mapping:
+    if not has_mapping or not columns:
         return {
             "kind": kind,
             "preview": True,
@@ -373,6 +370,7 @@ def _import_tabular(
     seen = _existing_tabular_fingerprints(store, scope.project_id)
     created = 0
     already = 0
+    times_in_file: Counter[str] = Counter()
 
     for line_no, row in rows:
         settings = {col: row[col] for col in options.setting_columns if col in row}
@@ -386,6 +384,10 @@ def _import_tabular(
             if col in row and row[col] not in (None, "")
         ]
         fingerprint = _tabular_run_fingerprint(scope.project_id, options, settings, results)
+        # Equal rows of one file are different runs: two repeats can give the same numbers.
+        times_in_file[fingerprint] += 1
+        if times_in_file[fingerprint] > 1:
+            fingerprint = f"{fingerprint}-{times_in_file[fingerprint]}"
         if fingerprint in seen:
             already += 1
             continue
@@ -397,6 +399,9 @@ def _import_tabular(
             "results": results,
             "sent_by": NumberSource.TYPED_BY_PERSON,
         }
+        if options.preview:
+            created += 1
+            continue
         try:
             scope.runs.create(scope.project_id, new_run)
             seen.add(fingerprint)
@@ -406,7 +411,7 @@ def _import_tabular(
 
     return {
         "kind": kind,
-        "preview": False,
+        "preview": options.preview,
         "columns": columns,
         "new": created,
         "already_there": already,

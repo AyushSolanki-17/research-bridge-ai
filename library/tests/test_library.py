@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import time
 import warnings
@@ -10,7 +12,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import research_bridge as rb
-from research_bridge._sender import pack_run, send_pending
+from research_bridge._git import read_git_info
+from research_bridge._sender import _read_unsent_batch, pack_run, send_pending
 
 
 def test_log_speed_and_local_persistence(tmp_path):
@@ -205,3 +208,45 @@ def test_qa_library_handles_path_decimal_nan_and_partial_lines(tmp_path):
     batch, next_line = _read_unsent_batch(partial, 0)
     assert batch == [{"n": 1}]
     assert next_line == 1
+
+
+def test_predictions_from_generators_do_not_stop_the_script(tmp_path):
+    with warnings.catch_warnings(record=True), rb.start("LDM-13", base_dir=tmp_path) as run:
+        run.predictions((i for i in range(2)), iter("ab"), iter("aa"))
+
+    lines = (tmp_path / "runs" / run.id / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    rows = next(json.loads(line) for line in lines if '"predictions"' in line)["rows"]
+    assert [row["right"] for row in rows] == [True, False]
+
+
+def test_a_damaged_line_does_not_hold_back_the_lines_after_it(tmp_path):
+    events = tmp_path / "events.jsonl"
+    events.write_text('{"number":1}\n{"numb{"number":2}\n{"number":3}\n{"numb', encoding="utf-8")
+
+    batch, next_line = _read_unsent_batch(events, 0)
+
+    assert [event["number"] for event in batch] == [1, 3]
+    assert next_line == 3
+
+
+def _commit_one_file(folder):
+    git = ["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@t"]
+    (folder / "file").write_text("content\n", encoding="utf-8")
+    (folder / "link").symlink_to("file")
+    for arguments in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "start"]):
+        subprocess.run([*git, *arguments], check=True)  # noqa: S603 (fixed git commands)
+
+
+def test_a_clean_folder_with_links_and_touched_files_is_clean(tmp_path):
+    _commit_one_file(tmp_path)
+    os.utime(tmp_path / "file", (1, 1))
+
+    assert read_git_info(tmp_path)[1:] == (False, [])
+
+
+def test_a_changed_file_of_the_same_size_is_found(tmp_path):
+    _commit_one_file(tmp_path)
+    (tmp_path / "file").write_text("CONTENT\n", encoding="utf-8")
+    os.utime(tmp_path / "file", (1, 1))
+
+    assert read_git_info(tmp_path)[1:] == (True, ["file"])

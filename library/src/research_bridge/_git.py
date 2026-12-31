@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata
 import os
 import platform
@@ -14,6 +15,8 @@ from typing import Any
 _INDEX_HEADER_SIZE = 12
 _INDEX_ENTRY_FIXED_SIZE = 62
 _EXTENDED_FLAG_BIT = 0x4000
+_BLOB_ID_START = 40
+_BLOB_ID_SIZE = 20
 _NAME_MASK = 0x0FFF
 
 
@@ -47,10 +50,11 @@ def _read_modified_files_from_index(index_path: Path, work_tree: Path) -> list[s
     for _ in range(entry_count):
         if pos + _INDEX_ENTRY_FIXED_SIZE > len(data):
             break
+        blob_id = data[pos + _BLOB_ID_START : pos + _BLOB_ID_START + _BLOB_ID_SIZE]
         rel_path, mtime_sec, file_size, pos = _parse_index_entry(data, pos, version)
         if rel_path is None:
             break
-        if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size):
+        if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size, blob_id):
             changed.append(rel_path)
     return changed
 
@@ -91,14 +95,24 @@ def _parse_index_entry(data: bytes, pos: int, version: int) -> tuple[str | None,
     return rel_path, mtime_sec, file_size, pos + entry_size
 
 
-def _is_working_file_changed(path: Path, index_mtime_sec: int, index_size: int) -> bool:
+def _is_working_file_changed(
+    path: Path, index_mtime_sec: int, index_size: int, blob_id: bytes
+) -> bool:
     try:
-        stat = os.stat(path)
+        stat = os.lstat(path)  # git records a link itself, not the file it points to
+        if stat.st_size != index_size:
+            return True
+        if int(stat.st_mtime) == index_mtime_sec:
+            return False
+        return _blob_id_of(path) != blob_id  # only touched, or changed without a new size
     except OSError:
         return True
-    if stat.st_size != index_size:
-        return True
-    return int(stat.st_mtime) != index_mtime_sec
+
+
+def _blob_id_of(path: Path) -> bytes:
+    """The name git gives this content."""
+    content = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(content) + content).digest()  # noqa: S324
 
 
 def _find_git_dir(start: Path) -> Path | None:

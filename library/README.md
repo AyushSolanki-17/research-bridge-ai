@@ -32,7 +32,7 @@ Without an address, runs are written safely to `~/.research-bridge/runs/<run>/` 
 - Errors inside `with` mark the run as `failed` and are re-raised unchanged.
 - On HTTP 401 or 403, sending stops with a warning and the local file is kept.
 - Forked worker processes and non-zero distributed ranks (`RANK` / `LOCAL_RANK`) send nothing.
-- Git commit is read directly from `.git` without spawning any program. Environment variables, command line arguments, source code, and raw data are never recorded.
+- Git commit and changed files are read directly from `.git` without spawning any program. New files, and changes that are only staged, are not found yet. Environment variables, command line arguments, source code, and raw data are never recorded.
 - Fully sent run folders are removed after 14 days.
 
 ## Command line

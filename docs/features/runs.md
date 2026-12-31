@@ -37,6 +37,10 @@ The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
 - `series` returns at most 1,000 points per metric name and always preserves the first, last, lowest, and highest points.
 - `compare` returns runs as rows, results as columns, differing settings, averages over valid runs only, and excluded `not_valid` runs with their reasons.
 - `range` returns min/max across multiple valid runs, or the 95% Wilson score interval when a single run provides `correct_count` and `total_count`.
+- `started_at`, `ended_at` and event times are the script's own, never later than the server's time. `last_signal_at` is the server's time.
+- A large set of answers arrives in parts and is counted when the last part is here. Another result of the same run, such as `loss`, does not replace the recount of a score.
+- A `.csv` or `.jsonl` row that equals an earlier import is not added again. Equal rows inside one file are separate runs.
+- The run library finds changed files that git already tracks. It does not find new files, or changes that are only staged.
 - Files store metadata only (`name`, `size`, `sha256`, `place`).
 
 ## Checks

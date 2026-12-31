@@ -344,6 +344,9 @@ def record_predictions_and_recount(
     if to_insert:
         connection.execute(insert(_answers), to_insert)
 
+    if event.get("more") is True:  # the script has more answers of this call to send
+        return {}
+
     raw_metric = event.get("metric")
     explicit_metric = (
         str(raw_metric) if isinstance(raw_metric, str) and raw_metric.strip() else None
@@ -376,6 +379,14 @@ def maybe_recount_after_result(
         or 0
     )
     if answer_count == 0:
+        return
+    previous = connection.scalar(
+        select(_runs.c.recount)
+        .where(_runs.c.organization_id == scope.organization_id)
+        .where(_runs.c.id == scope.run_id)
+    )
+    is_other_score = isinstance(previous, dict) and previous.get("name") != result_name
+    if is_other_score and result_name.lower() not in SUPPORTED_METRICS:
         return
     recount_run_answers(
         connection,
@@ -521,10 +532,13 @@ def recount_run_answers(
         .values(recount=recount_summary)
     )
 
+    was_counted_again = (
+        existing_result is not None and existing_result.source == NumberSource.COUNTED_AGAIN.value
+    )
     if (
         counted is not None
         and effective_sent is not None
-        and _differs_beyond_rounding(effective_sent, counted, as_percent)
+        and (was_counted_again or _differs_beyond_rounding(effective_sent, counted, as_percent))
     ):
         formatted = _format_recount_value(counted, effective_sent, as_percent)
         reason = (

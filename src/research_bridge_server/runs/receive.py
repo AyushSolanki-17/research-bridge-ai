@@ -4,7 +4,7 @@ import inspect
 import json
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from ipaddress import ip_address
 from math import isfinite
@@ -112,6 +112,8 @@ class IngestContext:
     allowed_project_id: str | None
     now: datetime
     created_by: str
+    # How many events each run has. Kept here, so that a file read line by line counts a run once.
+    event_counts: dict[str, int] = field(default_factory=dict)
 
 
 def validate_event_dict(event: object) -> str | None:
@@ -369,6 +371,15 @@ def _event_time(event: dict[str, Any], fallback: datetime) -> datetime:
     return fallback
 
 
+def _time_of_event(event: dict[str, Any], now: datetime) -> datetime:
+    """When the script says it happened, but never in the future.
+
+    A run sent later from a file keeps its own times. The last signal is always the server's time,
+    so a wrong clock cannot hide that a run went silent.
+    """
+    return min(_event_time(event, now), now)
+
+
 def _ensure_run_exists(  # noqa: PLR0911
     connection: Connection,
     store: RunStore,
@@ -418,7 +429,7 @@ def _ensure_run_exists(  # noqa: PLR0911
             "environment": dict(event.get("environment") or {}),
             "computer": event.get("computer") if isinstance(event.get("computer"), str) else None,
             "sent_by": NumberSource.SENT_BY_SCRIPT.value,
-            "started_at": context.now,
+            "started_at": _time_of_event(event, context.now),
             "ended_at": None,
             "last_signal_at": context.now,
             "created_by": context.created_by,
@@ -436,15 +447,15 @@ def _apply_event_side_effects(
     context: IngestContext,
 ) -> None:
     run_id = str(event["run_id"])
-    at = context.now
+    at = _time_of_event(event, context.now)
     kind = str(event["kind"])
     if kind == "finish":
-        store.update_run_signal(run_id, last_signal_at=at, state="finished", ended_at=at)
+        store.update_run_signal(run_id, last_signal_at=context.now, state="finished", ended_at=at)
         return
     if kind == "fail":
-        store.update_run_signal(run_id, last_signal_at=at, state="failed", ended_at=at)
+        store.update_run_signal(run_id, last_signal_at=context.now, state="failed", ended_at=at)
         return
-    store.update_run_signal(run_id, last_signal_at=at)
+    store.update_run_signal(run_id, last_signal_at=context.now)
     scope = RecountScope(
         organization_id=context.organization_id,
         project_id=project_id,
@@ -530,26 +541,16 @@ def _record_result_event(
 
 
 def ingest_events(  # noqa: C901, PLR0915
-    connection: Connection,
-    organization_id: str,
-    events: Sequence[dict[str, Any]],
-    *,
-    allowed_project_id: str | None,
-    now: datetime,
-    created_by: str,
+    connection: Connection, context: IngestContext, events: Sequence[dict[str, Any]]
 ) -> IngestSummary:
     """Ingest normalized run events idempotently using (run_id, number) uniqueness."""
+    organization_id = context.organization_id
+    now = context.now
     store = RunStore(connection, organization_id)
-    context = IngestContext(
-        organization_id=organization_id,
-        allowed_project_id=allowed_project_id,
-        now=now,
-        created_by=created_by,
-    )
     accepted = 0
     duplicates = 0
     errors: list[str] = []
-    event_counts: dict[str, int] = {}
+    event_counts = context.event_counts
 
     for event in events:
         validation_error = validate_event_dict(event)
@@ -718,14 +719,8 @@ async def receive_otlp_logs(request: Request) -> JSONResponse:
         events, parse_errors = parse_otlp_events(payload)
         if parse_errors and not events:
             return error_answer(422, " ".join(parse_errors))
-        summary = ingest_events(
-            connection,
-            organization_id,
-            events,
-            allowed_project_id=allowed_project_id,
-            now=now,
-            created_by=created_by,
-        )
+        context = IngestContext(organization_id, allowed_project_id, now, created_by)
+        summary = ingest_events(connection, context, events)
     all_errors = list(parse_errors) + list(summary.errors)
     if summary.status_code != 200:  # noqa: PLR2004
         return error_answer(summary.status_code, " ".join(all_errors))

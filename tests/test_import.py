@@ -197,3 +197,28 @@ def test_qa_import_validates_columns_dedupes_csv_and_refuses_utf16(client, proje
         ).status_code
         == 422
     )
+
+
+def test_equal_rows_of_one_file_are_separate_runs(client, project, ticket):
+    address = (
+        f"/api/projects/{project['id']}/runs/import?ticket={ticket['id']}&settings=lr&results=acc"
+    )
+    files = {"file": ("results.csv", b"lr,acc\n7,0.9\n7,0.9\n", "text/csv")}
+
+    first = client.post(address, files=files).json()
+    preview = client.post(f"{address}&preview=true", files=files).json()
+    second = client.post(address, files=files).json()
+
+    assert (first["new"], first["already_there"]) == (2, 0)
+    assert (preview["new"], preview["already_there"]) == (0, 2)
+    assert (second["new"], second["already_there"]) == (0, 2)
+
+
+def test_a_csv_with_a_nul_byte_names_the_line(client, project, ticket):
+    address = f"/api/projects/{project['id']}/runs/import?ticket={ticket['id']}&results=acc"
+    files = {"file": ("results.csv", b"acc\n\x00\n", "text/csv")}
+
+    answer = client.post(address, files=files).json()
+
+    assert answer["new"] == 0
+    assert answer["errors"][0]["line"] == 2

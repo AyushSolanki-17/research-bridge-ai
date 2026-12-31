@@ -224,9 +224,7 @@ def _read_unsent_batch(events_path: Path, start_line: int) -> tuple[list[dict[st
                     break
                 item = _parse_json_line(raw)
                 if item is None:
-                    # Stop before a damaged/partial line so we never silently skip an event.
-                    line_no -= 1
-                    break
+                    continue  # a complete line that is damaged can never be sent
                 line_len = len(raw)
                 if batch and (
                     len(batch) >= BATCH_SIZE or approx_bytes + line_len > MAX_BATCH_BYTES

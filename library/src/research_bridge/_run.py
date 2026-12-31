@@ -286,6 +286,12 @@ class Run:
         global _warned_predictions
         if not self._can_record():
             return
+        try:  # generators have no length, and a script must never stop here
+            ids, predicted, expected = list(ids), list(predicted), list(expected)
+            missing = list(missing_ids) if missing_ids is not None else []
+        except TypeError as error:
+            warnings.warn(f"predictions() needs three lists ({error}).", stacklevel=2)
+            return
         if not (len(ids) == len(predicted) == len(expected)):
             warnings.warn(
                 "predictions() received lists of unequal length "
@@ -305,7 +311,7 @@ class Run:
                 stacklevel=2,
             )
         rows = _build_prediction_rows(ids, predicted, expected, only_right_or_wrong)
-        for doc_id in missing_ids or ():
+        for doc_id in missing:
             rows.append({"document_id": str(doc_id), "missing": True})
         for offset in range(0, len(rows), _PREDICTION_CHUNK_SIZE):
             chunk = rows[offset : offset + _PREDICTION_CHUNK_SIZE]
@@ -316,6 +322,8 @@ class Run:
                     "metric": metric,
                     "sent_score": sent_score,
                     "rows": chunk,
+                    # The server counts the score only when all parts have arrived.
+                    "more": offset + _PREDICTION_CHUNK_SIZE < len(rows),
                 },
             )
 
