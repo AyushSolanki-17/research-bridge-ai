@@ -111,3 +111,128 @@ def test_git_index_version_4_detects_clean_modified_staged_and_untracked(tmp_pat
     _, dirty, changed = read_git_info(repo)
     assert dirty is True
     assert "dir/c.txt" in changed
+
+
+def _porcelain_paths(repo: Path) -> set[str]:
+    output = _git(repo, "status", "--porcelain", "-uall")
+    paths: set[str] = set()
+    for line in output.splitlines():
+        if len(line) < 4:
+            continue
+        entry = line[3:]
+        if " -> " in entry:
+            entry = entry.split(" -> ", 1)[1]
+        paths.add(entry)
+    return paths
+
+
+def test_packed_objects_after_git_gc_detect_staged_edit_and_delete(tmp_path):
+    repo = _init_repo(tmp_path)
+    # Create multiple commits so git gc writes packfiles with deltas.
+    for i in range(6):
+        (repo / "a.txt").write_text(f"line {i}\n" + ("same content\n" * 20), encoding="utf-8")
+        _git(repo, "add", "a.txt")
+        _git(repo, "commit", "-m", f"edit {i}")
+    _git(repo, "gc", "--aggressive")
+
+    # Clean packed repo matches git status --porcelain.
+    _, dirty, changed = read_git_info(repo)
+    assert dirty is False
+    assert set(changed) == _porcelain_paths(repo)
+
+    # Staged edit in packed repo.
+    (repo / "a.txt").write_text("staged edit after gc\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    _, dirty, changed = read_git_info(repo)
+    assert dirty is True
+    assert set(changed) == _porcelain_paths(repo)
+
+    # Staged delete in packed repo.
+    _git(repo, "rm", "dir/b.txt")
+    _, dirty, changed = read_git_info(repo)
+    assert dirty is True
+    assert set(changed) == _porcelain_paths(repo)
+
+
+def test_linked_worktree_from_subfolder_matches_git_status(tmp_path):
+    repo = _init_repo(tmp_path)
+    (repo / "src").mkdir()
+    (repo / "src" / "main.py").write_text("print(1)\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add src")
+
+    wt = tmp_path / "linked-wt"
+    _git(repo, "worktree", "add", str(wt), "-b", "feature")
+
+    # Calling read_git_info from inside src/ of a clean linked worktree stays clean.
+    _, dirty, changed = read_git_info(wt / "src")
+    assert dirty is False
+    assert changed == []
+    assert set(changed) == _porcelain_paths(wt)
+
+    # Adding an untracked file in the linked worktree is detected from src/.
+    (wt / "extra.py").write_text("x = 2\n", encoding="utf-8")
+    _, dirty, changed = read_git_info(wt / "src")
+    assert dirty is True
+    assert set(changed) == _porcelain_paths(wt)
+
+
+def test_clean_repository_with_submodule_reports_clean(tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    _git(sub, "init")
+    _git(sub, "config", "user.email", "test@example.com")
+    _git(sub, "config", "user.name", "Test User")
+    (sub / "a.py").write_text("val = 1\n", encoding="utf-8")
+    _git(sub, "add", ".")
+    _git(sub, "commit", "-m", "sub init")
+
+    parent = _init_repo(tmp_path)
+    _git(parent, "-c", "protocol.file.allow=always", "submodule", "add", str(sub), "sm")
+    _git(parent, "commit", "-m", "add submodule")
+
+    _, dirty, changed = read_git_info(parent)
+    assert dirty is False
+    assert changed == []
+    assert set(changed) == _porcelain_paths(parent)
+
+
+def test_gitignore_double_star_escape_and_single_star_slash(tmp_path):
+    repo = _init_repo(tmp_path)
+    (repo / ".gitignore").write_text(
+        "**/*.ckpt\nlogs/**/*.txt\n\\#x\ndocs/*.md\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-m", "update gitignore")
+
+    # Ignored files: model.ckpt, logs/a.txt, #x, docs/top.md.
+    (repo / "model.ckpt").write_text("weights", encoding="utf-8")
+    (repo / "logs").mkdir()
+    (repo / "logs" / "a.txt").write_text("log", encoding="utf-8")
+    (repo / "#x").write_text("hash file", encoding="utf-8")
+    (repo / "docs" / "deep").mkdir(parents=True)
+    (repo / "docs" / "top.md").write_text("top", encoding="utf-8")
+
+    _, dirty, changed = read_git_info(repo)
+    assert dirty is False
+    assert set(changed) == _porcelain_paths(repo)
+
+    # docs/deep/x.md must NOT be ignored by docs/*.md.
+    (repo / "docs" / "deep" / "x.md").write_text("deep", encoding="utf-8")
+    _, dirty, changed = read_git_info(repo)
+    assert dirty is True
+    assert changed == ["docs/deep/x.md"]
+    assert set(changed) == _porcelain_paths(repo)
+
+
+def test_global_excludes_file_is_respected(tmp_path, monkeypatch):
+    global_ignore = tmp_path / "global_ignore"
+    global_ignore.write_text(".DS_Store\n", encoding="utf-8")
+    repo = _init_repo(tmp_path)
+    _git(repo, "config", "core.excludesFile", str(global_ignore))
+
+    (repo / ".DS_Store").write_bytes(b"\x00\x01")
+    _, dirty, changed = read_git_info(repo)
+    assert dirty is False
+    assert set(changed) == _porcelain_paths(repo)

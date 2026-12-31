@@ -20,6 +20,7 @@ _EXTENDED_FLAG_BIT = 0x4000
 _BLOB_ID_START = 40
 _BLOB_ID_SIZE = 20
 _NAME_MASK = 0x0FFF
+_MODE_GITLINK = 0o160000
 
 
 def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list[str]]:
@@ -27,63 +28,62 @@ def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list
 
     Detects:
     - working-tree modifications & deletions (DIRC index v2, v3, and v4)
-    - staged changes & deletions (comparing index against HEAD tree)
-    - untracked files (respecting .gitignore and .git/info/exclude)
+    - staged changes & deletions (comparing index against HEAD tree, loose or packed)
+    - untracked files (respecting .gitignore, .git/info/exclude, and global excludesFile)
+    - linked worktrees and submodules
 
-    If the index format is unknown or cannot be read, reports has_uncommitted_changes=True
+    If the index format or HEAD tree cannot be read, reports has_uncommitted_changes=True
     rather than falsely reporting a clean tree.
     """
-    git_dir = _find_git_dir(start_dir or Path.cwd())
-    if git_dir is None:
+    located = _find_git_dir(start_dir or Path.cwd())
+    if located is None:
         return None, False, []
+    work_tree, git_dir = located
     common_dir = _read_common_dir(git_dir)
     commit = _read_head_commit(git_dir)
-    work_tree = _work_tree_for(git_dir)
 
     parsed_index = _read_index(git_dir / "index")
     if parsed_index is None:
-        # Unknown index version or unreadable index: never claim clean.
         return commit, True, []
 
     changed_set: set[str] = set()
     tracked_paths: set[str] = set()
+    submodule_dirs: set[str] = set()
     index_blobs: dict[str, bytes] = {}
-    for rel_path, mtime_sec, file_size, blob_id in parsed_index:
+    for rel_path, mode, mtime_sec, file_size, blob_id in parsed_index:
         tracked_paths.add(rel_path)
         index_blobs[rel_path] = blob_id
+        if mode == _MODE_GITLINK:
+            submodule_dirs.add(rel_path)
+            continue
         if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size, blob_id):
             changed_set.add(rel_path)
 
-    # Staged-but-uncommitted changes: compare index blobs against HEAD tree.
-    changed_set.update(_staged_changes(common_dir, commit, index_blobs))
+    staged = _staged_changes(common_dir, commit, index_blobs)
+    if staged is None:
+        # HEAD tree could not be read: never claim clean.
+        return commit, True, sorted(changed_set)
+    changed_set.update(staged)
 
-    # Untracked files not excluded by .gitignore / info/exclude.
-    changed_set.update(find_untracked_files(work_tree, common_dir, tracked_paths))
-
+    changed_set.update(find_untracked_files(work_tree, common_dir, tracked_paths, submodule_dirs))
     changed = sorted(changed_set)
     return commit, bool(changed), changed
 
 
 def _staged_changes(
     common_dir: Path, commit: str | None, index_blobs: dict[str, bytes]
-) -> set[str]:
+) -> set[str] | None:
     if commit is None:
         return set(index_blobs)
     head_blobs = read_head_tree_blobs(common_dir, commit)
     if head_blobs is None:
-        return set()
+        return None
     staged = {path for path, blob_id in index_blobs.items() if head_blobs.get(path) != blob_id}
     staged.update(path for path in head_blobs if path not in index_blobs)
     return staged
 
 
-def _work_tree_for(git_dir: Path) -> Path:
-    if git_dir.name == ".git":
-        return git_dir.parent
-    return Path.cwd()
-
-
-def _read_index(index_path: Path) -> list[tuple[str, int, int, bytes]] | None:
+def _read_index(index_path: Path) -> list[tuple[str, int, int, int, bytes]] | None:
     """Parse DIRC index v2, v3, or v4. Returns None if version is unsupported."""
     if not index_path.is_file():
         return []
@@ -94,7 +94,7 @@ def _read_index(index_path: Path) -> list[tuple[str, int, int, bytes]] | None:
     if version not in (2, 3, 4):
         return None
 
-    entries: list[tuple[str, int, int, bytes]] = []
+    entries: list[tuple[str, int, int, int, bytes]] = []
     pos = _INDEX_HEADER_SIZE
     prev_path = ""
     for _ in range(entry_count):
@@ -104,9 +104,9 @@ def _read_index(index_path: Path) -> list[tuple[str, int, int, bytes]] | None:
         parsed = _parse_index_entry(data, pos, version, prev_path)
         if parsed is None:
             return None
-        rel_path, mtime_sec, file_size, pos = parsed
+        rel_path, mode, mtime_sec, file_size, pos = parsed
         prev_path = rel_path
-        entries.append((rel_path, mtime_sec, file_size, blob_id))
+        entries.append((rel_path, mode, mtime_sec, file_size, blob_id))
     return entries
 
 
@@ -137,9 +137,10 @@ def _read_varint(data: bytes, pos: int) -> tuple[int, int] | None:
 
 def _parse_index_entry(
     data: bytes, pos: int, version: int, prev_path: str
-) -> tuple[str, int, int, int] | None:
+) -> tuple[str, int, int, int, int] | None:
     header = struct.unpack(">IIIIIIIIII20sH", data[pos : pos + _INDEX_ENTRY_FIXED_SIZE])
     mtime_sec = int(header[2])
+    mode = int(header[6])
     file_size = int(header[9])
     flags = int(header[11])
     name_start = pos + _INDEX_ENTRY_FIXED_SIZE
@@ -157,7 +158,7 @@ def _parse_index_entry(
         suffix = data[suffix_start:nul_pos].decode("utf-8", errors="replace")
         keep = max(0, len(prev_path) - strip_len)
         rel_path = f"{prev_path[:keep]}{suffix}"
-        return rel_path, mtime_sec, file_size, nul_pos + 1
+        return rel_path, mode, mtime_sec, file_size, nul_pos + 1
 
     name_len = flags & _NAME_MASK
     if name_len < _NAME_MASK:
@@ -169,10 +170,9 @@ def _parse_index_entry(
             return None
         raw_name = data[name_start:nul_pos]
         entry_end = nul_pos
-    # v2/v3 entries are padded with 1-8 NUL bytes to an 8-byte boundary.
     entry_size = ((entry_end - pos) + 8) & ~7
     rel_path = raw_name.decode("utf-8", errors="replace")
-    return rel_path, mtime_sec, file_size, pos + entry_size
+    return rel_path, mode, mtime_sec, file_size, pos + entry_size
 
 
 def _is_working_file_changed(
@@ -195,16 +195,16 @@ def _blob_id_of(path: Path) -> bytes:
     return hashlib.sha1(b"blob %d\0" % len(content) + content).digest()  # noqa: S324
 
 
-def _find_git_dir(start: Path) -> Path | None:
+def _find_git_dir(start: Path) -> tuple[Path, Path] | None:
     current = start.resolve()
     for directory in (current, *current.parents):
         candidate = directory / ".git"
         if candidate.is_dir():
-            return candidate
+            return directory, candidate
         if candidate.is_file():
             resolved = _follow_gitdir_file(candidate)
             if resolved is not None:
-                return resolved
+                return directory, resolved
     return None
 
 

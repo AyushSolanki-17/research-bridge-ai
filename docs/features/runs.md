@@ -40,7 +40,7 @@ The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
 - `started_at`, `ended_at` and event times are the script's own, never later than the server's time. `last_signal_at` is the server's time.
 - A large set of answers arrives in parts and is counted when the last part is here. Another result of the same run, such as `loss`, does not replace the recount of a score.
 - A `.csv` or `.jsonl` row that equals an earlier import is not added again. Equal rows inside one file are separate runs.
-- The run library finds changed files that git already tracks. It does not find new files, or changes that are only staged.
+- The run library reads commit and uncommitted changes directly from `.git` without running `git`: working-tree edits/deletions (index v2, v3, v4), staged edits/adds/deletions (loose and packed objects, idx v2 with ofs/ref deltas), untracked files (respecting `.gitignore`, `.git/info/exclude`, and `core.excludesFile`), linked worktrees, and submodules. If the index or `HEAD` tree cannot be read, it reports `has_uncommitted_changes: true` rather than claiming clean.
 - Files store metadata only (`name`, `size`, `sha256`, `place`).
 
 ## Checks
