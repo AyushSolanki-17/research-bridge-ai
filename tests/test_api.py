@@ -12,6 +12,8 @@ def test_routes_reject_bad_input_and_only_serve_files_from_the_web_folder(tmp_pa
     with TestClient(app) as client:
         assert client.get("/api/papers/abc").status_code == 422
         assert client.get("/api/search?q=a").status_code == 422
+        for bad_id in ("W" + "1" * 500, "W%D9%A1%D9%A2"):
+            assert client.get(f"/api/papers/{bad_id}/map").status_code == 422
         for bad in ("steps=0", "steps=4", "limit=1", "limit=201", "direction=up"):
             assert client.get(f"/api/papers/W1/map?{bad}").status_code == 422
         assert client.get("/").status_code == 404

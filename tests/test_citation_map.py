@@ -171,3 +171,51 @@ async def test_a_paper_with_unknown_citations_ranks_after_zero_citations():
     assert list(steps_of(result)) == ["W1", "W3"]
     assert not result["complete"]
     assert result["stopped_by"] == "limit"
+
+
+async def test_a_paper_met_again_keeps_the_record_that_its_links_came_from():
+    api = reader(FakeOpenAlex({1: [2], 2: [1, 3], 3: []}))
+    await api.paper("W1")  # Saved now, so later requests report a later time for W1.
+    result = await citation_map(api, "W1", "both", 2)
+    fetched_by_id = {paper["id"]: paper["fetched_at"] for paper in result["papers"]}
+    for link in result["links"]:
+        assert link["fetched_at"] == fetched_by_id[link["citing_id"]]
+
+
+async def test_a_failed_page_keeps_the_pages_before_it():
+    fake = FakeOpenAlex({1: list(range(2, 152))} | {n: [] for n in range(2, 152)}, failing=[3])
+    result = await citation_map(reader(fake), "W1", "cites", 1, 200)
+    assert len(result["papers"]) == 101
+    assert result["stopped_by"] == "error"
+
+
+async def test_neighbours_left_unfetched_are_reported_as_the_limit():
+    # The paper cites itself, so the 100 fetched neighbours only just fill the map.
+    many = {200: list(range(101, 201))} | {200: list(range(100, 201))}
+    many |= {n: [] for n in range(100, 200)}
+    result = await citation_map(reader(FakeOpenAlex(many)), "W200", "cites", 1, 100)
+    assert len(result["papers"]) == 100
+    assert result["stopped_by"] == "limit"
+
+
+async def test_papers_cited_equally_often_are_ordered_by_id():
+    class EqualCounts(FakeOpenAlex):
+        def work(self, number):
+            return super().work(number) | {"cited_by_count": 7}
+
+    fake = EqualCounts({1: [2, 3, 4], 2: [], 3: [], 4: []})
+    result = await citation_map(reader(fake), "W1", "cites", 1)
+    assert list(steps_of(result)) == ["W1", "W2", "W3", "W4"]
+
+
+@pytest.mark.parametrize("body", ["<html>Sign in to the network</html>", ""])
+async def test_an_unreadable_answer_keeps_the_papers_already_found(body):
+    fake = FakeOpenAlex(CHAIN)
+
+    def garbled_after_step_one(request):
+        answer = fake(request)
+        return httpx.Response(200, text=body) if len(fake.requests) > 2 else answer
+
+    result = await citation_map(reader(garbled_after_step_one), "W1", "cites", 3)
+    assert steps_of(result) == {"W1": 0, "W2": 1, "W3": 1}
+    assert result["stopped_by"] == "error"

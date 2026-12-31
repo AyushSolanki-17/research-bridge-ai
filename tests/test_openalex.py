@@ -144,3 +144,27 @@ async def test_old_cached_answers_without_source_details_are_refetched():
         assert item["source"] == "OpenAlex"
         assert item["record_id"] == "W1"
         assert item["fetched_at"]
+
+
+async def test_saved_reference_and_link_lists_without_source_details_are_refetched():
+    old = {"total": 1, "papers": [{"id": "W2", "title": "Old"}]}
+    page = {"meta": {"count": 1}, "results": [work(2)]}
+
+    def answer(request):
+        if request.url.path == "/works/W1":
+            return httpx.Response(200, json=work(1, referenced_works=["https://openalex.org/W2"]))
+        return httpx.Response(200, json=page)
+
+    api, _ = openalex(answer)
+    api.cache.data["references:W1"] = old
+    api.cache.data["linked:cites:W1:1"] = old | {"reference_ids": {"W2": []}}
+    for listed in (await api.references("W1"), await api.linked(["W1"], "cites", 1)):
+        assert listed["papers"][0]["source"] == "OpenAlex"
+        assert listed["papers"][0]["fetched_at"]
+
+
+async def test_a_saved_paper_keeps_its_first_fetch_time():
+    api, requests = openalex(lambda r: httpx.Response(200, json=work(1)))
+    first = await api.paper("W1")
+    assert (await api.paper("W1"))["fetched_at"] == first["fetched_at"]
+    assert len(requests) == 1

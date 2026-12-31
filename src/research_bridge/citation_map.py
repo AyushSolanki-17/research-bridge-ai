@@ -96,9 +96,13 @@ class GrowingMap:
     def add(self, step: int, found: list[Found]) -> Stop | None:
         """Add the most cited new papers. Returns why the map must stop, if it must."""
         answers = [answer for group in found for answer in group.answers]
+        # A paper already on the map keeps the record it was first shown with.
+        shown = set(self.papers)
         for answer in answers:
             fetched_by_id = {paper["id"]: paper["fetched_at"] for paper in answer["papers"]}
             for paper_id, refs in answer["reference_ids"].items():
+                if paper_id in shown:
+                    continue
                 self.references[paper_id] = refs
                 self.reference_fetched_at[paper_id] = fetched_by_id[paper_id]
         ranked = _most_cited(paper for answer in answers for paper in answer["papers"])
