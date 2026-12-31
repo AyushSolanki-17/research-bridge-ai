@@ -1,15 +1,15 @@
 """What can be refused about experiments."""
 
-from research_bridge_server.core.exceptions import NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, NotFoundError
 
 
-class ExperimentNotFound(NotFound):
+class ExperimentNotFound(NotFoundError):
     """There is no such experiment in the person's organization."""
 
 
-class ExperimentChanged(RefusedByRule):
+class ExperimentChanged(ConflictError):
     """The person changed an older version of an experiment."""
 
 
-class ExperimentMoveRefused(RefusedByRule):
+class ExperimentMoveRefused(ConflictError):
     """The experiment cannot take this step from its current state or plan."""

@@ -20,9 +20,9 @@ def most_bytes_for(path: str) -> int:
 
 
 def describe_too_large(path: str) -> str:
-    """Say how large the body may be, and what to do."""
-    limit = f"Request body exceeds the {most_bytes_for(path) // _MEGABYTE} MB limit."
-    return f"{limit} Send smaller batches." if path == RECEIVING_PATH else limit
+    """Say what to do, but not how large a body may be."""
+    what_to_do = "Send smaller batches." if path == RECEIVING_PATH else "Send less at once."
+    return f"The request is too large. {what_to_do}"
 
 
 def is_script_key_header(authorization: str | None) -> bool:

@@ -42,6 +42,16 @@ class AccountRepository:
         ).first()
         return None if row is None else _to_account(row)
 
+    def lock_person(self, person_id: str) -> AccountRecord | None:
+        """Return an active person as saved now. Nobody else can change them until we are done."""
+        row = self._connection.execute(
+            select(people_table)
+            .where(people_table.c.id == person_id)
+            .where(people_table.c.removed_at.is_(None))
+            .with_for_update()
+        ).first()
+        return None if row is None else _to_account(row)
+
     def email_exists(self, email: str) -> bool:
         """Return whether any account already uses this email address."""
         row = self._connection.execute(

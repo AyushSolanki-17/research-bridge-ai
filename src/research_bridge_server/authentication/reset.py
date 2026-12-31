@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from research_bridge_server.authentication.service import AuthenticationService
 from research_bridge_server.core.config import AppMode, SettingsInvalid, read_settings
-from research_bridge_server.core.exceptions import ProductError
+from research_bridge_server.core.exceptions import AppError
 from research_bridge_server.database.engine import open_engine, transaction
 from research_bridge_server.database.exceptions import DatabaseAddressInvalid
 
@@ -38,7 +38,7 @@ def main() -> int:
         with transaction(engine) as connection:
             service = AuthenticationService(connection, datetime.now(UTC))
             token = service.create_password_reset(arguments.email)
-    except ProductError as error:
+    except AppError as error:
         sys.stderr.write(f"{error}\n")
         return 1
     finally:

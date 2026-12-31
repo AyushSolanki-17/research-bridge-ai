@@ -74,9 +74,7 @@ def _find_sender(request: Request, connection: Connection) -> RunSource:
 
 def _require_calm(sender: str) -> None:
     if not _rate_limiter.allow(sender):
-        raise TooManyRequests(
-            "Too many requests for this key (limit is 600 per minute). Retry shortly."
-        )
+        raise TooManyRequests("Too many requests for this key. Wait a moment, then try again.")
 
 
 def _is_this_computer(client_ip: str | None) -> bool:

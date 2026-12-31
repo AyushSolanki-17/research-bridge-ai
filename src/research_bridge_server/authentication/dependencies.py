@@ -11,7 +11,7 @@ from research_bridge_server.authentication.models import SESSION_MAX_AGE
 from research_bridge_server.authentication.service import AuthenticationService
 from research_bridge_server.authentication.session_repository import SessionRepository
 from research_bridge_server.core.dependencies import CurrentTime, RequestTransaction
-from research_bridge_server.core.exceptions import RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError
 from research_bridge_server.core.identity import LOCAL_PERSON, Person
 from research_bridge_server.core.tokens import hash_token
 
@@ -105,10 +105,10 @@ def authentication_service(
 
 
 def password_accounts(request: Request) -> PasswordAccounts:
-    """Return the password sign-in. Raises RefusedByRule in personal mode."""
+    """Return the password sign-in. Raises ConflictError in personal mode."""
     accounts = request.app.state.accounts
     if not isinstance(accounts, PasswordAccounts):
-        raise RefusedByRule(
+        raise ConflictError(
             "Sign-in, people and invitations are only used in server mode. Set APP_MODE=server "
             "and PUBLIC_URL to enable them."
         )

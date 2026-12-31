@@ -12,6 +12,9 @@ _ALLOWED_FILES = frozenset({"events.jsonl", "sent.offset", "manifest.json"})
 _CHUNK_BYTES = 65_536
 
 
+_TOO_MUCH_DATA = "The archive unpacks to too much data. Split it into smaller files."
+
+
 def read_events_file(data: bytes) -> bytes:
     """Return the events.jsonl of an .rbrun archive. Raises FileUnusable."""
     try:
@@ -51,7 +54,7 @@ def _read_zip_entry_bounded(
     archive: zipfile.ZipFile, info: zipfile.ZipInfo, remaining: int
 ) -> bytes:
     if info.file_size > remaining:
-        raise FileUnusable("Archive unpacks to more than 200 MB.")
+        raise FileUnusable(_TOO_MUCH_DATA)
     chunks: list[bytes] = []
     read_total = 0
     try:
@@ -62,7 +65,9 @@ def _read_zip_entry_bounded(
                     break
                 read_total += len(chunk)
                 if read_total > remaining:
-                    raise FileUnusable("Archive unpacks to more than 200 MB.")
+                    raise FileUnusable(
+                        "The archive unpacks to too much data. Split it into smaller files."
+                    )
                 chunks.append(chunk)
     except (zipfile.BadZipFile, OSError, EOFError, zlib.error, RuntimeError) as error:
         raise FileUnusable("This .rbrun archive is damaged and could not be read.") from error

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from sqlalchemy import Connection
 
-from research_bridge_server.core.exceptions import ProductError
+from research_bridge_server.core.exceptions import AppError
 from research_bridge_server.run_ingestion.event_effects import EventEffects
 from research_bridge_server.run_ingestion.event_rules import (
     Event,
@@ -115,7 +115,7 @@ class RunIngestion:
                     summary.duplicates += 1
                     continue
                 self._count_one_more(run_id)
-            except ProductError as error:
+            except AppError as error:
                 if not skip_refused and not isinstance(error, TargetUnknown):
                     raise
                 summary.errors.append((line, str(error)))
@@ -146,7 +146,7 @@ class RunIngestion:
             self._event_counts[run_id] = self._runs.count_events(run_id)
         if self._event_counts[run_id] >= MAX_EVENTS_PER_RUN:
             raise RunHasTooManyEvents(
-                "This run reached the 2,000,000 event limit. Log less often or start a new run."
+                "This run has too many events. Log less often or start a new run."
             )
         self._event_counts[run_id] += 1
 

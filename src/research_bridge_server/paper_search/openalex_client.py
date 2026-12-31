@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict, cast
 
 import httpx
 
+from research_bridge_server.core.exceptions import ExternalServiceError
 from research_bridge_server.paper_search.cache_repository import Cache
 
 URL = "https://api.openalex.org"
@@ -75,12 +76,11 @@ class LinkedPapers(PaperList):
     reference_ids: dict[str, list[str]]
 
 
-class OpenAlexError(Exception):
+class OpenAlexError(ExternalServiceError):
     """OpenAlex could not answer. The message is safe to show, and `status` is for HTTP."""
 
     def __init__(self, status: int, message: str) -> None:
-        super().__init__(message)
-        self.status = status
+        super().__init__(message, status=status)
 
 
 def short_id(url: str) -> str:

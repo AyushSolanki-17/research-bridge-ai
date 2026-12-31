@@ -5,7 +5,7 @@ import secrets
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 200
@@ -16,9 +16,9 @@ _HASHER = PasswordHasher()
 def check_password_length(password: str) -> None:
     """Ensure a password has an allowed length without demanding special characters."""
     if len(password) < MIN_PASSWORD_LENGTH:
-        raise InputInvalid(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+        raise InvalidInputError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
     if len(password) > MAX_PASSWORD_LENGTH:
-        raise InputInvalid(f"Password must be at most {MAX_PASSWORD_LENGTH} characters long.")
+        raise InvalidInputError(f"Password must be at most {MAX_PASSWORD_LENGTH} characters long.")
 
 
 def hash_password(password: str) -> str:

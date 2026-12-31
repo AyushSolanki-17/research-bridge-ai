@@ -16,7 +16,7 @@ from research_bridge_server.agent_tasks.models import (
 )
 from research_bridge_server.agent_tasks.queue_service import TaskQueueService
 from research_bridge_server.comments.service import CommentService
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.runs.service import RunService
 from research_bridge_server.tickets.dependencies import TicketServices
 from research_bridge_server.tickets.models import TicketState
@@ -47,7 +47,7 @@ class ReviewService:
     ) -> dict[str, object]:
         """Let a person approve (Done) or send back (requeue) a ticket in Review."""
         if decision not in {"approve", "send_back"}:
-            raise InputInvalid("decision must be 'approve' or 'send_back'.")
+            raise InvalidInputError("decision must be 'approve' or 'send_back'.")
         cleaned_comment = check_text(comment, "Comment", required=(decision == "send_back"))
         ticket = self._tickets.find(ticket_id).ticket
         ticket.require_version(version)

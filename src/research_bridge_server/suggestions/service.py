@@ -10,7 +10,7 @@ from anyio import from_thread
 
 from research_bridge_server.agent_tasks.access import TaskAccess
 from research_bridge_server.agent_tasks.models import MAX_ITEMS, MAX_TEXT_LENGTH
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.core.identity import Person
 from research_bridge_server.paper_search.openalex_client import DOI, OpenAlex
 from research_bridge_server.project_papers.exceptions import InvalidDoi
@@ -107,7 +107,7 @@ class SuggestionService:
         item = self._require_pending(suggestion_id)
         final_text = (item.text if text is None else text).strip()
         if not final_text:
-            raise InputInvalid("Accepted text must not be empty.")
+            raise InvalidInputError("Accepted text must not be empty.")
         if item.kind is SuggestionKind.PAPER:
             record_id = self._add_paper(item, final_text, openalex)
         else:
@@ -126,7 +126,7 @@ class SuggestionService:
         item = self._require_pending(suggestion_id)
         cleaned = reason.strip()
         if not cleaned:
-            raise InputInvalid("Provide a reason when refusing a suggestion.")
+            raise InvalidInputError("Provide a reason when refusing a suggestion.")
         return self._decide(replace(item, state=SuggestionState.REFUSED, refusal_reason=cleaned))
 
     def _decide(self, item: Suggestion) -> Suggestion:
@@ -147,7 +147,7 @@ class SuggestionService:
 
     def _add_paper(self, item: Suggestion, text: str, openalex: OpenAlex | None) -> str:
         if openalex is None:
-            raise InputInvalid("Paper lookup service is unavailable right now.")
+            raise InvalidInputError("Paper lookup service is unavailable right now.")
         add = partial(
             self._research.papers.add,
             item.project_id,
@@ -171,19 +171,21 @@ class SuggestionService:
 
 
 def _check_words(kind: SuggestionKind, text: str, reason: str) -> tuple[str, str]:
-    """Return the cleaned text and reason. Raises InputInvalid or InvalidDoi."""
+    """Return the cleaned text and reason. Raises InvalidInputError or InvalidDoi."""
     text, reason = text.strip(), reason.strip()
     if not text:
-        raise InputInvalid("Suggestion text must not be empty.")
+        raise InvalidInputError("Suggestion text must not be empty.")
     for name, value in (("text", text), ("reason", reason)):
         if len(value) > MAX_TEXT_LENGTH:
-            raise InputInvalid(f"Suggestion {name} must be at most {MAX_TEXT_LENGTH} characters.")
+            raise InvalidInputError(
+                f"Suggestion {name} must be at most {MAX_TEXT_LENGTH} characters."
+            )
     return (_check_doi(text) if kind is SuggestionKind.PAPER else text), reason
 
 
 def _check_sources(sources: Sequence[str]) -> tuple[str, ...]:
     if len(sources) > MAX_ITEMS or any(len(source) > MAX_TEXT_LENGTH for source in sources):
-        raise InputInvalid("sources holds too many or too long entries.")
+        raise InvalidInputError("sources holds too many or too long entries.")
     return tuple(source.strip() for source in sources if source.strip())
 
 

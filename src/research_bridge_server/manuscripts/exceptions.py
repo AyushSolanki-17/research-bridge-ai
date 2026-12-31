@@ -1,19 +1,19 @@
 """What can be refused about manuscripts, sections and authors."""
 
-from research_bridge_server.core.exceptions import NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, NotFoundError
 
 
-class ManuscriptNotFound(NotFound):
+class ManuscriptNotFound(NotFoundError):
     """There is no such manuscript in the person's organization."""
 
 
-class SectionNotFound(NotFound):
+class SectionNotFound(NotFoundError):
     """There is no such section in this manuscript."""
 
 
-class AuthorNotFound(NotFound):
+class AuthorNotFound(NotFoundError):
     """There is no such author in this manuscript."""
 
 
-class ManuscriptChanged(RefusedByRule):
+class ManuscriptChanged(ConflictError):
     """The person changed an older version of a manuscript."""

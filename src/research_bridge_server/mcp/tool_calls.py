@@ -12,7 +12,7 @@ from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import DataError
 
 from research_bridge_server.agent_connections.models import AgentCaller
-from research_bridge_server.core.exceptions import ProductError
+from research_bridge_server.core.exceptions import AppError
 from research_bridge_server.database.engine import transaction
 
 # Set by the server after it checked the token, for the time of one request.
@@ -40,7 +40,7 @@ def open_tool_call(engine: Engine, now: datetime) -> Iterator[ToolCall]:
     try:
         with transaction(engine) as connection:
             yield ToolCall(connection, calling_agent.get(), now)
-    except ProductError as error:
+    except AppError as error:
         raise ToolError(str(error)) from error
     except DataError as error:
         raise ToolError("The request has a character or number that cannot be saved.") from error

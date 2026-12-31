@@ -1,15 +1,15 @@
 """What can be refused about research questions."""
 
-from research_bridge_server.core.exceptions import NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, NotFoundError
 
 
-class QuestionNotFound(NotFound):
+class QuestionNotFound(NotFoundError):
     """There is no such research question in the person's organization."""
 
 
-class QuestionChanged(RefusedByRule):
+class QuestionChanged(ConflictError):
     """The person changed an older version of a research question."""
 
 
-class QuestionStateInvalid(RefusedByRule):
+class QuestionStateInvalid(ConflictError):
     """The research question is missing the answer or reason required by its state."""

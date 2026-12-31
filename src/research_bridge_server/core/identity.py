@@ -8,7 +8,7 @@ from fastapi import Depends, Request
 from sqlalchemy import Connection
 
 from research_bridge_server.core.clock import current_time
-from research_bridge_server.core.exceptions import Unauthorized
+from research_bridge_server.core.exceptions import AuthenticationError
 from research_bridge_server.database.engine import transaction
 
 
@@ -38,7 +38,7 @@ class Accounts(Protocol):
 
 
 def current_person(request: Request, now: Annotated[datetime, Depends(current_time)]) -> Person:
-    """Return the signed-in person. Raises Unauthorized."""
+    """Return the signed-in person. Raises AuthenticationError."""
     accounts: Accounts = request.app.state.accounts
     if accounts.mode == "personal":
         person = accounts.identify(request, None, now)
@@ -46,5 +46,5 @@ def current_person(request: Request, now: Annotated[datetime, Depends(current_ti
         with transaction(request.app.state.engine) as connection:
             person = accounts.identify(request, connection, now)
     if person is None:
-        raise Unauthorized("Sign in to continue.")
+        raise AuthenticationError("Sign in to continue.")
     return person

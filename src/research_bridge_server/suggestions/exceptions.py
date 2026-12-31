@@ -1,11 +1,11 @@
 """What can go wrong with suggestions."""
 
-from research_bridge_server.core.exceptions import NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, NotFoundError
 
 
-class SuggestionNotFound(NotFound):
+class SuggestionNotFound(NotFoundError):
     """The suggestion does not exist in this organization."""
 
 
-class SuggestionAlreadyDecided(RefusedByRule):
+class SuggestionAlreadyDecided(ConflictError):
     """The suggestion was already accepted or refused."""

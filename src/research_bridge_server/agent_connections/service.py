@@ -15,7 +15,7 @@ from research_bridge_server.agent_connections.repository import (
     ConnectionRepository,
     find_connection_by_token_hash,
 )
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.core.identity import Person
 from research_bridge_server.core.tokens import hash_token, new_token
 from research_bridge_server.people.events import AccessReduced
@@ -43,16 +43,16 @@ class ConnectionService:
         """Create a token-based agent connection scoped to the given projects."""
         cleaned_name = name.strip()
         if not cleaned_name:
-            raise InputInvalid("Give the agent connection a name.")
+            raise InvalidInputError("Give the agent connection a name.")
         if expires_at.tzinfo is None or expires_at.utcoffset() is None:
-            raise InputInvalid(
+            raise InvalidInputError(
                 "The connection end date must include a timezone offset (for example, ending in Z)."
             )
         if expires_at <= self._now:
-            raise InputInvalid("The connection end date must be in the future.")
+            raise InvalidInputError("The connection end date must be in the future.")
         unique_projects = tuple(dict.fromkeys(project_ids))
         if not unique_projects:
-            raise InputInvalid("Choose at least one project for this agent connection.")
+            raise InvalidInputError("Choose at least one project for this agent connection.")
         for project_id in unique_projects:
             self._projects.find(project_id)
         token = new_token()

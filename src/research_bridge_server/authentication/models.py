@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.core.identity import Person
 
 SESSION_MAX_AGE = timedelta(days=30)
@@ -72,5 +72,5 @@ def normalize_email(email: str) -> str:
     """Trim and lowercase an email address."""
     cleaned = email.strip().lower()
     if not cleaned or "@" not in cleaned or len(cleaned) > MAX_EMAIL_LENGTH:
-        raise InputInvalid("Enter a valid email address.")
+        raise InvalidInputError("Enter a valid email address.")
     return cleaned

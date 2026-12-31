@@ -8,6 +8,7 @@ from sqlalchemy import Connection
 
 from research_bridge_server.authentication.account_repository import AccountRepository
 from research_bridge_server.authentication.credential_repository import CredentialRepository
+from research_bridge_server.authentication.guess_limit import GuessLimit
 from research_bridge_server.authentication.models import (
     SESSION_MAX_AGE,
     AccountRecord,
@@ -24,19 +25,16 @@ from research_bridge_server.authentication.passwords import (
 )
 from research_bridge_server.authentication.session_repository import SessionRepository
 from research_bridge_server.core.exceptions import (
-    Forbidden,
-    NotFound,
-    RefusedByRule,
-    TooManyAttempts,
-    Unauthorized,
+    AuthenticationError,
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
 )
 from research_bridge_server.core.identity import LOCAL_PERSON
 from research_bridge_server.core.tokens import hash_token, new_token, tokens_match
 from research_bridge_server.database.locks import lock_accounts
 from research_bridge_server.people.events import AccessReduced
 
-LOGIN_MAX_FAILURES = 7
-LOGIN_WINDOW = timedelta(minutes=15)
 RESET_LIFETIME = timedelta(minutes=30)
 
 _WRONG_CREDENTIALS = "That email or password is not right."
@@ -76,6 +74,7 @@ class AuthenticationService:
         self._accounts = AccountRepository(connection)
         self._sessions = SessionRepository(connection)
         self._credentials = CredentialRepository(connection)
+        self._guesses = GuessLimit(connection, now)
         self._now = now
 
     def needs_setup(self) -> bool:
@@ -93,12 +92,12 @@ class AuthenticationService:
         """Create the first owner account using the one-time terminal setup code."""
         lock_accounts(self._connection)
         if self._accounts.count_people() > 0:
-            raise RefusedByRule("Setup has already been completed.")
+            raise ConflictError("Setup has already been completed.")
         state = self._credentials.get_setup_state()
         if state is None or state.used_at is not None:
-            raise RefusedByRule("Setup has already been completed.")
+            raise ConflictError("Setup has already been completed.")
         if not tokens_match(setup_code.strip(), state.code_hash):
-            raise Forbidden("That setup code is not valid.")
+            raise PermissionDeniedError("That setup code is not valid.")
         self._credentials.mark_setup_used(self._now)
         # What was made in personal mode stays with the first owner.
         return self.open_account(
@@ -108,12 +107,12 @@ class AuthenticationService:
     def open_account(self, new: NewAccount) -> SignInResult:
         """Create an account and sign in. A removed person gets their old account back.
 
-        Call `lock_accounts` first. Raises InputInvalid or RefusedByRule.
+        Call `lock_accounts` first. Raises InvalidInputError or ConflictError.
         """
         email = normalize_email(new.email)
         removed = self._accounts.find_removed_person(new.organization_id, email)
         if removed is None and self._accounts.email_exists(email):
-            raise RefusedByRule("An account already uses that email address.")
+            raise ConflictError("An account already uses that email address.")
         check_password_length(new.password)
         password_hash = hash_password(new.password)
         if removed is None:
@@ -151,15 +150,17 @@ class AuthenticationService:
         """Check email and password with rate limits and issue a fresh session."""
         normalized_email = email.strip().lower()
         email_key = hash_token(normalized_email)
-        self._refuse_after_too_many_guesses(client_ip, email_key)
+        self._guesses.refuse_too_many(client_ip, email_key)
         account = self._accounts.find_person_by_email(normalized_email)
         if account is None:
             verify_dummy_password(password)
-            self._credentials.record_failure(client_ip, email_key, self._now)
-            raise Unauthorized(_WRONG_CREDENTIALS)
-        if not verify_password(account.password_hash, password):
-            self._credentials.record_failure(client_ip, email_key, self._now)
-            raise Unauthorized(_WRONG_CREDENTIALS)
+        elif verify_password(account.password_hash, password):
+            account = self._lock_unchanged(account)
+        else:
+            account = None
+        if account is None:
+            self._guesses.record_failure(client_ip, email_key)
+            raise AuthenticationError(_WRONG_CREDENTIALS)
         if old_token:
             self._sessions.delete_session_by_token_hash(hash_token(old_token))
         token = self._issue_session(account.id)
@@ -183,16 +184,17 @@ class AuthenticationService:
         """Verify the old password, save the new one, and end all other sessions.
 
         A wrong old password counts as a failed sign-in, so save the transaction when this
-        raises Unauthorized.
+        raises AuthenticationError.
         """
         account = self._accounts.find_person_by_id(person_id)
         if account is None:
-            raise Unauthorized("Sign in to continue.")
+            raise AuthenticationError("Sign in to continue.")
         email_key = hash_token(account.email)
-        self._refuse_after_too_many_guesses(client_ip, email_key)
-        if not verify_password(account.password_hash, old_password):
-            self._credentials.record_failure(client_ip, email_key, self._now)
-            raise Unauthorized("That current password is not right.")
+        self._guesses.refuse_too_many(client_ip, email_key)
+        is_right = verify_password(account.password_hash, old_password)
+        if not is_right or self._lock_unchanged(account) is None:
+            self._guesses.record_failure(client_ip, email_key)
+            raise AuthenticationError("That current password is not right.")
         check_password_length(new_password)
         self._accounts.update_password_hash(account.id, hash_password(new_password))
         self._credentials.end_password_resets(account.id, self._now)
@@ -220,7 +222,7 @@ class AuthenticationService:
         normalized_email = normalize_email(email)
         account = self._accounts.find_person_by_email(normalized_email)
         if account is None:
-            raise NotFound("No account uses that email address.")
+            raise NotFoundError("No account uses that email address.")
         token = new_token()
         self._credentials.create_password_reset(
             person_id=account.id,
@@ -235,19 +237,23 @@ class AuthenticationService:
         check_password_length(new_password)
         lock_accounts(self._connection)
         reset = self._credentials.find_password_reset(hash_token(token))
+        if reset is not None and self._accounts.lock_person(reset.person_id):
+            # A new password, saved while we waited for the person, ends this link.
+            reset = self._credentials.find_password_reset(hash_token(token))
         if reset is None or reset.used_at is not None or self._now >= reset.expires_at:
-            raise RefusedByRule("That password reset link is invalid or has expired.")
+            raise ConflictError("That password reset link is invalid or has expired.")
         self._accounts.update_password_hash(reset.person_id, hash_password(new_password))
         self._credentials.end_password_resets(reset.person_id, self._now)
         self._sessions.delete_all_sessions(reset.person_id)
 
-    def _refuse_after_too_many_guesses(self, client_ip: str, email_key: str) -> None:
-        # Otherwise guesses sent together would all be counted before any of them failed.
-        lock_accounts(self._connection)
-        since = self._now - LOGIN_WINDOW
-        failures = self._credentials.count_recent_failures(client_ip, email_key, since)
-        if max(failures) >= LOGIN_MAX_FAILURES:
-            raise TooManyAttempts("Too many wrong passwords. Wait 15 minutes and try again.")
+    def _lock_unchanged(self, account: AccountRecord) -> AccountRecord | None:
+        """Lock the person whose password was right, or return None if it is no longer valid.
+
+        Checking a password takes a while. A reset or a removal in that time must win.
+        """
+        locked = self._accounts.lock_person(account.id)
+        is_same = locked is not None and locked.password_hash == account.password_hash
+        return locked if is_same else None
 
     def _issue_session(self, person_id: str) -> str:
         token = new_token()

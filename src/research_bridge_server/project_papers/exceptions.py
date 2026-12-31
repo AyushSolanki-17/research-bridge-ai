@@ -1,31 +1,31 @@
 """What can be refused about project papers and notes."""
 
-from research_bridge_server.core.exceptions import InputInvalid, NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, InvalidInputError, NotFoundError
 
 
-class PaperNotFound(NotFound):
+class PaperNotFound(NotFoundError):
     """There is no such project paper in the person's organization."""
 
 
-class NoteNotFound(NotFound):
+class NoteNotFound(NotFoundError):
     """There is no such note in the person's organization."""
 
 
-class InvalidDoi(InputInvalid):
+class InvalidDoi(InvalidInputError):
     """The DOI does not look like a valid DOI."""
 
 
-class PaperAlreadyAdded(RefusedByRule):
+class PaperAlreadyAdded(ConflictError):
     """This DOI is already in the project."""
 
 
-class PaperHasNotes(RefusedByRule):
+class PaperHasNotes(ConflictError):
     """The paper still has notes and cannot be deleted without confirming."""
 
 
-class PaperChanged(RefusedByRule):
+class PaperChanged(ConflictError):
     """The person changed an older version of a paper."""
 
 
-class NoteChanged(RefusedByRule):
+class NoteChanged(ConflictError):
     """The person changed an older version of a note."""

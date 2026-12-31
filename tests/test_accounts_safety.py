@@ -10,6 +10,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from test_accounts import (  # noqa: F401
     NEW_PASSWORD,
     PASSWORD,
@@ -25,10 +26,12 @@ from test_people import _invite_and_accept
 
 from research_bridge_server.__main__ import main
 from research_bridge_server.app import create_app
+from research_bridge_server.authentication import service as service_module
 from research_bridge_server.authentication.service import AuthenticationService, ensure_setup_code
 from research_bridge_server.core.config import read_settings
 from research_bridge_server.core.connection_check import ConnectionStatus, check_connection
 from research_bridge_server.database.engine import transaction
+from research_bridge_server.database.tables.authentication import login_failures_table
 
 
 def _client(app, number: int = 1) -> TestClient:
@@ -57,6 +60,58 @@ def test_guesses_sent_together_still_stop_at_seven(server_app, owner):  # noqa: 
     guess = {"email": "ada@lab.example", "password": "a wrong password"}
     calls = [lambda n=n: _client(server_app, n).post("/api/session", json=guess) for n in range(24)]
     assert _at_once(calls) == [401] * 7 + [429] * 17
+
+
+def _sign_in(app, email: str, password: str, number: int = 5) -> httpx.Response:
+    body = {"email": email, "password": password}
+    return _client(app, number).post("/api/session", json=body)
+
+
+def test_a_slow_sign_in_does_not_hold_up_other_people(server_app, owner, clock):  # noqa: F811
+    _invite_and_accept(owner, server_app, "Grace", "grace@lab.example", "member")
+    with ThreadPoolExecutor(1) as pool, transaction(server_app.state.engine) as slow:
+        service = AuthenticationService(slow, clock.now)
+        service.sign_in(email="ada@lab.example", password=PASSWORD, client_ip="198.51.100.1")
+        other = pool.submit(_sign_in, server_app, "grace@lab.example", PASSWORD)
+        assert other.result(timeout=5).status_code == 200
+
+
+def test_a_password_that_is_replaced_during_sign_in_does_not_work(
+    server_app,  # noqa: F811
+    owner,
+    clock,
+    monkeypatch,
+):
+    real = service_module.verify_password
+
+    def reset_meanwhile(password_hash: str, password: str) -> bool:
+        with transaction(server_app.state.engine) as connection:
+            service = AuthenticationService(connection, clock.now)
+            token = service.create_password_reset("ada@lab.example")
+            service.reset_password(token=token, new_password=NEW_PASSWORD)
+        return real(password_hash, password)
+
+    monkeypatch.setattr(service_module, "verify_password", reset_meanwhile)
+    assert _sign_in(server_app, "ada@lab.example", PASSWORD).status_code == 401
+
+
+def test_old_failed_sign_ins_are_forgotten(server_app, owner, clock):  # noqa: F811
+    for _ in range(3):
+        _sign_in(server_app, "ada@lab.example", "a wrong password")
+    clock.pass_days(1)
+    _sign_in(server_app, "ada@lab.example", "a wrong password")
+
+    with server_app.state.engine.connect() as connection:
+        count = connection.scalar(select(func.count()).select_from(login_failures_table))
+    assert count == 1
+
+
+def test_a_refused_guess_does_not_tell_the_limit(server_app, owner):  # noqa: F811
+    answers = [_sign_in(server_app, "ada@lab.example", "a wrong password") for _ in range(8)]
+    assert answers[-1].status_code == 429
+    assert "Retry-After" not in answers[-1].headers
+    assert not any(sign.isdigit() for sign in answers[-1].json()["detail"])
+    assert answers[-1].json()["code"] == "rate_limit"
 
 
 def test_setup_sent_twice_together_makes_one_owner(server_app, setup_code):  # noqa: F811

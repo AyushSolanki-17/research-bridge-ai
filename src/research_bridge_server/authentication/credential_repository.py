@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Connection, func, insert, select, update
+from sqlalchemy import Connection, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from research_bridge_server.authentication.models import PasswordResetRecord, SetupState
@@ -70,6 +70,12 @@ class CredentialRepository:
                 email_key=email_key,
                 failed_at=now,
             )
+        )
+
+    def forget_failures_before(self, moment: datetime) -> None:
+        """Delete failed attempts that no longer count."""
+        self._connection.execute(
+            delete(login_failures_table).where(login_failures_table.c.failed_at < moment)
         )
 
     def create_password_reset(

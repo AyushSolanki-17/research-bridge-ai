@@ -19,9 +19,7 @@ from research_bridge_server.core.identity import Accounts
 from research_bridge_server.database.engine import open_engine, transaction
 from research_bridge_server.database.in_use import server_runs
 from research_bridge_server.mcp.router import mount_mcp
-from research_bridge_server.paper_search.openalex_client import OpenAlexError
 from research_bridge_server.paper_search.router import lifespan as open_openalex
-from research_bridge_server.paper_search.router import openalex_error
 from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.registry import AGENT_TOOLS, add_routes, connect_areas
 
@@ -44,7 +42,6 @@ def create_app(
     connect_areas(app)
     app.add_middleware(RequestGate, public_address=settings.public_address)
     add_error_answers(app)
-    app.add_exception_handler(OpenAlexError, openalex_error)  # type: ignore[arg-type]
     mount_mcp(app, settings.mode, AGENT_TOOLS)
     add_routes(app)
     if settings.web_folder:

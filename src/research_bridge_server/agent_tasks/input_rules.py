@@ -13,7 +13,7 @@ from research_bridge_server.agent_tasks.models import (
     MAX_TEXT_LENGTH,
     WorkReport,
 )
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 
 _TICKET_KEY = re.compile(r"\b[A-Za-z]{2,5}-[0-9]+\b")
 _BRANCH_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]|/(?![./]))*")
@@ -42,19 +42,19 @@ def check_options(opts: NewTaskOptions) -> None:
     """Refuse a branch that is not a plain Git name, because agents run it in a command."""
     branch = opts.branch.strip()
     if branch and not _is_branch_name(branch):
-        raise InputInvalid(
+        raise InvalidInputError(
             "The branch may hold letters, digits, dots, hyphens, underscores and single slashes."
         )
     if len(opts.attachments) > MAX_ATTACHMENTS:
-        raise InputInvalid(f"At most {MAX_ATTACHMENTS} attachments may be chosen.")
+        raise InvalidInputError(f"At most {MAX_ATTACHMENTS} attachments may be chosen.")
     if any(len(item) > MAX_NAME_LENGTH * 10 for item in opts.attachments):
-        raise InputInvalid("Each attachment must be at most 2,000 characters.")
+        raise InvalidInputError("Each attachment must be at most 2,000 characters.")
     try:
         limits = json.dumps(opts.limits or {}, allow_nan=False)
     except ValueError as error:
-        raise InputInvalid("limits must hold only ordinary numbers and text.") from error
+        raise InvalidInputError("limits must hold only ordinary numbers and text.") from error
     if len(limits) > MAX_TEXT_LENGTH:
-        raise InputInvalid(f"limits must be at most {MAX_TEXT_LENGTH} characters.")
+        raise InvalidInputError(f"limits must be at most {MAX_TEXT_LENGTH} characters.")
 
 
 def _is_branch_name(branch: str) -> bool:
@@ -64,35 +64,35 @@ def _is_branch_name(branch: str) -> bool:
 
 
 def check_items(values: Sequence[str], label: str) -> tuple[str, ...]:
-    """Return the entries without empty ones. Raises InputInvalid."""
+    """Return the entries without empty ones. Raises InvalidInputError."""
     if len(values) > MAX_ITEMS:
-        raise InputInvalid(f"{label} may hold at most {MAX_ITEMS} entries.")
+        raise InvalidInputError(f"{label} may hold at most {MAX_ITEMS} entries.")
     return tuple(check_text(value, f"Each entry of {label}") for value in values if value.strip())
 
 
 def check_text(value: str, label: str, *, required: bool = False) -> str:
-    """Return the text without spaces around it. Raises InputInvalid."""
+    """Return the text without spaces around it. Raises InvalidInputError."""
     cleaned = value.strip()
     if required and not cleaned:
-        raise InputInvalid(f"{label} must not be empty.")
+        raise InvalidInputError(f"{label} must not be empty.")
     if len(cleaned) > MAX_TEXT_LENGTH:
-        raise InputInvalid(f"{label} must be at most {MAX_TEXT_LENGTH} characters.")
+        raise InvalidInputError(f"{label} must be at most {MAX_TEXT_LENGTH} characters.")
     return cleaned
 
 
 def validate_report(report: WorkReport) -> WorkReport:
-    """Return the report with every field cleaned. Raises InputInvalid."""
+    """Return the report with every field cleaned. Raises InvalidInputError."""
     summary = check_text(report.summary, "Summary", required=True)
     problems = check_text(report.problems, "Problems")
     no_checks_reason = check_text(report.no_checks_reason, "Reason for no checks")
     if not report.checks and not no_checks_reason:
-        raise InputInvalid(
+        raise InvalidInputError(
             "report_result requires at least one check, or a no_checks_reason explaining why."
         )
     if len(report.commits) > MAX_COMMITS:
-        raise InputInvalid(f"At most {MAX_COMMITS} commits may be listed in one report.")
+        raise InvalidInputError(f"At most {MAX_COMMITS} commits may be listed in one report.")
     if len(report.checks) > MAX_ITEMS:
-        raise InputInvalid(f"checks may hold at most {MAX_ITEMS} entries.")
+        raise InvalidInputError(f"checks may hold at most {MAX_ITEMS} entries.")
     for check in report.checks:
         check_text(check.name, "Check name", required=True)
         check_text(check.note, "Check note")
@@ -110,8 +110,8 @@ def validate_report(report: WorkReport) -> WorkReport:
 
 
 def check_names(agent: str, model: str, computer: str) -> None:
-    """Raises InputInvalid if an agent does not say who it is."""
+    """Raises InvalidInputError if an agent does not say who it is."""
     if not agent or not model:
-        raise InputInvalid("take_task requires both the agent name and its exact model.")
+        raise InvalidInputError("take_task requires both the agent name and its exact model.")
     if max(len(agent), len(model), len(computer)) > MAX_NAME_LENGTH:
-        raise InputInvalid(f"Each name must be at most {MAX_NAME_LENGTH} characters.")
+        raise InvalidInputError(f"Each name must be at most {MAX_NAME_LENGTH} characters.")

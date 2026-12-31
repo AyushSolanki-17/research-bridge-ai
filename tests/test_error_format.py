@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 from test_receive import encode_otlp_logs
 
+from research_bridge_server.core.exceptions import AppError
 from research_bridge_server.paper_search.openalex_client import OpenAlexError
 from research_bridge_server.paper_search.router import get_openalex
 
@@ -31,6 +32,33 @@ def test_a_failure_of_openalex_has_the_same_shape_as_every_error(app, client):
 
     assert answer.status_code == 502
     assert answer.json()["request_id"] == answer.headers["X-Request-ID"]
+
+
+def test_an_error_names_its_code_and_each_wrong_field(client, project):
+    missing = client.get("/api/tickets/nothing")
+    assert missing.headers["content-type"] == "application/problem+json"
+    assert missing.json() == {
+        "type": "about:blank",
+        "title": "Not Found",
+        "status": 404,
+        "detail": missing.json()["detail"],
+        "code": "ticket_not_found",
+        "request_id": missing.headers["X-Request-ID"],
+    }
+
+    wrong = client.post(f"/api/projects/{project['id']}/tickets", json={"side": "engineering"})
+    assert wrong.status_code == 422
+    assert wrong.json()["code"] == "invalid_input"
+    assert wrong.json()["errors"] == [{"field": "title", "message": "Field required."}]
+
+
+def test_every_refusal_has_its_own_code():
+    def below(kind: type[AppError]) -> list[type[AppError]]:
+        return [kind, *(found for child in kind.__subclasses__() for found in below(child))]
+
+    kinds = [kind for kind in below(AppError) if kind.__module__.startswith("research_bridge")]
+    codes = [kind.code for kind in kinds]
+    assert len(codes) == len(set(codes)), sorted(code for code in codes if codes.count(code) > 1)
 
 
 def test_a_refused_batch_saves_nothing(client, project):

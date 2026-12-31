@@ -16,7 +16,7 @@ from research_bridge_server.agent_connections.exceptions import AgentUnauthorize
 from research_bridge_server.agent_connections.models import AgentCaller
 from research_bridge_server.agent_connections.service import authenticate_agent_token
 from research_bridge_server.core.config import AppMode
-from research_bridge_server.core.http.exception_handlers import error_answer
+from research_bridge_server.core.http.exception_handlers import answer_app_error
 from research_bridge_server.database.engine import transaction
 from research_bridge_server.mcp.tool_calls import RegisterTools, calling_agent, open_tool_call
 
@@ -69,7 +69,7 @@ class AgentMCPServer:
             # In a thread: a database that waits must not stop every other request.
             caller = await anyio.to_thread.run_sync(self._resolve_caller, token, Request(scope))
         except AgentUnauthorized as error:
-            await error_answer(401, str(error))(scope, receive, send)
+            await answer_app_error(error)(scope, receive, send)
             return
 
         reset_token = calling_agent.set(caller)

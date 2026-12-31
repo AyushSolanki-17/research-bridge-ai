@@ -30,7 +30,7 @@ from research_bridge_server.agent_tasks.models import (
     TaskState,
 )
 from research_bridge_server.agent_tasks.task_details import TaskDetails
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.tickets.models import Ticket, TicketState
@@ -76,7 +76,7 @@ class TaskQueueService:
         elif sprint_id is not None:
             wanted = self._todo_in_sprint(project, sprint_id, opts)
         else:
-            raise InputInvalid("Provide either ticket_id or sprint_id.")
+            raise InvalidInputError("Provide either ticket_id or sprint_id.")
         queued = self._records.tasks.tickets_with_open_task([ticket.id for ticket in wanted])
         tickets = [ticket for ticket in wanted if ticket.id not in queued]
         rows = [self._new_task(project, ticket, opts) for ticket in tickets]
@@ -101,7 +101,9 @@ class TaskQueueService:
         if not self._tickets.has_sprint(project.id, sprint_id):
             raise AgentTaskNotFound("There is no such sprint in this project.")
         if opts.branch.strip():
-            raise InputInvalid("Leave branch empty for a sprint. Every task gets its own branch.")
+            raise InvalidInputError(
+                "Leave branch empty for a sprint. Every task gets its own branch."
+            )
         wanted = TicketFilter(sprint=sprint_id, state=TicketState.TODO)
         return [entry.ticket for entry in self._tickets.find_all(project.id, wanted)]
 

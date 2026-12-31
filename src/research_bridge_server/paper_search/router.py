@@ -9,9 +9,9 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as UrlPath
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 
-from research_bridge_server.core.http.exception_handlers import error_answer
+from research_bridge_server.core.http.exception_handlers import add_error_answers
 from research_bridge_server.paper_search.cache_repository import FileCache
 from research_bridge_server.paper_search.citation_map import (
     DEFAULT_PAPERS,
@@ -26,7 +26,6 @@ from research_bridge_server.paper_search.openalex_client import (
     ID_PATTERN,
     URL,
     OpenAlex,
-    OpenAlexError,
     Paper,
     PaperList,
 )
@@ -49,6 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Research Bridge", lifespan=lifespan)
+add_error_answers(app)
 
 
 def get_openalex(request: Request) -> OpenAlex:
@@ -58,12 +58,6 @@ def get_openalex(request: Request) -> OpenAlex:
 
 
 Papers = Annotated[OpenAlex, Depends(get_openalex)]
-
-
-@app.exception_handler(OpenAlexError)
-async def openalex_error(_request: Request, error: OpenAlexError) -> JSONResponse:
-    """Turn a failure in OpenAlex into an answer the web app can show."""
-    return error_answer(error.status, str(error))
 
 
 router = APIRouter(prefix="/api", tags=["papers"])

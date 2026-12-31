@@ -6,7 +6,11 @@ from datetime import datetime
 
 from sqlalchemy import Connection
 
-from research_bridge_server.core.exceptions import Forbidden, NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from research_bridge_server.core.identity import Person
 from research_bridge_server.database.locks import lock_accounts
 from research_bridge_server.people.events import AccessListener, AccessReduced
@@ -15,9 +19,9 @@ from research_bridge_server.people.repository import PeopleRepository
 
 
 def require_owner(actor: Person) -> None:
-    """Raise Forbidden unless this person is an owner."""
+    """Raise PermissionDeniedError unless this person is an owner."""
     if actor.role != Role.OWNER:
-        raise Forbidden("Only an owner can manage people and invitations.")
+        raise PermissionDeniedError("Only an owner can manage people and invitations.")
 
 
 class PeopleService:
@@ -61,14 +65,14 @@ class PeopleService:
         require_owner(actor)
         target = self._people.find(actor.organization_id, person_id)
         if target is None:
-            raise NotFound("There is no person with that ID.")
+            raise NotFoundError("There is no person with that ID.")
         return target
 
     def _keep_an_owner(self, target: Member, refusal: str) -> None:
         if target.role != Role.OWNER:
             return
         if self._people.count_active_owners(target.organization_id) <= 1:
-            raise RefusedByRule(refusal)
+            raise ConflictError(refusal)
 
     def _announce(self, member: Member, *, is_removed: bool) -> None:
         event = AccessReduced(member.organization_id, member.id, is_removed, self._now)

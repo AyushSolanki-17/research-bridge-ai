@@ -29,7 +29,7 @@ from research_bridge_server.agent_tasks.models import (
 )
 from research_bridge_server.agent_tasks.task_briefing import TaskBriefing, answer_entry
 from research_bridge_server.comments.service import CommentService
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.tickets.dependencies import TicketServices
 from research_bridge_server.tickets.exceptions import MoveRefused
 from research_bridge_server.tickets.models import TicketState
@@ -64,7 +64,7 @@ class AgentWorkService:
     ) -> dict[str, object]:
         """Claim a waiting task for an agent and its exact model.
 
-        Raises AgentTaskNotFound, TaskAlreadyTaken, TaskRefused or InputInvalid.
+        Raises AgentTaskNotFound, TaskAlreadyTaken, TaskRefused or InvalidInputError.
         """
         agent, model, computer = agent.strip(), model.strip(), computer.strip()
         check_names(agent, model, computer)
@@ -273,7 +273,7 @@ class AgentWorkService:
         active = self._records.attempts.find_active(task_id)
         known = active.commits if active else ()
         if len(dict.fromkeys([*known, *new_commits])) > MAX_COMMITS:
-            raise InputInvalid(f"At most {MAX_COMMITS} commits may be listed for one attempt.")
+            raise InvalidInputError(f"At most {MAX_COMMITS} commits may be listed for one attempt.")
 
     def _record_activity(
         self, row: AgentTaskRow, attempt_id: str | None, kind: str, text: str

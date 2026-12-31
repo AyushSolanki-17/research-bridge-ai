@@ -1,23 +1,23 @@
 """Errors raised by the runs area."""
 
-from research_bridge_server.core.exceptions import InputInvalid, NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, InvalidInputError, NotFoundError
 
 
-class RunNotFound(NotFound):
+class RunNotFound(NotFoundError):
     """There is no such run in the person's organization."""
 
 
-class RunResultNotFound(NotFound):
+class RunResultNotFound(NotFoundError):
     """There is no such run result in the person's organization."""
 
 
-class RunInvalid(InputInvalid):
+class RunInvalid(InvalidInputError):
     """The run or correction input cannot be used."""
 
 
-class RunRefused(RefusedByRule):
+class RunRefused(ConflictError):
     """A run rule refused the requested action."""
 
 
-class RunIdTaken(RefusedByRule):
+class RunIdTaken(ConflictError):
     """Another run already has the ID that a script chose."""

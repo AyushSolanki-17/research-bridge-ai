@@ -7,7 +7,7 @@ from sqlalchemy import Connection
 
 from research_bridge_server.authentication.models import SignInResult
 from research_bridge_server.authentication.service import AuthenticationService, NewAccount
-from research_bridge_server.core.exceptions import NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import ConflictError, NotFoundError
 from research_bridge_server.core.identity import Person
 from research_bridge_server.core.tokens import hash_token, new_token
 from research_bridge_server.database.locks import lock_accounts
@@ -65,24 +65,24 @@ class InvitationService:
         require_owner(actor)
         record = self._invitations.find(actor.organization_id, invitation_id)
         if record is None:
-            raise NotFound("There is no invitation with that ID.")
+            raise NotFoundError("There is no invitation with that ID.")
         if record.used_at is not None:
-            raise RefusedByRule("That invitation has already been used.")
+            raise ConflictError("That invitation has already been used.")
         if record.cancelled_at is not None:
-            raise RefusedByRule("That invitation has already been cancelled.")
+            raise ConflictError("That invitation has already been cancelled.")
         self._invitations.mark_cancelled(actor.organization_id, invitation_id, self._now)
 
     def open(self, token: str) -> InvitationRecord:
         """Look up a usable invitation by its raw token."""
         record = self._invitations.find_by_token_hash(hash_token(token))
         if record is None:
-            raise NotFound("That invitation link is not valid.")
+            raise NotFoundError("That invitation link is not valid.")
         if record.used_at is not None:
-            raise RefusedByRule("That invitation link has already been used.")
+            raise ConflictError("That invitation link has already been used.")
         if record.cancelled_at is not None:
-            raise RefusedByRule("That invitation link was cancelled.")
+            raise ConflictError("That invitation link was cancelled.")
         if self._now >= record.expires_at:
-            raise RefusedByRule("That invitation link has expired.")
+            raise ConflictError("That invitation link has expired.")
         return record
 
     def accept(self, token: str, *, email: str, password: str) -> SignInResult:

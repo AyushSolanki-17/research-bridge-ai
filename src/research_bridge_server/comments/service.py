@@ -7,7 +7,7 @@ from sqlalchemy import Connection
 
 from research_bridge_server.comments.models import MAX_COMMENT_LENGTH, TicketComment
 from research_bridge_server.comments.repository import CommentRepository
-from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.core.identity import Person
 
 
@@ -22,12 +22,12 @@ class CommentService:
     def add(
         self, project_id: str, ticket_id: str, text: str, kind: str = "comment"
     ) -> TicketComment:
-        """Save a comment by this person and return it. Raises InputInvalid."""
+        """Save a comment by this person and return it. Raises InvalidInputError."""
         cleaned = text.strip()
         if not cleaned:
-            raise InputInvalid("Comment must not be empty.")
+            raise InvalidInputError("Comment must not be empty.")
         if len(cleaned) > MAX_COMMENT_LENGTH:
-            raise InputInvalid(f"Comment must be at most {MAX_COMMENT_LENGTH} characters.")
+            raise InvalidInputError(f"Comment must be at most {MAX_COMMENT_LENGTH} characters.")
         comment = TicketComment(
             id=str(uuid4()),
             project_id=project_id,

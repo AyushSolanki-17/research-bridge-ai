@@ -25,7 +25,7 @@ from research_bridge_server.authentication.schemas import (
 )
 from research_bridge_server.authentication.service import AuthenticationService
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
-from research_bridge_server.core.exceptions import Unauthorized
+from research_bridge_server.core.exceptions import AuthenticationError
 from research_bridge_server.database.engine import transaction
 
 router = APIRouter(prefix="/api", tags=["accounts"])
@@ -148,11 +148,11 @@ def _count_a_refusal[ResultT](
 
     Otherwise the refusal would undo the record of the failed guess, and guesses had no limit.
     """
-    refusal: Unauthorized | None = None
+    refusal: AuthenticationError | None = None
     with transaction(request.app.state.engine) as connection:
         try:
             result = action(AuthenticationService(connection, now))
-        except Unauthorized as error:
+        except AuthenticationError as error:
             refusal = error
     if refusal is not None:
         raise refusal
