@@ -8,12 +8,19 @@ from pydantic import BaseModel
 
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.projects.inputs import (
+    DeleteProject,
     MilestoneChanges,
     NewMilestone,
     NewProject,
     ProjectChanges,
 )
-from research_bridge_server.projects.models import Milestone, Part, Project, ProjectKind
+from research_bridge_server.projects.models import (
+    Milestone,
+    Part,
+    Project,
+    ProjectKind,
+    ProjectState,
+)
 from research_bridge_server.projects.service import ProjectService
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -50,6 +57,9 @@ class ProjectAnswer(BaseModel):
     kind: ProjectKind
     parts: list[Part]
     uses_epics: bool
+    state: ProjectState
+    archived_at: datetime | None
+    deleted_at: datetime | None
     milestones: list[MilestoneAnswer]
     next_deadline: MilestoneAnswer | None
 
@@ -66,6 +76,9 @@ class ProjectAnswer(BaseModel):
             kind=project.kind,
             parts=list(project.parts),
             uses_epics=project.uses_epics,
+            state=project.state,
+            archived_at=project.archived_at,
+            deleted_at=project.deleted_at,
             milestones=[MilestoneAnswer.of(entry, today) for entry in project.milestones],
             next_deadline=MilestoneAnswer.of(deadline, today) if deadline else None,
         )
@@ -82,9 +95,11 @@ type Projects = Annotated[ProjectService, Depends(project_service)]
 
 
 @router.get("")
-def list_projects(projects: Projects, now: CurrentTime) -> list[ProjectAnswer]:
-    """Every project, by name."""
-    return [ProjectAnswer.of(project, now) for project in projects.list_all()]
+def list_projects(
+    projects: Projects, now: CurrentTime, state: ProjectState = ProjectState.ACTIVE
+) -> list[ProjectAnswer]:
+    """Every project in the given state, by name."""
+    return [ProjectAnswer.of(project, now) for project in projects.list_all(state)]
 
 
 @router.post("", status_code=201)
@@ -105,6 +120,32 @@ def change_project(
 ) -> ProjectAnswer:
     """Change only the fields that are sent."""
     return ProjectAnswer.of(projects.change(project_id, changes), now)
+
+
+@router.post("/{project_id}/archive")
+def archive_project(project_id: str, projects: Projects, now: CurrentTime) -> ProjectAnswer:
+    """Archive a project so it is hidden from lists and read-only."""
+    return ProjectAnswer.of(projects.archive(project_id), now)
+
+
+@router.post("/{project_id}/unarchive")
+def unarchive_project(project_id: str, projects: Projects, now: CurrentTime) -> ProjectAnswer:
+    """Bring an archived project back to active."""
+    return ProjectAnswer.of(projects.unarchive(project_id), now)
+
+
+@router.delete("/{project_id}")
+def delete_project(
+    project_id: str, body: DeleteProject, projects: Projects, now: CurrentTime
+) -> ProjectAnswer:
+    """Soft-delete a project after confirming its short name. Restorable for 30 days."""
+    return ProjectAnswer.of(projects.delete(project_id, body["short_name"]), now)
+
+
+@router.post("/{project_id}/restore")
+def restore_project(project_id: str, projects: Projects, now: CurrentTime) -> ProjectAnswer:
+    """Restore a soft-deleted project within 30 days."""
+    return ProjectAnswer.of(projects.restore(project_id), now)
 
 
 @router.post("/{project_id}/milestones", status_code=201)

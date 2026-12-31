@@ -22,6 +22,7 @@ from research_bridge_server.papers.openalex import OpenAlexError
 from research_bridge_server.papers.routes import lifespan as open_openalex
 from research_bridge_server.papers.routes import openalex_error
 from research_bridge_server.papers.routes import router as papers
+from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.routes import router as projects
 from research_bridge_server.requests import RequestGate
 from research_bridge_server.research.routes import router as research
@@ -39,7 +40,7 @@ def create_app(environment: Mapping[str, str] = os.environ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         with server_runs(settings.database):
-            async with open_openalex(app):
+            async with daily_purge(engine), open_openalex(app):
                 yield
         engine.dispose()
 
