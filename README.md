@@ -27,7 +27,7 @@ cd research-bridge-ai
 cp .env.example .env
 git config core.hooksPath .githooks   # checks commit messages
 uv sync --all-extras
-uv run uvicorn research_bridge_server.papers.routes:app --env-file .env --reload
+uv run uvicorn research_bridge_server.paper_search.router:app --env-file .env --reload
 ```
 
 Open http://localhost:8000/docs to try the API.
@@ -58,8 +58,8 @@ uv add git+https://github.com/AyushSolanki-17/research-bridge-ai.git
 import asyncio
 
 import httpx
-from research_bridge_server.papers.cache import FileCache
-from research_bridge_server.papers.openalex import OpenAlex
+from research_bridge_server.paper_search.cache import FileCache
+from research_bridge_server.paper_search.openalex_client import OpenAlex
 
 
 async def main():

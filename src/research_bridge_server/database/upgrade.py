@@ -11,7 +11,7 @@ from alembic.util import CommandError
 from sqlalchemy import URL, Connection, NullPool, create_engine, text
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from research_bridge_server.database.errors import (
+from research_bridge_server.database.exceptions import (
     DatabaseUnavailable,
     DatabaseUpgradeFailed,
     short_reason,

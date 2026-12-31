@@ -7,10 +7,10 @@ A person or script can record runs with their commit, settings, seed, results, f
 The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
 
 - [models.py](../../src/research_bridge_server/runs/models.py) defines `Run`, `RunState`, `NumberSource`, `RunWarning`, `RunResultRecord`, `ResultVersion`, `ResultRange`, `RunFile`, `RunEvent`, `SeriesPoint`, `RunComparison`, `effective_state`, `compute_warnings`, `wilson_interval_95`, `downsample_series`, and `compute_comparison`.
-- [store.py](../../src/research_bridge_server/runs/store.py) reads and writes `run`, `run_event`, `run_result`, `run_result_version`, and `run_file`, scoped to one organization.
+- [repository.py](../../src/research_bridge_server/runs/repository.py) reads and writes `run`, `run_event`, `run_result`, `run_result_version`, and `run_file`, scoped to one organization.
 - [provider.py](../../src/research_bridge_server/runs/provider.py) provides `DatabaseResultProvider` so claims read each result's current value, source, commit status, run count, and attached file status.
 - [service.py](../../src/research_bridge_server/runs/service.py) validates parent links, computes warnings and ranges, keeps result history intact, and excludes `not_valid` runs from comparison averages.
-- [routes.py](../../src/research_bridge_server/runs/routes.py) exposes:
+- [router.py](../../src/research_bridge_server/runs/router.py) exposes:
   - `GET /api/projects/{project_id}/runs?experiment=&ticket=&state=`
   - `POST /api/projects/{project_id}/runs`
   - `GET /api/projects/{project_id}/runs/compare?ids=`

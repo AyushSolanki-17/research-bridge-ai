@@ -14,11 +14,15 @@ from research_bridge_server.accounts.passwords import (
     hash_token,
     new_token,
 )
-from research_bridge_server.accounts.person import Person
+from research_bridge_server.accounts.repository import (
+    AccountRecord,
+    AccountsRepository,
+    InvitationRecord,
+)
 from research_bridge_server.accounts.service import SignInResult, normalize_email
-from research_bridge_server.accounts.store import AccountRecord, AccountsStore, InvitationRecord
 from research_bridge_server.agents.service import revoke_connections_made_by
-from research_bridge_server.errors import Forbidden, NotFound, RefusedByRule
+from research_bridge_server.core.exceptions import Forbidden, NotFound, RefusedByRule
+from research_bridge_server.core.identity import Person
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -47,7 +51,7 @@ class PeopleService:
     """Business logic for people, roles and invitations inside one organization."""
 
     def __init__(self, connection: Connection, now: datetime) -> None:
-        self._store = AccountsStore(connection)
+        self._store = AccountsRepository(connection)
         self._connection = connection
         self._now = now
 

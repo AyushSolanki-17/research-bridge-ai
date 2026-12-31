@@ -8,7 +8,7 @@ from pathlib import Path
 
 from research_bridge_server.database.address import parse_address
 from research_bridge_server.database.backup import back_up, restore
-from research_bridge_server.database.errors import DatabaseError
+from research_bridge_server.database.exceptions import DatabaseError
 from research_bridge_server.database.upgrade import upgrade_database
 
 logger = logging.getLogger("research_bridge_server.database")

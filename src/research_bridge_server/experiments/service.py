@@ -7,16 +7,10 @@ from uuid import uuid4
 
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.experiments.errors import (
+from research_bridge_server.core.identity import Person
+from research_bridge_server.experiments.exceptions import (
     ExperimentChanged,
     ExperimentNotFound,
-)
-from research_bridge_server.experiments.inputs import (
-    ConcludeExperiment,
-    ExperimentChanges,
-    NewExperiment,
-    StartExperiment,
 )
 from research_bridge_server.experiments.models import (
     DataSource,
@@ -24,10 +18,16 @@ from research_bridge_server.experiments.models import (
     ExperimentState,
     Measure,
 )
-from research_bridge_server.experiments.store import ExperimentStore
+from research_bridge_server.experiments.repository import ExperimentRepository
+from research_bridge_server.experiments.schemas import (
+    ConcludeExperiment,
+    ExperimentChanges,
+    NewExperiment,
+    StartExperiment,
+)
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.research.errors import HypothesisNotFound
+from research_bridge_server.research.exceptions import HypothesisNotFound
 from research_bridge_server.research.service import ResearchService
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ class ExperimentService:
         projects: ProjectService,
         research: ResearchService,
     ) -> None:
-        self._store = ExperimentStore(connection, person.organization_id)
+        self._store = ExperimentRepository(connection, person.organization_id)
         self._person = person
         self._now = now
         self._projects = projects

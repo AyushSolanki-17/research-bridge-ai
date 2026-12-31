@@ -19,8 +19,7 @@ from sqlalchemy.exc import DataError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
-from research_bridge_server.accounts.person import LOCAL_PERSON, Person, current_person
-from research_bridge_server.agents.errors import AgentUnauthorized
+from research_bridge_server.agents.exceptions import AgentUnauthorized
 from research_bridge_server.agents.models import (
     AgentCaller,
     CheckResult,
@@ -29,11 +28,12 @@ from research_bridge_server.agents.models import (
     WorkReport,
 )
 from research_bridge_server.agents.service import AgentService, authenticate_agent_token
-from research_bridge_server.database.connection import transaction
-from research_bridge_server.dependencies import current_time
-from research_bridge_server.error_answers import error_answer
-from research_bridge_server.errors import ProductError
-from research_bridge_server.settings import AppMode
+from research_bridge_server.core.config import AppMode
+from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.core.exceptions import ProductError
+from research_bridge_server.core.http.exception_handlers import error_answer
+from research_bridge_server.core.identity import LOCAL_PERSON, Person, current_person
+from research_bridge_server.database.engine import transaction
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind
 from research_bridge_server.suggestions.service import SuggestionService
 

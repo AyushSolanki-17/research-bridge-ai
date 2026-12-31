@@ -9,9 +9,9 @@ from local_database import full_text
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
-from research_bridge_server.api import create_app
-from research_bridge_server.errors import InputInvalid, NotFound, RefusedByRule
-from research_bridge_server.logs import RequestFormatter, current_request_id
+from research_bridge_server.app import create_app
+from research_bridge_server.core.exceptions import InputInvalid, NotFound, RefusedByRule
+from research_bridge_server.core.log_config import RequestFormatter, current_request_id
 
 PRIVATE = "private-word"
 

@@ -17,9 +17,12 @@ from research_bridge_server.accounts.passwords import (
     verify_dummy_password,
     verify_password,
 )
-from research_bridge_server.accounts.person import LOCAL_PERSON, Person
-from research_bridge_server.accounts.store import AccountRecord, AccountsStore, SessionRecord
-from research_bridge_server.errors import (
+from research_bridge_server.accounts.repository import (
+    AccountRecord,
+    AccountsRepository,
+    SessionRecord,
+)
+from research_bridge_server.core.exceptions import (
     Forbidden,
     InputInvalid,
     NotFound,
@@ -27,6 +30,7 @@ from research_bridge_server.errors import (
     TooManyAttempts,
     Unauthorized,
 )
+from research_bridge_server.core.identity import LOCAL_PERSON, Person
 
 LOGIN_MAX_FAILURES = 7
 LOGIN_WINDOW = timedelta(minutes=15)
@@ -54,7 +58,7 @@ def normalize_email(email: str) -> str:
 
 def ensure_setup_code(connection: Connection) -> str | None:
     """Create and return a one-time setup code if no account exists yet."""
-    store = AccountsStore(connection)
+    store = AccountsRepository(connection)
     if store.count_people() > 0:
         return None
     code = new_setup_code()
@@ -66,7 +70,7 @@ class AccountsService:
     """Business logic for sign-in, setup, passwords and sessions."""
 
     def __init__(self, connection: Connection, now: datetime) -> None:
-        self._store = AccountsStore(connection)
+        self._store = AccountsRepository(connection)
         self._now = now
 
     def needs_setup(self) -> bool:

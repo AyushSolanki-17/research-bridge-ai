@@ -5,8 +5,8 @@ from uuid import uuid4
 import pytest
 from test_receive import encode_otlp_logs
 
-from research_bridge_server.papers.openalex import OpenAlexError
-from research_bridge_server.papers.routes import get_openalex
+from research_bridge_server.paper_search.openalex_client import OpenAlexError
+from research_bridge_server.paper_search.router import get_openalex
 
 PROJECT = {"name": "One", "short_name": "ONE", "goal": "Runs.", "kind": "both"}
 

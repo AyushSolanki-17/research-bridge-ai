@@ -25,10 +25,10 @@ from test_people import _invite_and_accept
 
 from research_bridge_server.__main__ import main
 from research_bridge_server.accounts.service import AccountsService, ensure_setup_code
-from research_bridge_server.api import create_app
-from research_bridge_server.connection_check import ConnectionStatus, check_connection
-from research_bridge_server.database.connection import transaction
-from research_bridge_server.settings import read_settings
+from research_bridge_server.app import create_app
+from research_bridge_server.core.config import read_settings
+from research_bridge_server.core.connection_check import ConnectionStatus, check_connection
+from research_bridge_server.database.engine import transaction
 
 
 def _client(app, number: int = 1) -> TestClient:

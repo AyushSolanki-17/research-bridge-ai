@@ -5,7 +5,7 @@ A person can download a ready-to-run `.ipynb` notebook for Google Colab or Kaggl
 ## How it works
 
 - [notebook.py](../../src/research_bridge_server/runs/notebook.py) builds an `nbformat` 4.5 notebook for `colab` or `kaggle`.
-- `GET /api/projects/{project_id}/notebook?ticket=&for=colab|kaggle` in [routes.py](../../src/research_bridge_server/runs/routes.py) returns the `.ipynb` file as an attachment.
+- `GET /api/projects/{project_id}/notebook?ticket=&for=colab|kaggle` in [router.py](../../src/research_bridge_server/runs/router.py) returns the `.ipynb` file as an attachment.
 
 ## Colab setup
 

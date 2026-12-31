@@ -6,10 +6,10 @@ A person can add a paper to a project by DOI, link it to a research question, an
 
 The server keeps them in [library/](../../src/research_bridge_server/library/).
 
-- [models.py](../../src/research_bridge_server/library/models.py) defines `ProjectPaper` and `PaperNote`.
-- [store.py](../../src/research_bridge_server/library/store.py) reads and writes the `project_papers` and `paper_notes` tables, scoped to one organization.
-- [service.py](../../src/research_bridge_server/library/service.py) validates and normalizes DOIs, asks `papers/` (`OpenAlex`) for the paper's facts, prevents duplicates, checks `version`, and enforces the note-count check on delete.
-- [routes.py](../../src/research_bridge_server/library/routes.py) exposes:
+- [models.py](../../src/research_bridge_server/project_papers/models.py) defines `ProjectPaper` and `PaperNote`.
+- [repository.py](../../src/research_bridge_server/project_papers/repository.py) reads and writes the `project_papers` and `paper_notes` tables, scoped to one organization.
+- [service.py](../../src/research_bridge_server/project_papers/service.py) validates and normalizes DOIs, asks `papers/` (`OpenAlex`) for the paper's facts, prevents duplicates, checks `version`, and enforces the note-count check on delete.
+- [router.py](../../src/research_bridge_server/project_papers/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/papers`
   - `GET`, `PATCH`, `DELETE /api/project-papers/{paper_id}`
   - `GET`, `POST /api/project-papers/{paper_id}/notes`

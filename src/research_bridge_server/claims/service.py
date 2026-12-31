@@ -8,8 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy import Connection, Row
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.claims.errors import (
+from research_bridge_server.claims.exceptions import (
     ClaimChanged,
     ClaimNotFound,
     ProofInvalid,
@@ -17,7 +16,6 @@ from research_bridge_server.claims.errors import (
     ProofTargetNotFound,
     UnverifiedAgentNumber,
 )
-from research_bridge_server.claims.inputs import ClaimChanges, NewClaim, NewProof
 from research_bridge_server.claims.models import (
     MAX_QUOTE_WORDS,
     Claim,
@@ -30,11 +28,13 @@ from research_bridge_server.claims.models import (
     RunResult,
     count_words,
 )
-from research_bridge_server.claims.store import ClaimStore
-from research_bridge_server.library.service import LibraryService
+from research_bridge_server.claims.repository import ClaimRepository
+from research_bridge_server.claims.schemas import ClaimChanges, NewClaim, NewProof
+from research_bridge_server.core.identity import Person
+from research_bridge_server.project_papers.service import LibraryService
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.research.errors import QuestionNotFound
+from research_bridge_server.research.exceptions import QuestionNotFound
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ class ClaimService:
         library: LibraryService,
         results: ResultProvider,
     ) -> None:
-        self._store = ClaimStore(connection, person.organization_id)
+        self._store = ClaimRepository(connection, person.organization_id)
         self._organization_id = person.organization_id
         self._person = person
         self._now = now

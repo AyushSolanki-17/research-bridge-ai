@@ -6,13 +6,13 @@ A person can link research records and tickets inside a project so each record s
 
 The server keeps links in [links/](../../src/research_bridge_server/links/).
 
-- [models.py](../../src/research_bridge_server/links/models.py) defines `RecordKind`, the single `ALLOWED_PAIRS` list, `allow_pair()`, `TRACE_STEPS`, and link/trace data classes.
-- [registry.py](../../src/research_bridge_server/links/registry.py) holds the registry where each area registers a resolver returning titles, states, and project IDs.
-- [fields.py](../../src/research_bridge_server/links/fields.py) reads the links that a record's own field makes.
-- [builtin.py](../../src/research_bridge_server/links/builtin.py) registers resolvers for `question`, `hypothesis`, `decision`, `paper`, `ticket`, `experiment`, `claim`, `section`, and `epic`.
-- [store.py](../../src/research_bridge_server/links/store.py) reads and writes the shared `links` table, scoped to one organization, and provides `has_links()`.
-- [service.py](../../src/research_bridge_server/links/service.py) checks allowed pairs, same-project membership, engineering-project refusals, bidirectional link grouping, trace BFS, and tickets without a reason.
-- [routes.py](../../src/research_bridge_server/links/routes.py) exposes:
+- [models.py](../../src/research_bridge_server/traceability/models.py) defines `RecordKind`, the single `ALLOWED_PAIRS` list, `allow_pair()`, `TRACE_STEPS`, and link/trace data classes.
+- [registry.py](../../src/research_bridge_server/traceability/registry.py) holds the registry where each area registers a resolver returning titles, states, and project IDs.
+- [fields.py](../../src/research_bridge_server/traceability/fields.py) reads the links that a record's own field makes.
+- [builtin.py](../../src/research_bridge_server/traceability/builtin.py) registers resolvers for `question`, `hypothesis`, `decision`, `paper`, `ticket`, `experiment`, `claim`, `section`, and `epic`.
+- [repository.py](../../src/research_bridge_server/traceability/repository.py) reads and writes the shared `links` table, scoped to one organization, and provides `has_links()`.
+- [service.py](../../src/research_bridge_server/traceability/service.py) checks allowed pairs, same-project membership, engineering-project refusals, bidirectional link grouping, trace BFS, and tickets without a reason.
+- [router.py](../../src/research_bridge_server/traceability/router.py) exposes:
   - `GET /api/{kind}/{record_id}/links`
   - `POST /api/projects/{project_id}/links`
   - `DELETE /api/links/{link_id}`

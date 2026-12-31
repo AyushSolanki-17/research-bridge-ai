@@ -50,7 +50,7 @@ reset-password: ## Print a one-time password reset link: make reset-password ema
 	uv run python -m research_bridge_server.accounts.reset "$(email)"
 
 check-connection: ## Check whether PUBLIC_URL answers properly from outside
-	uv run python -m research_bridge_server.connection_check "$(PUBLIC_URL)"
+	uv run python -m research_bridge_server.core.connection_check "$(PUBLIC_URL)"
 
 connect: ## Add or remove MCP settings in a code folder: make connect repo=/path project=LDM [url=...] [remove=1]
 	@test -n "$(repo)" || { echo 'Name the folder: make connect repo=/path project=LDM'; exit 1; }

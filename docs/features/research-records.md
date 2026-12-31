@@ -7,9 +7,9 @@ A person can record research questions, hypotheses, and decisions for a project,
 The server keeps them in [research/](../../src/research_bridge_server/research/).
 
 - [models.py](../../src/research_bridge_server/research/models.py) defines `Question`, `Hypothesis`, `Decision`, and `RefusedOption`, along with the state rules.
-- [store.py](../../src/research_bridge_server/research/store.py) reads and writes the `questions`, `hypotheses`, and `decisions` tables, scoped to one organization.
+- [repository.py](../../src/research_bridge_server/research/repository.py) reads and writes the `questions`, `hypotheses`, and `decisions` tables, scoped to one organization.
 - [service.py](../../src/research_bridge_server/research/service.py) checks project access, optimistic `version` matching, and research-part rules before saving.
-- [routes.py](../../src/research_bridge_server/research/routes.py) exposes:
+- [router.py](../../src/research_bridge_server/research/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/questions`
   - `GET`, `PATCH /api/questions/{question_id}`
   - `GET`, `POST /api/projects/{project_id}/hypotheses`

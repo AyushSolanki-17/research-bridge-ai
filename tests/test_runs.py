@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 
 from research_bridge_server.runs.models import SeriesPoint, downsample_series
-from research_bridge_server.runs.store import RunStore
+from research_bridge_server.runs.repository import RunRepository
 
 RESEARCH_PROJECT = {
     "name": "Run Project",
@@ -139,10 +139,10 @@ def test_repeated_and_late_events_and_no_news_after_ten_minutes(app, client, clo
     run_id = created.json()["id"]
     first_signal = clock.now
 
-    # Find organization_id of the run so we can insert events via RunStore.
+    # Find organization_id of the run so we can insert events via RunRepository.
     with app.state.engine.begin() as conn:
         org_id = conn.scalar(text("SELECT organization_id FROM run WHERE id = :id"), {"id": run_id})
-        store = RunStore(conn, str(org_id))
+        store = RunRepository(conn, str(org_id))
         assert store.insert_event_if_new(
             {
                 "id": str(uuid4()),

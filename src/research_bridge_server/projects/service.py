@@ -8,8 +8,8 @@ from uuid import uuid4
 
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.projects.errors import (
+from research_bridge_server.core.identity import Person
+from research_bridge_server.projects.exceptions import (
     MilestoneNotFound,
     ProjectArchived,
     ProjectDeleted,
@@ -18,15 +18,15 @@ from research_bridge_server.projects.errors import (
     ShortNameMismatch,
     ShortNameTaken,
 )
-from research_bridge_server.projects.inputs import (
+from research_bridge_server.projects.models import Milestone, Project, ProjectState
+from research_bridge_server.projects.purge import RECOVERY_DAYS
+from research_bridge_server.projects.repository import ProjectRepository
+from research_bridge_server.projects.schemas import (
     MilestoneChanges,
     NewMilestone,
     NewProject,
     ProjectChanges,
 )
-from research_bridge_server.projects.models import Milestone, Project, ProjectState
-from research_bridge_server.projects.purge import RECOVERY_DAYS
-from research_bridge_server.projects.store import ProjectStore
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ class ProjectService:
     """Projects of the person's organization, inside one transaction."""
 
     def __init__(self, connection: Connection, person: Person, now: datetime) -> None:
-        self._store = ProjectStore(connection, person.organization_id)
+        self._store = ProjectRepository(connection, person.organization_id)
         self._person = person
         self._now = now
 

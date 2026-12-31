@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from research_bridge_server.papers.openalex import OpenAlex, OpenAlexError
+from research_bridge_server.paper_search.openalex_client import OpenAlex, OpenAlexError
 
 
 class MemoryCache:

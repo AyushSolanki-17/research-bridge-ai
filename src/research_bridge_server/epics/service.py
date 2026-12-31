@@ -9,14 +9,13 @@ from uuid import uuid4
 
 from sqlalchemy import Connection, Row
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.epics.errors import (
+from research_bridge_server.core.identity import Person
+from research_bridge_server.epics.exceptions import (
     EpicChanged,
     EpicNotFound,
     EpicStopReasonMissing,
     EpicsTurnedOff,
 )
-from research_bridge_server.epics.inputs import EpicChanges, NewEpic
 from research_bridge_server.epics.models import (
     Epic,
     EpicTicket,
@@ -24,7 +23,8 @@ from research_bridge_server.epics.models import (
     SprintGroup,
     compute_epic_state,
 )
-from research_bridge_server.epics.store import EpicStore
+from research_bridge_server.epics.repository import EpicRepository
+from research_bridge_server.epics.schemas import EpicChanges, NewEpic
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 
@@ -41,7 +41,7 @@ class EpicService:
         now: datetime,
         projects: ProjectService,
     ) -> None:
-        self._store = EpicStore(connection, person.organization_id)
+        self._store = EpicRepository(connection, person.organization_id)
         self._person = person
         self._now = now
         self._projects = projects

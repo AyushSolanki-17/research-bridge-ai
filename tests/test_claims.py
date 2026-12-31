@@ -3,9 +3,9 @@ import pytest
 from sqlalchemy import text
 
 from research_bridge_server.claims.models import RunResult
-from research_bridge_server.claims.routes import get_result_provider
-from research_bridge_server.papers.openalex import OpenAlex
-from research_bridge_server.papers.routes import get_openalex
+from research_bridge_server.claims.router import get_result_provider
+from research_bridge_server.paper_search.openalex_client import OpenAlex
+from research_bridge_server.paper_search.router import get_openalex
 
 RESEARCH_PROJECT = {
     "name": "Claims Project",

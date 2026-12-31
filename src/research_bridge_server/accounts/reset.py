@@ -6,10 +6,10 @@ import sys
 from datetime import UTC, datetime
 
 from research_bridge_server.accounts.service import AccountsService
-from research_bridge_server.database.connection import open_engine, transaction
-from research_bridge_server.database.errors import DatabaseAddressInvalid
-from research_bridge_server.errors import ProductError
-from research_bridge_server.settings import AppMode, SettingsInvalid, read_settings
+from research_bridge_server.core.config import AppMode, SettingsInvalid, read_settings
+from research_bridge_server.core.exceptions import ProductError
+from research_bridge_server.database.engine import open_engine, transaction
+from research_bridge_server.database.exceptions import DatabaseAddressInvalid
 
 
 def _read_server_settings() -> tuple[object, str]:

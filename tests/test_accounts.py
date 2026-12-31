@@ -9,12 +9,12 @@ from local_database import LOCAL_SERVER, full_text, run_sql
 from sqlalchemy import text
 
 from research_bridge_server.accounts.auth import SESSION_COOKIE
-from research_bridge_server.accounts.person import Person
 from research_bridge_server.accounts.service import AccountsService, ensure_setup_code
-from research_bridge_server.api import create_app
-from research_bridge_server.database.connection import open_engine, transaction
+from research_bridge_server.app import create_app
+from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.core.identity import Person
+from research_bridge_server.database.engine import open_engine, transaction
 from research_bridge_server.database.upgrade import upgrade_database
-from research_bridge_server.dependencies import current_time
 
 PUBLIC_URL = "https://lab.example.org"
 PASSWORD = "a long plain password"  # noqa: S105

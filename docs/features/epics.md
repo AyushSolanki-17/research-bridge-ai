@@ -7,9 +7,9 @@ A person can group tickets under an epic that spans multiple sprints, see the cl
 The server keeps epics in [epics/](../../src/research_bridge_server/epics/).
 
 - [models.py](../../src/research_bridge_server/epics/models.py) defines `Epic`, `EpicState`, and `compute_epic_state()`.
-- [store.py](../../src/research_bridge_server/epics/store.py) reads and writes `epics`, groups tickets by sprint, and gathers linked `claim`, `decision`, and `artifact` outcomes.
+- [repository.py](../../src/research_bridge_server/epics/repository.py) reads and writes `epics`, groups tickets by sprint, and gathers linked `claim`, `decision`, and `artifact` outcomes.
 - [service.py](../../src/research_bridge_server/epics/service.py) checks `uses_epics`, numbers epics `{SHORT_NAME}-E{n}`, requires a reason when stopping, and handles optimistic `version` checks.
-- [routes.py](../../src/research_bridge_server/epics/routes.py) exposes:
+- [router.py](../../src/research_bridge_server/epics/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/epics`
   - `GET`, `PATCH /api/epics/{epic_id}`
 - `PATCH /api/tickets/{ticket_id}` accepts `epic_id` (a ticket has at most one epic).

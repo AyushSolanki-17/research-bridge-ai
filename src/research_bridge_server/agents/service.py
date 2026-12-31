@@ -10,8 +10,7 @@ from uuid import uuid4
 from sqlalchemy import Connection
 
 from research_bridge_server.accounts.passwords import hash_token, new_token
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.agents.errors import (
+from research_bridge_server.agents.exceptions import (
     AgentConnectionNotFound,
     AgentForbidden,
     AgentQuestionNotFound,
@@ -41,18 +40,21 @@ from research_bridge_server.agents.models import (
     WorkReport,
     effective_task_state,
 )
-from research_bridge_server.agents.store import AgentStore, find_connection_by_token_hash
-from research_bridge_server.errors import InputInvalid
-from research_bridge_server.projects.errors import PartTurnedOff, ProjectNotFound
+from research_bridge_server.agents.repository import AgentRepository, find_connection_by_token_hash
+from research_bridge_server.comments.models import TicketComment
+from research_bridge_server.comments.service import CommentService
+from research_bridge_server.core.exceptions import InputInvalid
+from research_bridge_server.core.identity import Person
+from research_bridge_server.projects.exceptions import PartTurnedOff, ProjectNotFound
 from research_bridge_server.projects.models import Project, ProjectState
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.runs.errors import RunNotFound
+from research_bridge_server.runs.exceptions import RunNotFound
 from research_bridge_server.runs.models import RunState
 from research_bridge_server.runs.service import RunService
-from research_bridge_server.tickets.comments import CommentStore, TicketComment
-from research_bridge_server.tickets.errors import MoveRefused
+from research_bridge_server.tickets.dependencies import build_ticket_services
+from research_bridge_server.tickets.exceptions import MoveRefused
 from research_bridge_server.tickets.models import Ticket, TicketState
-from research_bridge_server.tickets.service import TicketFilter, TicketService
+from research_bridge_server.tickets.service import TicketFilter
 
 _ACTIVE_STATES = frozenset({TaskState.TAKEN, TaskState.ASKING, TaskState.NO_NEWS})
 _WORKABLE_STATES = frozenset({TicketState.TODO, TicketState.IN_PROGRESS})
@@ -75,7 +77,7 @@ def revoke_connections_made_by(
     connection: Connection, organization_id: str, person_id: str, now: datetime
 ) -> None:
     """Cancel the agent tokens of a person who loses access to the organization."""
-    AgentStore(connection, organization_id).revoke_connections_by(person_id, now)
+    AgentRepository(connection, organization_id).revoke_connections_by(person_id, now)
 
 
 def link_run_to_task(
@@ -85,7 +87,7 @@ def link_run_to_task(
 
     A task that is unknown, in another project or not held is left alone: the run is still saved.
     """
-    store = AgentStore(connection, organization_id)
+    store = AgentRepository(connection, organization_id)
     task = store.find_task(task_id, for_update=True)
     if task is not None and task.project_id == project_id:
         store.append_runs_to_active_attempt(task.id, [run_id])
@@ -109,7 +111,7 @@ def authenticate_agent_token(connection: Connection, raw_token: str, now: dateti
         raise AgentUnauthorized("This agent token was cancelled and can no longer be used.")
     if found.expires_at <= now:
         raise AgentUnauthorized("This agent token has expired. Create a new connection.")
-    store = AgentStore(connection, found.organization_id)
+    store = AgentRepository(connection, found.organization_id)
     store.touch_connection(found.id, now)
     person = Person(
         id=f"agent-connection:{found.id}",
@@ -136,10 +138,12 @@ class AgentService:
         allowed_project_ids: frozenset[str] | None = None,
         connection_id: str | None = None,
     ) -> None:
-        self._store = AgentStore(connection, person.organization_id)
-        self._comments = CommentStore(connection, person.organization_id)
+        self._store = AgentRepository(connection, person.organization_id)
+        self._comments = CommentService(connection, person, now)
         self._projects = ProjectService(connection, person, now)
-        self._tickets = TicketService(connection, person, now, self._projects)
+        services = build_ticket_services(connection, person, now, self._projects)
+        self._tickets = services.tickets
+        self._ticket_progress = services.progress
         self._runs = RunService(connection, person, now, self._projects)
         self._person = person
         self._now = now
@@ -405,7 +409,7 @@ class AgentService:
             raise TaskRefused("This ticket is blocked. Take another task.")
         if ticket.state is TicketState.TODO:
             try:
-                self._tickets.start_in_sprint(ticket.id, ticket.version)
+                self._ticket_progress.start_in_sprint(ticket.id, ticket.version)
             except MoveRefused as error:
                 raise TaskRefused(str(error)) from error
         elif ticket.state is not TicketState.IN_PROGRESS:
@@ -423,8 +427,8 @@ class AgentService:
         is_holder = active is not None and (is_token_holder or attempt_id == active.id)
         if is_holder:
             self._store.update_task(row.id, last_seen_at=self._now)
-        on_board = self._tickets.find(row.ticket_id)
-        ticket = on_board.ticket
+        found = self._tickets.find(row.ticket_id)
+        ticket = found.ticket
         comments = self._comments.list_for_ticket(ticket.id)
         history = self._tickets.history_of(ticket.id)
         attempts = self._store.list_attempts(row.id)
@@ -452,7 +456,7 @@ class AgentService:
         answered = [q for q in self._store.list_questions(row.id) if q.answer is not None]
         task: dict[str, object] = {
             "task_id": row.id,
-            "ticket_key": on_board.board.key(ticket),
+            "ticket_key": found.graph.key(ticket),
             "title": ticket.title,
             "goal": ticket.description,
             "checks": list(ticket.checks),
@@ -511,15 +515,8 @@ class AgentService:
     def add_comment(self, ticket_id: str, text: str, kind: str = "comment") -> TicketComment:
         """Add a person's comment to a ticket."""
         cleaned = _check_text(text, "Comment", required=True)
-        on_board = self._tickets.find(ticket_id)
-        return self._comments.add(
-            project_id=on_board.ticket.project_id,
-            ticket_id=ticket_id,
-            author_id=self._person.id,
-            text=cleaned,
-            now=self._now,
-            kind=kind,
-        )
+        found = self._tickets.find(ticket_id)
+        return self._comments.add(found.ticket.project_id, ticket_id, cleaned, kind)
 
     def review_ticket(
         self, ticket_id: str, *, decision: str, version: int, comment: str = ""
@@ -536,16 +533,9 @@ class AgentService:
                 f"{ticket.state.label}."
             )
         target_state = TicketState.DONE if decision == "approve" else TicketState.IN_PROGRESS
-        moved = self._tickets.move(ticket_id, {"to": target_state, "version": version})
+        moved = self._ticket_progress.move(ticket_id, {"to": target_state, "version": version})
         if cleaned_comment:
-            self._comments.add(
-                project_id=ticket.project_id,
-                ticket_id=ticket_id,
-                author_id=self._person.id,
-                text=cleaned_comment,
-                now=self._now,
-                kind=decision,
-            )
+            self._comments.add(ticket.project_id, ticket_id, cleaned_comment, decision)
         task_row = self._store.find_latest_task_for_ticket(ticket_id)
         warnings: list[str] = []
         new_task_state: str | None = None
@@ -716,16 +706,10 @@ class AgentService:
         row = self.hold_task(task_id, attempt_id)
         self._check_commit_total(row.id, validated.commits)
         warnings = self._merge_changed_files(row, changed_files)
-        ticket = self._tickets.find(row.ticket_id).ticket
-        if ticket.state is TicketState.IN_PROGRESS:
-            try:
-                self._tickets.move(ticket.id, {"to": TicketState.REVIEW, "version": ticket.version})
-            except MoveRefused as error:
-                raise TaskRefused(str(error)) from error
-        elif ticket.state is not TicketState.REVIEW:
-            raise TaskRefused(
-                f"The ticket is in {ticket.state.label}, so it cannot go to Review. Ask the person."
-            )
+        try:
+            self._ticket_progress.submit_for_review(row.ticket_id)
+        except MoveRefused as error:
+            raise TaskRefused(str(error)) from error
         self._store.close_active_attempt_with_report(row.id, validated, self._now)
         self._store.update_task(
             row.id,

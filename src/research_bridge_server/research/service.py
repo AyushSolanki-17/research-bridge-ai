@@ -7,22 +7,15 @@ from uuid import uuid4
 
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.person import Person
+from research_bridge_server.core.identity import Person
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.research.errors import (
+from research_bridge_server.research.exceptions import (
     DecisionAlreadyReplaced,
     DecisionNotFound,
     HypothesisNotFound,
     QuestionNotFound,
     ResearchRecordChanged,
-)
-from research_bridge_server.research.inputs import (
-    HypothesisChanges,
-    NewDecision,
-    NewHypothesis,
-    NewQuestion,
-    QuestionChanges,
 )
 from research_bridge_server.research.models import (
     Decision,
@@ -32,7 +25,14 @@ from research_bridge_server.research.models import (
     QuestionState,
     RefusedOption,
 )
-from research_bridge_server.research.store import ResearchStore
+from research_bridge_server.research.repository import ResearchRepository
+from research_bridge_server.research.schemas import (
+    HypothesisChanges,
+    NewDecision,
+    NewHypothesis,
+    NewQuestion,
+    QuestionChanges,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ class ResearchService:
         now: datetime,
         projects: ProjectService,
     ) -> None:
-        self._store = ResearchStore(connection, person.organization_id)
+        self._store = ResearchRepository(connection, person.organization_id)
         self._person = person
         self._now = now
         self._projects = projects

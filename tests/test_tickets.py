@@ -337,7 +337,7 @@ def test_another_organization_sees_and_changes_nothing(work, stranger):
 
 def test_tickets_import_only_shared_basics():
     """Engineering must work without research, so this area may not grow a link to it."""
-    allowed = {"accounts", "dependencies", "errors", "inputs", "projects", "tickets"}
+    allowed = {"accounts", "change_history", "core", "projects", "sprints", "tickets"}
     allowed_tables = {"change_history", "comments", "epics", "sprints", "tickets"}
     folder = Path(research_bridge_server.tickets.__file__).parent
     imported = {

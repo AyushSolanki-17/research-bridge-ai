@@ -3,7 +3,7 @@
 from email import policy
 from email.parser import BytesParser
 
-from research_bridge_server.runs.errors import RunInvalid
+from research_bridge_server.runs.exceptions import RunInvalid
 
 
 def read_uploaded_file(content_type: str, body: bytes, name: str) -> tuple[str, bytes]:

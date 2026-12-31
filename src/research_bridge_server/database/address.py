@@ -3,7 +3,7 @@
 from sqlalchemy import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
-from research_bridge_server.database.errors import DatabaseAddressInvalid
+from research_bridge_server.database.exceptions import DatabaseAddressInvalid
 
 _EXAMPLE = "postgresql://user:password@localhost:5433/research_bridge"
 

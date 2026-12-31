@@ -4,7 +4,7 @@ List the papers a paper cites, and the papers that cite it. Both show the most c
 
 ## How it works
 
-- **References:** `OpenAlex.references` in [openalex.py](../../src/research_bridge_server/papers/openalex.py) takes the paper's reference IDs and fetches them 100 at a time. The batches run together.
+- **References:** `OpenAlex.references` in [openalex_client.py](../../src/research_bridge_server/paper_search/openalex_client.py) takes the paper's reference IDs and fetches them 100 at a time. The batches run together.
 - **Citations:** `OpenAlex.citations` asks OpenAlex for papers citing this one, 50 per page.
 
 ## Rules and limits

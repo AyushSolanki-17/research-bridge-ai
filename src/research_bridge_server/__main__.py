@@ -8,9 +8,9 @@ import sys
 
 import uvicorn
 
-from research_bridge_server.database.errors import DatabaseAddressInvalid
-from research_bridge_server.logs import LOG_CONFIG
-from research_bridge_server.settings import AppMode, SettingsInvalid, read_settings
+from research_bridge_server.core.config import AppMode, SettingsInvalid, read_settings
+from research_bridge_server.core.log_config import LOG_CONFIG
+from research_bridge_server.database.exceptions import DatabaseAddressInvalid
 
 _ONLY_THIS_COMPUTER = "127.0.0.1"
 _ALL_INTERFACES = "0.0.0.0"  # noqa: S104 (server mode listens for other computers behind HTTPS)
@@ -44,7 +44,7 @@ def main() -> int:
         logger.info("Research Bridge is at http://%s:%s", host, arguments.port)
 
     uvicorn.run(
-        "research_bridge_server.api:create_app",
+        "research_bridge_server.app:create_app",
         factory=True,
         host=host,
         port=arguments.port,

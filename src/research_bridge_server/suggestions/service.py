@@ -8,24 +8,24 @@ from uuid import uuid4
 from anyio import from_thread
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.agents.errors import AgentForbidden
+from research_bridge_server.agents.exceptions import AgentForbidden
 from research_bridge_server.agents.models import MAX_ITEMS, MAX_TEXT_LENGTH, AgentTaskRow
 from research_bridge_server.agents.service import AgentService
 from research_bridge_server.claims.models import NoRunsProvider
 from research_bridge_server.claims.service import ClaimService
-from research_bridge_server.errors import InputInvalid, NotFound, RefusedByRule
-from research_bridge_server.library.errors import InvalidDoi
-from research_bridge_server.library.models import ProjectPaper
-from research_bridge_server.library.service import LibraryService
-from research_bridge_server.links.models import RecordKind
-from research_bridge_server.links.service import LinkService
-from research_bridge_server.papers.openalex import DOI, OpenAlex
+from research_bridge_server.core.exceptions import InputInvalid, NotFound, RefusedByRule
+from research_bridge_server.core.identity import Person
+from research_bridge_server.paper_search.openalex_client import DOI, OpenAlex
+from research_bridge_server.project_papers.exceptions import InvalidDoi
+from research_bridge_server.project_papers.models import ProjectPaper
+from research_bridge_server.project_papers.service import LibraryService
 from research_bridge_server.projects.models import Part
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.research.service import ResearchService
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind, SuggestionState
-from research_bridge_server.suggestions.store import SuggestionStore
+from research_bridge_server.suggestions.repository import SuggestionRepository
+from research_bridge_server.traceability.models import RecordKind
+from research_bridge_server.traceability.service import LinkService
 
 
 class SuggestionNotFound(NotFound):
@@ -48,7 +48,7 @@ class SuggestionService:
         allowed_project_ids: frozenset[str] | None = None,
         connection_id: str | None = None,
     ) -> None:
-        self._store = SuggestionStore(connection, person.organization_id)
+        self._store = SuggestionRepository(connection, person.organization_id)
         self._agents = AgentService(
             connection,
             person,

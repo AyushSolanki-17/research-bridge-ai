@@ -96,6 +96,7 @@ def _check_file(file: SourceFile, package: str) -> Iterator[Problem]:
     yield from _check_names(file)
     yield from _check_layers(file)
     yield from _check_neighbours(file, package)
+    yield from _check_shared_code(file, package)
     yield from _check_broad_excepts(file)
 
 
@@ -158,6 +159,15 @@ def _check_neighbours(file: SourceFile, package: str) -> Iterator[Problem]:
         if is_ours and rest and folder != file.folder and _REPOSITORY_FILES.search(rest):
             fix = f"It uses the repository of {folder}. Call that folder's service instead."
             yield Problem("foreign-repository", f"{file.path} -> {folder}.{rest}", 1, fix)
+
+
+def _check_shared_code(file: SourceFile, package: str) -> Iterator[Problem]:
+    if file.folder not in SHARED_FOLDERS:
+        return
+    ours = {m.removeprefix(f"{package}.").split(".")[0] for m in file.imports() if package in m}
+    for folder in sorted(ours - SHARED_FOLDERS - {package}):
+        fix = f"Shared code may not know {folder}. Pass in what it needs, or move the shared part."
+        yield Problem("shared-imports-folder", f"{file.path} -> {folder}", 1, fix)
 
 
 def _check_broad_excepts(file: SourceFile) -> Iterator[Problem]:

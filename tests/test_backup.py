@@ -4,10 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 from local_database import LOCAL_SERVER, databases_starting_with, full_text, run_sql
 
-from research_bridge_server.api import create_app
+from research_bridge_server.app import create_app
 from research_bridge_server.database.__main__ import main
 from research_bridge_server.database.backup import back_up, restore
-from research_bridge_server.database.errors import (
+from research_bridge_server.database.exceptions import (
     BackupFailed,
     DatabaseInUse,
     RestoreFailed,

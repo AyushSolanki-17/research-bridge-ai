@@ -7,8 +7,8 @@ from fastapi import Request, Response
 from sqlalchemy import Connection
 
 from research_bridge_server.accounts.passwords import hash_token
-from research_bridge_server.accounts.person import LOCAL_PERSON, Person
-from research_bridge_server.accounts.store import AccountsStore
+from research_bridge_server.accounts.repository import AccountsRepository
+from research_bridge_server.core.identity import LOCAL_PERSON, Person
 
 SESSION_COOKIE = "rb_session"
 SESSION_MAX_AGE = timedelta(days=30)
@@ -52,7 +52,7 @@ class PasswordAccounts:
         if not token:
             return None
         now = _current_time_for_request(request)
-        store = AccountsStore(connection)
+        store = AccountsRepository(connection)
         found = store.find_session_by_token_hash(hash_token(token))
         if found is None:
             return None
@@ -75,7 +75,7 @@ class PasswordAccounts:
         token = request.cookies.get(SESSION_COOKIE)
         if not token:
             return None
-        found = AccountsStore(connection).find_session_by_token_hash(hash_token(token))
+        found = AccountsRepository(connection).find_session_by_token_hash(hash_token(token))
         return found[0].id if found else None
 
     def set_session_cookie(self, response: Response, token: str) -> None:
@@ -107,7 +107,7 @@ def is_expired(expires_at: datetime, last_seen_at: datetime, now: datetime) -> b
 
 
 def _current_time_for_request(request: Request) -> datetime:
-    from research_bridge_server.dependencies import current_time
+    from research_bridge_server.core.dependencies import current_time
 
     override = request.app.dependency_overrides.get(current_time)
     if override is not None:

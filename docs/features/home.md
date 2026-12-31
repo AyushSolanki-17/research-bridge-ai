@@ -15,7 +15,7 @@ Each item has a `kind`, its `project`, a `title`, a `text` to show, a `date` and
 
 ## How it works
 
-[`service.py`](../../src/research_bridge_server/home/service.py) asks the services of `projects` and `tickets`. This area has no tables.
+[`service.py`](../../src/research_bridge_server/work_summary/service.py) asks the services of `projects` and `tickets`. This area has no tables.
 
 ## Rules and limits
 

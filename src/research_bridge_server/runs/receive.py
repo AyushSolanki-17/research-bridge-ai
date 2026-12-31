@@ -17,34 +17,33 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Connection, and_, func, or_, select
 
 from research_bridge_server.agents.service import link_run_to_task
-from research_bridge_server.database.connection import transaction
+from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.core.http.exception_handlers import error_answer
+from research_bridge_server.core.http.request_rules import MAX_REQUEST_BYTES, RECEIVING_PATH
+from research_bridge_server.database.engine import transaction
 from research_bridge_server.database.tables.experiments import experiments_table
 from research_bridge_server.database.tables.links import links_table
 from research_bridge_server.database.tables.projects import projects_table
 from research_bridge_server.database.tables.runs import run_events_table
 from research_bridge_server.database.tables.tickets import tickets_table
-from research_bridge_server.dependencies import current_time
-from research_bridge_server.error_answers import error_answer
-from research_bridge_server.keys.models import (
-    MAX_EVENTS_PER_RUN,
-    MAX_REQUEST_BYTES,
-    RECEIVING_PATH,
-    KeyRateLimiter,
-    extract_bearer_token,
-)
-from research_bridge_server.keys.service import verify_script_key
-from research_bridge_server.runs.errors import (
+from research_bridge_server.runs.exceptions import (
     ProjectNotReceiving,
     RunHasTooManyEvents,
     ScriptKeyForOtherProject,
 )
 from research_bridge_server.runs.models import NumberSource
+from research_bridge_server.runs.repository import RunRepository
 from research_bridge_server.runs.scoring import (
     RecountScope,
     maybe_recount_after_result,
     record_predictions_and_recount,
 )
-from research_bridge_server.runs.store import RunStore
+from research_bridge_server.script_keys.models import (
+    MAX_EVENTS_PER_RUN,
+    KeyRateLimiter,
+    extract_bearer_token,
+)
+from research_bridge_server.script_keys.service import verify_script_key
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["run-receive"])
@@ -354,7 +353,7 @@ def _require_receiving(connection: Connection, context: IngestContext, project_i
 
 def _ensure_run_exists(
     connection: Connection,
-    store: RunStore,
+    store: RunRepository,
     event: dict[str, Any],
     context: IngestContext,
 ) -> tuple[str | None, str | None]:
@@ -415,7 +414,7 @@ def _link_to_task(
 
 def _apply_event_side_effects(
     connection: Connection,
-    store: RunStore,
+    store: RunRepository,
     project_id: str,
     event: dict[str, Any],
     context: IngestContext,
@@ -459,7 +458,7 @@ def _apply_event_side_effects(
 
 
 def _record_result_event(
-    store: RunStore, project_id: str, run_id: str, event: dict[str, Any], at: datetime
+    store: RunRepository, project_id: str, run_id: str, event: dict[str, Any], at: datetime
 ) -> str | None:
     name = str(event["name"]).strip()
     if not name:
@@ -524,7 +523,7 @@ def ingest_events(  # noqa: PLR0915
     """
     organization_id = context.organization_id
     now = context.now
-    store = RunStore(connection, organization_id)
+    store = RunRepository(connection, organization_id)
     accepted = 0
     duplicates = 0
     errors: list[str] = []
@@ -628,7 +627,7 @@ def _authenticate_sender(
 
     accounts = request.app.state.accounts
     if getattr(accounts, "mode", None) == "personal" and _is_loopback(request):
-        from research_bridge_server.accounts.person import current_person
+        from research_bridge_server.core.identity import current_person
 
         override = request.app.dependency_overrides.get(current_person)
         if override is not None:

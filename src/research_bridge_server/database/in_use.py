@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from sqlalchemy import URL
 
-from research_bridge_server.database.errors import DatabaseInUse
+from research_bridge_server.database.exceptions import DatabaseInUse
 
 
 @contextmanager

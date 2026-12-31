@@ -81,7 +81,7 @@ Run the notebook on its own and bring the results back in a file, instead of con
 PUBLIC_URL=https://lab.example.org make check-connection
 ```
 
-[`connection_check.py`](../../src/research_bridge_server/connection_check.py) calls `GET PUBLIC_URL/api/reachable` from outside and tells apart:
+[`connection_check.py`](../../src/research_bridge_server/core/connection_check.py) calls `GET PUBLIC_URL/api/reachable` from outside and tells apart:
 
 - `all_good` — server mode answered and requires sign-in.
 - `personal_mode` — personal mode is exposed without sign-in. Close the tunnel and switch to `APP_MODE=server`.

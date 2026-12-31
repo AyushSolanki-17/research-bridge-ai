@@ -50,6 +50,7 @@ LONG_FUNCTION = "def long():\n" + "    x = 1\n" * 41
         ("database-in-models", {"tickets/models.py": "from sqlalchemy import select\n"}),
         ("query-outside-repository", {"tickets/service.py": "connection.execute(1)\n"}),
         ("foreign-repository", {"tickets/service.py": "from app.sprints.repository import X\n"}),
+        ("shared-imports-folder", {"core/clock.py": "from app.tickets.models import X\n"}),
         ("broad-except", {"tickets/service.py": "try: ...\nexcept Exception: ...\n"}),
         ("broad-except", {"tickets/service.py": "try: ...\nexcept: ...\n"}),
         (

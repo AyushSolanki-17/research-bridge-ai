@@ -4,7 +4,7 @@ from sqlalchemy import Connection
 
 from research_bridge_server.claims.models import RunResult
 from research_bridge_server.runs.models import NumberSource
-from research_bridge_server.runs.store import RunStore
+from research_bridge_server.runs.repository import RunRepository
 
 
 class DatabaseResultProvider:
@@ -15,7 +15,7 @@ class DatabaseResultProvider:
 
     def lookup(self, organization_id: str, project_id: str, target_id: str) -> RunResult | None:
         """Return the current result and provenance for target_id, or None."""
-        store = RunStore(self._connection, organization_id)
+        store = RunRepository(self._connection, organization_id)
         row = store.find_result_with_run(project_id, target_id)
         if row is None:
             return None

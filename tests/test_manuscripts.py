@@ -3,7 +3,7 @@ import logging
 import pytest
 
 from research_bridge_server.claims.models import RunResult
-from research_bridge_server.claims.routes import get_result_provider
+from research_bridge_server.claims.router import get_result_provider
 
 RESEARCH_PROJECT = {
     "name": "Paper Project",

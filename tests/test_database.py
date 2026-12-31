@@ -12,7 +12,7 @@ from local_database import LOCAL_SERVER, full_text, run_sql
 
 from research_bridge_server.database.__main__ import main
 from research_bridge_server.database.address import parse_address
-from research_bridge_server.database.errors import (
+from research_bridge_server.database.exceptions import (
     DatabaseAddressInvalid,
     DatabaseUnavailable,
     DatabaseUpgradeFailed,

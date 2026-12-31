@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from research_bridge_server.accounts.person import Person
+from research_bridge_server.core.identity import Person
 
 NO_NEWS_AFTER = timedelta(hours=2)
 MAX_TEXT_LENGTH = 10_000

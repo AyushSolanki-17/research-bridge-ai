@@ -1,7 +1,7 @@
 import pytest
 
 from research_bridge_server.__main__ import main
-from research_bridge_server.settings import AppMode, SettingsInvalid, read_settings
+from research_bridge_server.core.config import AppMode, SettingsInvalid, read_settings
 
 PERSONAL = {"APP_MODE": "personal", "DATABASE_URL": "postgresql://user@localhost:5433/anything"}
 SERVER = {

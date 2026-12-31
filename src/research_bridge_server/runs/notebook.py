@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from research_bridge_server.runs.errors import RunInvalid
+from research_bridge_server.runs.exceptions import RunInvalid
 
 SUPPORTED_PLATFORMS = frozenset({"colab", "kaggle"})
 

@@ -14,10 +14,10 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from work import Work
 
-from research_bridge_server.accounts.person import Person, current_person
-from research_bridge_server.api import create_app
-from research_bridge_server.dependencies import current_time
-from research_bridge_server.settings import AppMode
+from research_bridge_server.app import create_app
+from research_bridge_server.core.config import AppMode
+from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.core.identity import Person, current_person
 
 MCP_URL = "http://127.0.0.1:8000/mcp"
 

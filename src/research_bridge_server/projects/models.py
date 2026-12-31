@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
-from research_bridge_server.projects.errors import PartTurnedOff
+from research_bridge_server.projects.exceptions import PartTurnedOff
 
 
 class Part(StrEnum):

@@ -13,7 +13,7 @@ Start here when something is wrong. The [debug-problem skill](../.agents/skills/
 
 | To | Run |
 |---|---|
-| Start the server and see every request | `uv run uvicorn research_bridge_server.papers.routes:app --reload` |
+| Start the server and see every request | `uv run uvicorn research_bridge_server.paper_search.router:app --reload` |
 | Try a route by hand | Open http://localhost:8000/docs while the server runs |
 | Run one test and stop in the debugger when it fails | `uv run pytest tests/test_openalex.py -k name --pdb` |
 | Find the commit that broke it | `git bisect start`, then mark commits `good` or `bad` |

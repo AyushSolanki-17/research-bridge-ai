@@ -4,12 +4,9 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import text
 
-from research_bridge_server.keys.models import (
-    MAX_REQUEST_BYTES,
-    KeyRateLimiter,
-    hash_key,
-)
-from research_bridge_server.keys.service import verify_script_key
+from research_bridge_server.core.http.request_rules import MAX_REQUEST_BYTES
+from research_bridge_server.script_keys.models import KeyRateLimiter, hash_key
+from research_bridge_server.script_keys.service import verify_script_key
 
 RESEARCH_PROJECT = {
     "name": "Keys Project",

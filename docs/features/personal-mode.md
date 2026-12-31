@@ -14,10 +14,10 @@ One person plans projects, tickets and sprints on their own computer, without si
 ## How it works
 
 1. `make start` runs `make db` and starts [`__main__.py`](../../src/research_bridge_server/__main__.py).
-2. [`settings.py`](../../src/research_bridge_server/settings.py) reads the environment and refuses to start in the wrong place.
-3. [`api.py`](../../src/research_bridge_server/api.py) puts the application together, with the paper routes of [`api.py`](../../src/research_bridge_server/papers/routes.py).
-4. Every request passes [`requests.py`](../../src/research_bridge_server/requests.py). It gives an ID, refuses strangers, answers unexpected errors and logs one line.
-5. A route gets the person from [`accounts`](../../src/research_bridge_server/accounts/person.py) and passes it to a service. In personal mode it is always the same person and organization.
+2. [`config.py`](../../src/research_bridge_server/core/config.py) reads the environment and refuses to start in the wrong place.
+3. [`app.py`](../../src/research_bridge_server/app.py) puts the application together, with the paper routes of [`router.py`](../../src/research_bridge_server/paper_search/router.py).
+4. Every request passes [`middleware.py`](../../src/research_bridge_server/core/http/middleware.py). It gives an ID, refuses strangers, answers unexpected errors and logs one line.
+5. A route gets the person from [`accounts`](../../src/research_bridge_server/core/identity.py) and passes it to a service. In personal mode it is always the same person and organization.
 
 | Setting | Meaning |
 |---|---|

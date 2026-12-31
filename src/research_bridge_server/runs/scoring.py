@@ -25,9 +25,9 @@ from research_bridge_server.database.tables.runs import (
     run_results_table,
     runs_table,
 )
-from research_bridge_server.runs.errors import RunInvalid
+from research_bridge_server.runs.exceptions import RunInvalid
 from research_bridge_server.runs.models import NumberSource
-from research_bridge_server.runs.store import RunStore
+from research_bridge_server.runs.repository import RunRepository
 
 SUPPORTED_METRICS = frozenset({"accuracy", "macro_f1", "exact_match", "mae", "mean_absolute_error"})
 PERCENT_METRICS = frozenset({"accuracy", "exact_match", "macro_f1"})
@@ -360,7 +360,7 @@ def _load_answer_items(connection: Connection, scope: RecountScope) -> list[Answ
 
 
 def _save_recount_version(  # noqa: PLR0913
-    store: RunStore,
+    store: RunRepository,
     scope: RecountScope,
     existing_result: Row[Any] | None,
     *,
@@ -429,7 +429,7 @@ def recount_run_answers(
             .values(is_repeated=True)
         )
 
-    store = RunStore(connection, scope.organization_id)
+    store = RunRepository(connection, scope.organization_id)
     existing_result = store.find_result_row(scope.run_id, metric_name, lock=True)
     effective_sent = sent_score
     if effective_sent is None and existing_result is not None:

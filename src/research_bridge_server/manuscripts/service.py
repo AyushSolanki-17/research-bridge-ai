@@ -8,26 +8,15 @@ from uuid import uuid4
 
 from sqlalchemy import Connection, Row
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.claims.errors import ClaimNotFound
+from research_bridge_server.claims.exceptions import ClaimNotFound
 from research_bridge_server.claims.models import Claim, ClaimFlag
 from research_bridge_server.claims.service import ClaimService
-from research_bridge_server.links.errors import RecordHasLinks
-from research_bridge_server.links.models import RecordKind
-from research_bridge_server.links.store import has_links
-from research_bridge_server.manuscripts.errors import (
+from research_bridge_server.core.identity import Person
+from research_bridge_server.manuscripts.exceptions import (
     AuthorNotFound,
     ManuscriptChanged,
     ManuscriptNotFound,
     SectionNotFound,
-)
-from research_bridge_server.manuscripts.inputs import (
-    AuthorChanges,
-    ManuscriptChanges,
-    NewAuthor,
-    NewManuscript,
-    NewSection,
-    SectionChanges,
 )
 from research_bridge_server.manuscripts.models import (
     CheckCount,
@@ -37,9 +26,20 @@ from research_bridge_server.manuscripts.models import (
     ManuscriptState,
     SectionState,
 )
-from research_bridge_server.manuscripts.store import ManuscriptStore
+from research_bridge_server.manuscripts.repository import ManuscriptRepository
+from research_bridge_server.manuscripts.schemas import (
+    AuthorChanges,
+    ManuscriptChanges,
+    NewAuthor,
+    NewManuscript,
+    NewSection,
+    SectionChanges,
+)
 from research_bridge_server.projects.models import Part, Project
 from research_bridge_server.projects.service import ProjectService
+from research_bridge_server.traceability.exceptions import RecordHasLinks
+from research_bridge_server.traceability.models import RecordKind
+from research_bridge_server.traceability.repository import has_links
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class ManuscriptService:
         projects: ProjectService,
         claims: ClaimService,
     ) -> None:
-        self._store = ManuscriptStore(connection, person.organization_id)
+        self._store = ManuscriptRepository(connection, person.organization_id)
         self._connection = connection
         self._organization_id = person.organization_id
         self._person = person

@@ -8,10 +8,10 @@ web request --> api.py --> citation_map.py --> openalex.py --> OpenAlex
 
 | File | Job |
 |---|---|
-| `src/research_bridge_server/papers/openalex.py` | Builds OpenAlex requests, turns answers into papers, handles errors |
-| `src/research_bridge_server/papers/citation_map.py` | Follows citations for one to three steps and says why it stopped |
-| `src/research_bridge_server/papers/cache.py` | Saves answers for 7 days |
-| `src/research_bridge_server/papers/routes.py` | Web routes and settings. Can also serve the built web app |
+| `src/research_bridge_server/paper_search/openalex_client.py` | Builds OpenAlex requests, turns answers into papers, handles errors |
+| `src/research_bridge_server/paper_search/citation_map.py` | Follows citations for one to three steps and says why it stopped |
+| `src/research_bridge_server/paper_search/cache.py` | Saves answers for 7 days |
+| `src/research_bridge_server/paper_search/router.py` | Web routes and settings. Can also serve the built web app |
 
 ## Choices
 

@@ -16,15 +16,15 @@ from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.errors import ProductError
+from research_bridge_server.core.exceptions import ProductError
+from research_bridge_server.core.identity import Person
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.runs.errors import RunInvalid
-from research_bridge_server.runs.inputs import NewRun, NewRunResult
+from research_bridge_server.runs.exceptions import RunInvalid
 from research_bridge_server.runs.models import NumberSource
 from research_bridge_server.runs.receive import IngestContext, ingest_events, validate_event_dict
+from research_bridge_server.runs.repository import RunRepository
+from research_bridge_server.runs.schemas import NewRun, NewRunResult
 from research_bridge_server.runs.service import RunService
-from research_bridge_server.runs.store import RunStore
 
 MAX_UNPACKED_BYTES = 200 * 1024 * 1024
 ALLOWED_ARCHIVE_FILES = frozenset({"events.jsonl", "sent.offset", "manifest.json"})
@@ -169,10 +169,8 @@ def _read_rbrun_events(
 def _import_rbrun(scope: ImportScope, data: bytes, options: ImportOptions) -> dict[str, Any]:
     numbered_events, errors = _read_rbrun_events(data)
     if options.preview:
-        store = RunStore(scope.connection, scope.person.organization_id)
-        already = _count_existing_and_duplicate_events(
-            store, [event for _, event in numbered_events]
-        )
+        store = RunRepository(scope.connection, scope.person.organization_id)
+        already = _count_known_events(store, [event for _, event in numbered_events])
         return {
             "kind": "rbrun",
             "preview": True,
@@ -208,7 +206,7 @@ def _import_rbrun(scope: ImportScope, data: bytes, options: ImportOptions) -> di
     }
 
 
-def _count_existing_and_duplicate_events(store: RunStore, events: Sequence[dict[str, Any]]) -> int:
+def _count_known_events(store: RunRepository, events: Sequence[dict[str, Any]]) -> int:
     seen_runs: dict[str, set[int]] = {}
     already = 0
     for event in events:
@@ -309,7 +307,7 @@ def _tabular_run_fingerprint(
     return str(uuid5(NAMESPACE_URL, f"research-bridge:import:{digest}"))
 
 
-def _existing_tabular_fingerprints(store: RunStore, project_id: str) -> set[str]:
+def _existing_tabular_fingerprints(store: RunRepository, project_id: str) -> set[str]:
     existing: set[str] = set()
     for row in store.list_run_rows(project_id):
         env = row.environment
@@ -337,7 +335,7 @@ def _import_tabular(
         }
 
     _validate_selected_columns(columns, options)
-    store = RunStore(scope.connection, scope.person.organization_id)
+    store = RunRepository(scope.connection, scope.person.organization_id)
     seen = _existing_tabular_fingerprints(store, scope.project_id)
     created = 0
     already = 0

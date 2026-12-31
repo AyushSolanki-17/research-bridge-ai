@@ -9,14 +9,13 @@ from uuid import uuid4
 
 from sqlalchemy import Connection, Row
 
-from research_bridge_server.accounts.person import Person
+from research_bridge_server.core.identity import Person
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.runs.errors import (
+from research_bridge_server.runs.exceptions import (
     RunInvalid,
     RunNotFound,
     RunResultNotFound,
 )
-from research_bridge_server.runs.inputs import NewRun
 from research_bridge_server.runs.models import (
     NumberSource,
     ResultVersion,
@@ -33,7 +32,8 @@ from research_bridge_server.runs.models import (
     downsample_series,
     effective_state,
 )
-from research_bridge_server.runs.store import RunStore
+from research_bridge_server.runs.repository import RunRepository
+from research_bridge_server.runs.schemas import NewRun
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ class RunService:
         now: datetime,
         projects: ProjectService,
     ) -> None:
-        self._store = RunStore(connection, person.organization_id)
+        self._store = RunRepository(connection, person.organization_id)
         self._organization_id = person.organization_id
         self._person = person
         self._now = now
