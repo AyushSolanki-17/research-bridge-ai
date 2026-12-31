@@ -81,6 +81,12 @@ class CreateTasksBody(BaseModel):
         return self
 
 
+class ChangeTaskBody(BaseModel):
+    """Which agent a waiting task is for. null opens it to any agent."""
+
+    for_agent: str | None = Field(max_length=200)
+
+
 class ReviewTicketBody(BaseModel):
     """Person decision on a ticket in Review."""
 

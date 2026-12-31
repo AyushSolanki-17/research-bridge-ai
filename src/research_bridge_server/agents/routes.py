@@ -10,6 +10,7 @@ from research_bridge_server.agents.inputs import (
     AgentActivityAnswer,
     AnswerQuestionBody,
     AttemptAnswer,
+    ChangeTaskBody,
     CommentAnswer,
     ConnectionAnswer,
     CreateConnectionBody,
@@ -102,6 +103,12 @@ def get_project_agent_activity(
 def get_task(task_id: str, agents: Agents) -> TaskAnswer:
     """Return one task with its ticket, questions, and attempts."""
     return TaskAnswer.from_model(agents.get_task(task_id))
+
+
+@router.patch("/tasks/{task_id}")
+def change_task(task_id: str, body: ChangeTaskBody, agents: Agents) -> TaskAnswer:
+    """Change which agent a waiting task is for."""
+    return TaskAnswer.from_model(agents.change_for_agent(task_id, body.for_agent))
 
 
 @router.post("/tasks/{task_id}/take-back")

@@ -4,6 +4,7 @@ import argparse
 import difflib
 import json
 import re
+import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -11,9 +12,13 @@ from pathlib import Path
 CHECKED_ON = "2026-12-31"
 SERVER_NAME = "research-bridge"
 TOKEN_PLACEHOLDER = "YOUR_TOKEN"  # noqa: S105 (the person puts their own here)
-TOKEN_VARIABLE = "RESEARCH_BRIDGE_TOKEN"  # noqa: S105 (a name, not a token)
+# Cursor does not pass on variables whose names end in _TOKEN, _KEY or _SECRET.
+TOKEN_VARIABLE = "RESEARCH_BRIDGE_AUTH"  # noqa: S105 (a name, not a token)
 SECTION_START = "<!-- research-bridge:start -->"
 SECTION_END = "<!-- research-bridge:end -->"
+TOML_START = "# research-bridge:start"
+TOML_END = "# research-bridge:end"
+_FOLDERS_WE_MAKE = frozenset({".agents", ".codex", ".cursor"})
 
 
 class SetupAgent(StrEnum):
@@ -68,9 +73,19 @@ def build_setup(agent: SetupAgent, mcp_url: str) -> SetupInstruction:
         )
         return SetupInstruction(command, "~/.codex/config.toml", text, CHECKED_ON)
     if agent is SetupAgent.ANTIGRAVITY:
+        # It reads no variables, so the token goes in the person's own file, not in a repository.
         entry = {"serverUrl": url, "headers": bearer}
-        return _json_instruction("", ".agents/mcp_config.json", entry)
-    return _json_instruction("", ".cursor/mcp.json", {"url": url, "headers": bearer})
+        return _json_instruction("", "~/.gemini/config/mcp_config.json", entry)
+    return _json_instruction("", ".cursor/mcp.json", _cursor_entry(url))
+
+
+def _claude_entry(url: str) -> dict[str, object]:
+    headers = {"Authorization": f"Bearer ${{{TOKEN_VARIABLE}:-}}"}
+    return {"type": "http", "url": url, "headers": headers}
+
+
+def _cursor_entry(url: str) -> dict[str, object]:
+    return {"url": url, "headers": {"Authorization": f"Bearer ${{env:{TOKEN_VARIABLE}}}"}}
 
 
 def _json_instruction(command: str, file: str, entry: dict[str, object]) -> SetupInstruction:
@@ -81,18 +96,22 @@ def _json_instruction(command: str, file: str, entry: dict[str, object]) -> Setu
 def plan_repo_connect(
     repo: Path, project_key: str, mcp_url: str, *, remove: bool = False
 ) -> list[FileChange]:
-    """Compute changes to `.mcp.json` and `AGENTS.md` without writing them yet."""
-    changes: list[FileChange] = []
-    mcp_path = repo / ".mcp.json"
-    mcp_change = _plan_mcp_json(mcp_path, mcp_url, remove=remove)
-    if mcp_change is not None:
-        changes.append(mcp_change)
+    """Compute changes to each agent tool's project file and `AGENTS.md`, writing nothing.
 
-    agents_path = repo / "AGENTS.md"
-    agents_change = _plan_agents_md(agents_path, project_key, remove=remove)
-    if agents_change is not None:
-        changes.append(agents_change)
-    return changes
+    No token is written into the folder: the files name the variable that holds it.
+    """
+    url = mcp_url.rstrip("/")
+    changes = (
+        _plan_json(repo / ".mcp.json", _claude_entry(url), remove=remove),
+        _plan_codex(repo / ".codex" / "config.toml", url, remove=remove),
+        _plan_json(repo / ".cursor" / "mcp.json", _cursor_entry(url), remove=remove),
+        # Only the address: Antigravity would need the token itself. Headers the person adds stay.
+        _plan_json(
+            repo / ".agents" / "mcp_config.json", {"serverUrl": url}, remove=remove, merge=True
+        ),
+        _plan_agents_md(repo / "AGENTS.md", project_key, remove=remove),
+    )
+    return [change for change in changes if change is not None]
 
 
 def apply_changes(changes: list[FileChange]) -> None:
@@ -101,7 +120,11 @@ def apply_changes(changes: list[FileChange]) -> None:
         if change.after is None:
             if change.path.exists():
                 change.path.unlink()
+            folder = change.path.parent
+            if folder.name in _FOLDERS_WE_MAKE and not any(folder.iterdir()):
+                folder.rmdir()
         else:
+            change.path.parent.mkdir(exist_ok=True)
             change.path.write_text(change.after, encoding="utf-8", newline="")
 
 
@@ -113,7 +136,9 @@ def _read(path: Path) -> str | None:
         return handle.read()
 
 
-def _plan_mcp_json(path: Path, mcp_url: str, *, remove: bool) -> FileChange | None:
+def _plan_json(
+    path: Path, entry: dict[str, object], *, remove: bool, merge: bool = False
+) -> FileChange | None:
     before = _read(path)
     data = _parse_mcp_json(path, before)
     servers = data.get("mcpServers")
@@ -132,13 +157,10 @@ def _plan_mcp_json(path: Path, mcp_url: str, *, remove: bool) -> FileChange | No
         after = json.dumps(updated_data, indent=2) + "\n" if updated_data else None
         return FileChange(path=path, before=before, after=after)
 
-    # Claude Code fills the token in from the variable, so no token is written into the folder.
-    entry = {
-        "type": "http",
-        "url": mcp_url.rstrip("/"),
-        "headers": {"Authorization": f"Bearer ${{{TOKEN_VARIABLE}:-}}"},
-    }
-    if servers.get(SERVER_NAME) == entry:
+    existing = servers.get(SERVER_NAME)
+    if merge and isinstance(existing, dict):
+        entry = {**existing, **entry}
+    if existing == entry:
         return None
     updated_data = {**data, "mcpServers": {**servers, SERVER_NAME: entry}}
     after = json.dumps(updated_data, indent=2) + "\n"
@@ -159,23 +181,37 @@ def _parse_mcp_json(path: Path, content: str | None) -> dict[str, object]:
     return parsed
 
 
-def _plan_agents_md(path: Path, project_key: str, *, remove: bool) -> FileChange | None:
+def _plan_codex(path: Path, url: str, *, remove: bool) -> FileChange | None:
     before = _read(path)
-    text = before or ""
-    newline = "\r\n" if "\r\n" in text else "\n"
-    _require_whole_section(path, text)
-    pattern = re.compile(
-        rf"(?:\r?\n)*{re.escape(SECTION_START)}.*?{re.escape(SECTION_END)}(?:\r?\n)?",
-        re.DOTALL,
+    others = _outside_section(path, before or "", TOML_START, TOML_END)
+    servers = _parse_toml(path, others).get("mcp_servers", {})
+    if not isinstance(servers, dict):
+        raise TypeError(f"{path} has an 'mcp_servers' that is not a table. Fix it and run again.")
+    if not remove and SERVER_NAME in servers:
+        raise ValueError(
+            f"{path} already sets up {SERVER_NAME} by hand. Remove that table and run again."
+        )
+    lines = (
+        TOML_START,
+        f"[mcp_servers.{SERVER_NAME}]",
+        f"url = {json.dumps(url)}",
+        f'bearer_token_env_var = "{TOKEN_VARIABLE}"',
+        TOML_END,
     )
-    if remove:
-        if SECTION_START not in text:
-            return None
-        cleaned = pattern.sub(newline, text)
-        if cleaned.strip():
-            return FileChange(path=path, before=before, after=cleaned.lstrip("\r\n"))
-        return FileChange(path=path, before=before, after=None)
+    change = _plan_section(path, before, (TOML_START, TOML_END), lines, remove=remove)
+    if change is not None and change.after is not None:
+        _parse_toml(path, change.after)
+    return change
 
+
+def _parse_toml(path: Path, content: str) -> dict[str, object]:
+    try:
+        return tomllib.loads(content)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{path} is not valid TOML ({error}). Fix it and run again.") from error
+
+
+def _plan_agents_md(path: Path, project_key: str, *, remove: bool) -> FileChange | None:
     lines = (
         SECTION_START,
         f"## Research Bridge ({project_key})",
@@ -185,9 +221,34 @@ def _plan_agents_md(path: Path, project_key: str, *, remove: bool) -> FileChange
         "person.",
         SECTION_END,
     )
+    return _plan_section(path, _read(path), (SECTION_START, SECTION_END), lines, remove=remove)
+
+
+def _plan_section(
+    path: Path,
+    before: str | None,
+    markers: tuple[str, str],
+    lines: tuple[str, ...],
+    *,
+    remove: bool,
+) -> FileChange | None:
+    """Add, renew or take out our marked section, keeping every other line."""
+    start, end = markers
+    text = before or ""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    _require_whole_section(path, text, start, end)
+    pattern = _section_pattern(start, end)
+    if remove:
+        if start not in text:
+            return None
+        cleaned = pattern.sub(newline, text)
+        if cleaned.strip():
+            return FileChange(path=path, before=before, after=cleaned.lstrip("\r\n"))
+        return FileChange(path=path, before=before, after=None)
+
     section = newline.join(lines) + newline
-    if SECTION_START in text:
-        separator = newline * 2 if text.index(SECTION_START) else ""
+    if start in text:
+        separator = newline * 2 if text.index(start) else ""
         replaced = pattern.sub(lambda _: separator + section, text)
         if replaced == text:
             return None
@@ -198,11 +259,21 @@ def _plan_agents_md(path: Path, project_key: str, *, remove: bool) -> FileChange
     return FileChange(path=path, before=before, after=prefix + section)
 
 
-def _require_whole_section(path: Path, text: str) -> None:
+def _section_pattern(start: str, end: str) -> re.Pattern[str]:
+    return re.compile(rf"(?:\r?\n)*{re.escape(start)}.*?{re.escape(end)}(?:\r?\n)?", re.DOTALL)
+
+
+def _outside_section(path: Path, text: str, start: str, end: str) -> str:
+    """Return the person's own lines, without our section."""
+    _require_whole_section(path, text, start, end)
+    return _section_pattern(start, end).sub("\n", text)
+
+
+def _require_whole_section(path: Path, text: str, start: str, end: str) -> None:
     """Refuse a damaged section, so that no text of the person is taken for ours."""
-    starts = text.count(SECTION_START)
-    ends = text.count(SECTION_END)
-    in_order = starts == 0 or text.find(SECTION_START) < text.find(SECTION_END)
+    starts = text.count(start)
+    ends = text.count(end)
+    in_order = starts == 0 or text.find(start) < text.find(end)
     if starts != ends or starts > 1 or not in_order:
         raise ValueError(
             f"{path} has a damaged Research Bridge section. Remove the lines that hold "

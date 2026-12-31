@@ -50,7 +50,11 @@ question, report progress, and send its work to Review. Only a person can mark a
   it again, and back to To do takes it from the agent.
 - Tasks of a part that is turned off, or of a deleted project, are not listed. An archived project
   takes no changes from agents.
-- `for_agent` is shown to agents but not enforced.
+- A task with `for_agent` can be taken only by that agent. With a token, the connection's name is
+  compared, so an agent cannot claim another name. Without one, the name it gives is compared.
+  Case and outer spaces do not matter.
+- `PATCH /api/tasks/{id}` with `{"for_agent": ...}` gives a waiting task to another agent, or to any
+  with `null`. The web app does not offer this yet.
 - A question pauses the task (`asking`) and appears on the home page. The agent receives newly
   answered questions in the `answers` field of its next call.
 - `report_result` moves the ticket to `review`. Agents have no tool to mark a ticket Done,

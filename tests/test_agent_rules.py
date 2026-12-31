@@ -2,6 +2,7 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
 from test_accounts import server_app, server_db, server_env, setup_code  # noqa: F401
@@ -355,3 +356,43 @@ def test_flagged_claims_are_ordered_by_age_and_withdrawn_ones_are_left_out(clien
     assert client.patch(f"/api/claims/{old['id']}", json=change).status_code == 200
     titles = [item["title"] for item in client.get("/api/home/decisions").json()]
     assert titles == ["New claim"]
+
+
+async def test_only_the_named_agent_can_take_a_task_kept_for_it(app, client):
+    work = Work(client, kind="engineering")
+    ticket = work.add()
+    task = client.post(
+        f"{work.path}/tasks", json={"ticket_id": ticket["id"], "for_agent": "Codex"}
+    ).json()[0]
+
+    async with app.state.mcp.mcp.session_manager.run(), mcp_session(app) as session:
+        other = {"task_id": task["id"], "agent": "Claude", "model": "m"}
+        refused = await session.call_tool("take_task", other)
+        assert refused.is_error
+        assert "for Codex" in refused.content[0].text
+        taken = await session.call_tool("take_task", {**other, "agent": "codex"})
+        assert not taken.is_error
+    assert client.patch(f"/api/tasks/{task['id']}", json={"for_agent": None}).status_code == 409
+
+
+async def test_with_a_token_the_connections_name_decides_not_the_given_name(app, client, clock):
+    work = Work(client, kind="engineering")
+    ticket = work.add()
+    task = client.post(
+        f"{work.path}/tasks", json={"ticket_id": ticket["id"], "for_agent": "Codex"}
+    ).json()[0]
+    expires = (clock.now + timedelta(days=1)).isoformat()
+    tokens = {
+        name: client.post(
+            "/api/agents/connections",
+            json={"name": name, "project_ids": [work.id], "expires_at": expires},
+        ).json()["token"]
+        for name in ("Claude", "Codex")
+    }
+    call = {"task_id": task["id"], "agent": "Codex", "model": "m"}
+
+    async with app.state.mcp.mcp.session_manager.run():
+        async with mcp_session(app, token=tokens["Claude"]) as session:
+            assert (await session.call_tool("take_task", call)).is_error
+        async with mcp_session(app, token=tokens["Codex"]) as session:
+            assert not (await session.call_tool("take_task", {**call, "agent": "any"})).is_error

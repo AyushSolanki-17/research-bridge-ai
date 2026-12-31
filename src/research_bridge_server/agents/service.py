@@ -332,6 +332,7 @@ class AgentService:
                 f"This task cannot be taken because it is currently '{row.state.value}' "
                 f"(held by {holder}). Pick a queued task instead."
             )
+        self._require_meant_for(row, agent_name)
         self._start_ticket(row.ticket_id)
         self._store.update_task(
             row.id,
@@ -371,6 +372,32 @@ class AgentService:
             "attempt_id": attempt.id,
             "answers": self._consume_answers(row.id),
         }
+
+    def _require_meant_for(self, row: AgentTaskRow, agent_name: str) -> None:
+        """Refuse a task that the person kept for another agent.
+
+        With a token the connection's name counts, because an agent cannot choose it. Without
+        one there is only the name that the agent gives.
+        """
+        if row.for_agent is None:
+            return
+        caller = agent_name
+        if self._connection_id is not None:
+            connection = self._store.find_connection(self._connection_id)
+            caller = connection.name if connection else ""
+        if caller.strip().casefold() != row.for_agent.strip().casefold():
+            raise TaskRefused(f"This task is for {row.for_agent}. Take another task.")
+
+    def change_for_agent(self, task_id: str, for_agent: str | None) -> AgentTask:
+        """Keep a waiting task for one agent, or open it to any."""
+        row = self._lock_task(task_id)
+        if row.state not in {TaskState.QUEUED, TaskState.SENT_BACK}:
+            raise TaskRefused(
+                f"Only a waiting task can be given to another agent. This one is "
+                f"'{row.state.value}'. Take it back first."
+            )
+        self._store.update_task(row.id, for_agent=(for_agent or "").strip() or None)
+        return self._hydrate(self._require_task(row.id))
 
     def _start_ticket(self, ticket_id: str) -> None:
         ticket = self._tickets.find(ticket_id).ticket

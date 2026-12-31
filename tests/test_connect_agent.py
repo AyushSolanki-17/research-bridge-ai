@@ -1,6 +1,7 @@
 """Tests for agent setup instructions, repo connector, and connection test route."""
 
 import json
+import tomllib
 from datetime import timedelta
 
 import httpx2
@@ -21,7 +22,7 @@ from research_bridge_server.agents.setup_text import (
     [
         ("claude-code", ".mcp.json", True),
         ("codex", "~/.codex/config.toml", True),
-        ("antigravity", ".agents/mcp_config.json", False),
+        ("antigravity", "~/.gemini/config/mcp_config.json", False),
         ("cursor", ".cursor/mcp.json", False),
     ],
 )
@@ -77,7 +78,7 @@ URL = "http://127.0.0.1:8000/mcp"
 def test_connect_empty_repo_twice_and_remove(tmp_path):
     url = "http://127.0.0.1:8000/mcp"
     changes = plan_repo_connect(tmp_path, "LDM", url)
-    assert len(changes) == 2
+    assert len(changes) == 5
     apply_changes(changes)
 
     mcp_data = json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))
@@ -91,10 +92,11 @@ def test_connect_empty_repo_twice_and_remove(tmp_path):
 
     # Removing deletes the files we created when nothing else is in them.
     removals = plan_repo_connect(tmp_path, "LDM", url, remove=True)
-    assert len(removals) == 2
+    assert len(removals) == 5
     apply_changes(removals)
     assert not (tmp_path / ".mcp.json").exists()
     assert not (tmp_path / "AGENTS.md").exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_connect_preserves_existing_settings_and_instructions(tmp_path):
@@ -152,4 +154,66 @@ def test_adding_and_removing_keeps_the_line_endings(tmp_path):
 def test_every_setup_sends_a_token(client):
     for agent in ("claude-code", "codex", "antigravity", "cursor"):
         setup = client.get("/api/agents/setup", params={"agent": agent}).json()
-        assert "Bearer YOUR_TOKEN" in setup["text"] or "bearer_token_env_var" in setup["text"]
+        text = setup["text"]
+        assert any(
+            sign in text
+            for sign in ("Bearer YOUR_TOKEN", "bearer_token_env_var", "env:RESEARCH_BRIDGE_AUTH")
+        )
+
+
+def test_every_tool_gets_a_project_file_and_none_holds_a_token(tmp_path):
+    apply_changes(plan_repo_connect(tmp_path, "LDM", URL))
+    codex = tomllib.loads((tmp_path / ".codex/config.toml").read_text())
+    assert codex["mcp_servers"]["research-bridge"] == {
+        "url": URL,
+        "bearer_token_env_var": "RESEARCH_BRIDGE_AUTH",
+    }
+    cursor = json.loads((tmp_path / ".cursor/mcp.json").read_text())["mcpServers"]
+    assert cursor["research-bridge"]["headers"]["Authorization"].endswith(
+        "${env:RESEARCH_BRIDGE_AUTH}"
+    )
+    antigravity = json.loads((tmp_path / ".agents/mcp_config.json").read_text())["mcpServers"]
+    assert antigravity["research-bridge"] == {"serverUrl": URL}
+
+
+def test_the_persons_own_settings_in_those_files_are_kept(tmp_path):
+    codex = tmp_path / ".codex/config.toml"
+    codex.parent.mkdir()
+    codex.write_text('model = "mine"\n')
+    antigravity = tmp_path / ".agents/mcp_config.json"
+    antigravity.parent.mkdir()
+    own = {"serverUrl": URL, "headers": {"Authorization": "Bearer added-by-hand"}}
+    antigravity.write_text(json.dumps({"mcpServers": {"research-bridge": own}}))
+
+    apply_changes(plan_repo_connect(tmp_path, "LDM", URL))
+    assert json.loads(antigravity.read_text())["mcpServers"]["research-bridge"] == own
+    assert plan_repo_connect(tmp_path, "LDM", URL) == []
+    apply_changes(plan_repo_connect(tmp_path, "LDM", URL, remove=True))
+    assert codex.read_text() == 'model = "mine"\n'
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['[mcp_servers.research-bridge]\nurl = "x"\n', "not = [valid\n", 'mcp_servers = "text"\n'],
+)
+def test_a_codex_file_that_cannot_be_added_to_stops_everything(tmp_path, content):
+    codex = tmp_path / ".codex/config.toml"
+    codex.parent.mkdir()
+    codex.write_text(content)
+    with pytest.raises((TypeError, ValueError), match=r"config\.toml"):
+        plan_repo_connect(tmp_path, "LDM", URL)
+    assert codex.read_text() == content
+    assert not (tmp_path / "AGENTS.md").exists()
+
+
+def test_a_task_kept_for_one_agent_is_refused_to_others_until_the_person_changes_it(client):
+    work = Work(client, kind="engineering")
+    ticket = work.add()
+    queued = client.post(
+        f"{work.path}/tasks", json={"ticket_id": ticket["id"], "for_agent": "Codex"}
+    ).json()
+    task = f"/api/tasks/{queued[0]['id']}"
+    assert client.patch(task, json={"for_agent": None}).json()["for_agent"] is None
+    assert client.patch(task, json={"for_agent": " Claude "}).json()["for_agent"] == "Claude"
+    assert client.patch(task, json={}).status_code == 422
+    assert client.patch("/api/tasks/nope", json={"for_agent": None}).status_code == 404
