@@ -8,6 +8,9 @@ from uuid import uuid4
 from sqlalchemy import Connection
 
 from research_bridge_server.accounts.person import Person
+from research_bridge_server.claims.errors import TargetUsedAsProof
+from research_bridge_server.claims.models import ProofKind
+from research_bridge_server.claims.store import is_used_as_proof
 from research_bridge_server.library.errors import (
     InvalidDoi,
     LibraryRecordChanged,
@@ -151,6 +154,10 @@ class LibraryService:
         if has_links(self._connection, self._organization_id, RecordKind.PAPER, paper_id):
             raise RecordHasLinks(
                 "This paper is linked to other records. Remove its links before deleting it."
+            )
+        if is_used_as_proof(self._connection, self._organization_id, ProofKind.PAPER, paper_id):
+            raise TargetUsedAsProof(
+                "This paper is used as proof for a claim. Remove the proof before deleting it."
             )
         if current.note_count > 0 and not with_notes:
             noun = "note" if current.note_count == 1 else "notes"

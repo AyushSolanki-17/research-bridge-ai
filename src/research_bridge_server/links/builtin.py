@@ -68,6 +68,16 @@ _experiments = Table(
     Column("state", Text),
 )
 
+_claims = Table(
+    "claims",
+    _metadata,
+    Column("id", Text),
+    Column("organization_id", Text),
+    Column("project_id", Text),
+    Column("text", Text),
+    Column("state", Text),
+)
+
 
 def _make_resolver(
     table: Table,
@@ -116,3 +126,4 @@ def register_builtin_kinds() -> None:
     register_kind(RecordKind.PAPER, _make_resolver(_papers, "title", None, "doi"))
     register_kind(RecordKind.TICKET, _make_resolver(_tickets, "title", "state"))
     register_kind(RecordKind.EXPERIMENT, _make_resolver(_experiments, "title", "state"))
+    register_kind(RecordKind.CLAIM, _make_resolver(_claims, "text", "state"))
