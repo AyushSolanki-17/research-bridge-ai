@@ -9,7 +9,10 @@ description = "Find papers and follow their citations"
 readme = "README.md"
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 requires-python = ">=3.13"
-dependencies = ["httpx>=0.28"]
+dependencies = [
+    "httpx>=0.28",
+    "mcp>=2.4.1",
+]
 
 [project.optional-dependencies]
 server = ["fastapi>=0.115", "uvicorn[standard]>=0.34"]

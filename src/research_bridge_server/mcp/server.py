@@ -1,0 +1,217 @@
+"""MCP server over Streamable HTTP at /mcp.
+
+Calls AgentService directly inside one database transaction per tool call, so MCP tools and web
+routes share every rule.
+"""
+
+from collections.abc import Callable
+from contextvars import ContextVar
+from datetime import UTC, datetime
+from typing import TypeVar
+
+from fastapi import FastAPI
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy import Engine
+from starlette.datastructures import Headers
+from starlette.types import Receive, Scope, Send
+
+from research_bridge_server.accounts.person import LOCAL_PERSON, Person, current_person
+from research_bridge_server.agents.errors import AgentUnauthorized
+from research_bridge_server.agents.models import AgentCaller, TaskState
+from research_bridge_server.agents.service import AgentService, authenticate_agent_token
+from research_bridge_server.database.connection import transaction
+from research_bridge_server.dependencies import current_time
+from research_bridge_server.error_answers import error_answer
+from research_bridge_server.errors import ProductError
+from research_bridge_server.settings import AppMode
+
+_current_caller: ContextVar[AgentCaller] = ContextVar("mcp_agent_caller")
+_ResultT = TypeVar("_ResultT")
+_Runner = Callable[[Callable[[AgentService], _ResultT]], _ResultT]
+
+
+class AgentMCPServer:
+    """Holds the MCPServer instance and its authenticated Streamable HTTP ASGI app."""
+
+    def __init__(self, app: FastAPI, mode: AppMode) -> None:
+        self._app = app
+        self._mode = mode
+        self._mcp = MCPServer(
+            name="research-bridge",
+            instructions=(
+                "Take a queued task with take_task, read it with read_task, report progress or "
+                "ask questions, and finish with report_result. Only a person can mark work Done."
+            ),
+        )
+        _register_tools(self._mcp, self._run)
+        self._http_app = self._mcp.streamable_http_app(
+            streamable_http_path="/",
+            stateless_http=True,
+            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        )
+
+    @property
+    def mcp(self) -> MCPServer:
+        """The underlying MCPServer, whose session_manager runs in the app lifespan."""
+        return self._mcp
+
+    def _now(self) -> datetime:
+        override = self._app.dependency_overrides.get(current_time)
+        if override is not None:
+            value: datetime = override()
+            return value
+        return datetime.now(UTC)
+
+    def _engine(self) -> Engine:
+        engine: Engine = self._app.state.engine
+        return engine
+
+    def _default_person(self) -> Person:
+        override = self._app.dependency_overrides.get(current_person)
+        if override is not None:
+            value: Person = override()
+            return value
+        return LOCAL_PERSON
+
+    def _run(self, action: Callable[[AgentService], _ResultT]) -> _ResultT:
+        caller = _current_caller.get()
+        now = self._now()
+        try:
+            with transaction(self._engine()) as connection:
+                service = AgentService(
+                    connection,
+                    caller.person,
+                    now,
+                    allowed_project_ids=caller.allowed_project_ids,
+                    connection_id=caller.connection_id,
+                )
+                return action(service)
+        except ProductError as error:
+            raise ToolError(str(error)) from error
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Authenticate the caller and dispatch one Streamable HTTP request."""
+        if scope["type"] != "http":
+            await self._http_app(scope, receive, send)
+            return
+
+        headers = Headers(scope=scope)
+        auth_header = headers.get("authorization", "")
+        token = _extract_bearer(auth_header)
+
+        try:
+            caller = self._resolve_caller(token)
+        except AgentUnauthorized as error:
+            await error_answer(401, str(error))(scope, receive, send)
+            return
+
+        reset_token = _current_caller.set(caller)
+        sub_scope = dict(scope)
+        sub_scope["path"] = "/"
+        sub_scope["raw_path"] = b"/"
+        try:
+            await self._http_app(sub_scope, receive, send)
+        finally:
+            _current_caller.reset(reset_token)
+
+    def _resolve_caller(self, token: str | None) -> AgentCaller:
+        if token is not None:
+            with transaction(self._engine()) as connection:
+                return authenticate_agent_token(connection, token, self._now())
+        if self._mode is AppMode.SERVER:
+            raise AgentUnauthorized("An agent token is required to call /mcp in server mode.")
+        return AgentCaller(person=self._default_person())
+
+
+def _extract_bearer(header: str) -> str | None:
+    if not header:
+        return None
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "bearer":
+        return ""
+    return value.strip()
+
+
+def _register_tools(
+    mcp: MCPServer, run: Callable[[Callable[[AgentService], object]], object]
+) -> None:
+    _register_read_tools(mcp, run)
+    _register_write_tools(mcp, run)
+
+
+def _register_read_tools(
+    mcp: MCPServer, run: Callable[[Callable[[AgentService], object]], object]
+) -> None:
+    @mcp.tool()
+    def list_tasks(project_id: str | None = None, state: str | None = None) -> dict[str, object]:
+        """List tasks visible to this agent, optionally filtered by project or state."""
+        parsed_state = _parse_state(state)
+
+        def action(service: AgentService) -> dict[str, object]:
+            tasks = service.list_queue(project_id=project_id, state=parsed_state)
+            return {
+                "tasks": [
+                    {
+                        "id": task.id,
+                        "ticket_key": task.ticket.key,
+                        "title": task.ticket.title,
+                        "project_id": task.ticket.project_id,
+                        "state": task.state.value,
+                        "priority": task.ticket.priority,
+                        "for_agent": task.for_agent,
+                        "agent": task.agent,
+                        "model": task.model,
+                    }
+                    for task in tasks
+                ]
+            }
+
+        return run(action)  # type: ignore[return-value]
+
+    @mcp.tool()
+    def read_task(task_id: str) -> dict[str, object]:
+        """Read only what this task needs: goal, checks, reason, repository, and latest comment."""
+        return run(lambda service: service.read_task(task_id))  # type: ignore[return-value]
+
+
+def _register_write_tools(
+    mcp: MCPServer, run: Callable[[Callable[[AgentService], object]], object]
+) -> None:
+    @mcp.tool()
+    def take_task(task_id: str, agent: str, model: str, computer: str = "") -> dict[str, object]:
+        """Take a queued task. Requires your agent name and exact model."""
+        return run(  # type: ignore[return-value]
+            lambda service: service.take_task(task_id, agent=agent, model=model, computer=computer)
+        )
+
+    @mcp.tool()
+    def add_progress(task_id: str, note: str) -> dict[str, object]:
+        """Add a short progress note to a task you hold."""
+        return run(lambda service: service.add_progress(task_id, note))  # type: ignore[return-value]
+
+    @mcp.tool()
+    def ask_question(task_id: str, question: str) -> dict[str, object]:
+        """Pause your task with a question. Their answer arrives on your next call."""
+        return run(lambda service: service.ask_question(task_id, question))  # type: ignore[return-value]
+
+    @mcp.tool()
+    def report_result(task_id: str, summary: str) -> dict[str, object]:
+        """Report your work and move the ticket to Review. Only a person can mark it Done."""
+        return run(lambda service: service.report_result(task_id, summary))  # type: ignore[return-value]
+
+    @mcp.tool()
+    def give_back_task(task_id: str, reason: str = "") -> dict[str, object]:
+        """Return a task you hold back to the queue."""
+        return run(lambda service: service.give_back_task(task_id, reason))  # type: ignore[return-value]
+
+
+def _parse_state(raw: str | None) -> TaskState | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return TaskState(raw.strip())
+    except ValueError as error:
+        allowed = ", ".join(item.value for item in TaskState)
+        raise ToolError(f"Unknown task state '{raw}'. Use one of: {allowed}.") from error

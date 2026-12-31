@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 
+from research_bridge_server.agents.models import OpenQuestionNotice
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.tickets.history import RecentChange
@@ -19,6 +20,7 @@ class ItemKind(StrEnum):
     """Why an item is shown."""
 
     REVIEW = "review"
+    QUESTION = "question"
     BLOCKED = "blocked"
     MILESTONE = "milestone"
     CHANGE = "change"
@@ -49,10 +51,17 @@ class Home:
 class HomeService:
     """The home page of one person."""
 
-    def __init__(self, projects: ProjectService, tickets: TicketService, today: date) -> None:
+    def __init__(
+        self,
+        projects: ProjectService,
+        tickets: TicketService,
+        today: date,
+        agent_questions: Sequence[OpenQuestionNotice] = (),
+    ) -> None:
         self._projects = projects
         self._tickets = tickets
         self._today = today
+        self._agent_questions = agent_questions
 
     def show(self) -> Home:
         """Return what waits for the person, across every project. The oldest comes first."""
@@ -62,13 +71,20 @@ class HomeService:
         in_review.sort(key=lambda notice: notice.state_since)
         blocked = [(notice.block, notice) for notice in notices if notice.block]
         blocked.sort(key=lambda entry: entry[0].since)
+        needs_decision = [
+            _ticket_item(
+                ItemKind.REVIEW, projects, notice, "Ready for your review", notice.state_since
+            )
+            for notice in in_review
+        ]
+        needs_decision.extend(
+            _question_item(projects, question)
+            for question in self._agent_questions
+            if question.project_id in projects
+        )
+        needs_decision.sort(key=lambda item: item.date)
         return Home(
-            needs_decision=[
-                _ticket_item(
-                    ItemKind.REVIEW, projects, notice, "Ready for your review", notice.state_since
-                )
-                for notice in in_review
-            ],
+            needs_decision=needs_decision,
             blocked=[
                 _ticket_item(ItemKind.BLOCKED, projects, notice, block.note, block.since)
                 for block, notice in blocked
@@ -113,3 +129,11 @@ def _ticket_item(
     project = projects[ticket.project_id]
     title = f"{project.short_name}-{ticket.number} {ticket.title}"
     return HomeItem(kind, project, title, text, since, ticket.id)
+
+
+def _question_item(projects: Mapping[str, Project], question: OpenQuestionNotice) -> HomeItem:
+    project = projects[question.project_id]
+    title = f"{project.short_name}-{question.ticket_number} {question.ticket_title}"
+    return HomeItem(
+        ItemKind.QUESTION, project, title, question.question, question.asked_at, question.ticket_id
+    )

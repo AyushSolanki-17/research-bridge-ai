@@ -6,6 +6,7 @@ from datetime import date, datetime
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from research_bridge_server.agents.routes import Agents
 from research_bridge_server.dependencies import CurrentTime
 from research_bridge_server.home.service import HomeItem, HomeService, ItemKind
 from research_bridge_server.projects.routes import Projects
@@ -43,9 +44,10 @@ class HomeAnswer(BaseModel):
 
 
 @router.get("")
-def show_home(projects: Projects, tickets: Tickets, now: CurrentTime) -> HomeAnswer:
+def show_home(projects: Projects, tickets: Tickets, agents: Agents, now: CurrentTime) -> HomeAnswer:
     """What needs a decision, is blocked, is due, and changed last."""
-    home = HomeService(projects, tickets, now.date()).show()
+    questions = agents.list_open_question_notices()
+    home = HomeService(projects, tickets, now.date(), agent_questions=questions).show()
     return HomeAnswer(
         needs_decision=_answers(home.needs_decision),
         blocked=_answers(home.blocked),

@@ -1,0 +1,207 @@
+"""Request and response schemas for the agent queue API."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from research_bridge_server.agents.models import (
+    AgentAttempt,
+    AgentConnection,
+    AgentQuestion,
+    AgentTask,
+    AttemptStatus,
+    TaskState,
+    TaskTicketSummary,
+)
+
+
+class CreateConnectionBody(BaseModel):
+    """Input to create a new agent connection token."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    project_ids: list[str] = Field(min_length=1)
+    expires_at: datetime
+
+
+class ConnectionAnswer(BaseModel):
+    """An agent connection without its secret token."""
+
+    id: str
+    name: str
+    project_ids: list[str]
+    expires_at: datetime
+    revoked_at: datetime | None
+    last_seen_at: datetime | None
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, item: AgentConnection) -> "ConnectionAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=item.id,
+            name=item.name,
+            project_ids=list(item.project_ids),
+            expires_at=item.expires_at,
+            revoked_at=item.revoked_at,
+            last_seen_at=item.last_seen_at,
+            created_at=item.created_at,
+        )
+
+
+class CreatedConnectionAnswer(ConnectionAnswer):
+    """Returned once when a connection is created; includes the bearer token."""
+
+    token: str
+
+
+class CreateTasksBody(BaseModel):
+    """Input to queue one ticket or every todo ticket in a sprint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ticket_id: str | None = None
+    sprint_id: str | None = None
+    repository: str = Field(default="", max_length=500)
+    branch: str = Field(default="", max_length=200)
+    for_agent: str | None = Field(default=None, max_length=200)
+    attachments: list[str] = Field(default_factory=list)
+    limits: dict[str, object] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_ticket_or_sprint(self) -> "CreateTasksBody":
+        """Require exactly one of ticket_id or sprint_id."""
+        if bool(self.ticket_id) == bool(self.sprint_id):
+            raise ValueError("Provide either ticket_id or sprint_id, not both.")
+        return self
+
+
+class AnswerQuestionBody(BaseModel):
+    """Input to answer an agent's question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(min_length=1, max_length=10_000)
+
+
+class TaskTicketAnswer(BaseModel):
+    """Ticket summary inside a task response."""
+
+    id: str
+    project_id: str
+    project_short_name: str
+    project_name: str
+    number: int
+    key: str
+    title: str
+    state: str
+    priority: str
+
+    @classmethod
+    def from_model(cls, item: TaskTicketSummary) -> "TaskTicketAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=item.id,
+            project_id=item.project_id,
+            project_short_name=item.project_short_name,
+            project_name=item.project_name,
+            number=item.number,
+            key=item.key,
+            title=item.title,
+            state=item.state,
+            priority=item.priority,
+        )
+
+
+class QuestionAnswer(BaseModel):
+    """One question on a task."""
+
+    id: str
+    question: str
+    answer: str | None
+    answered_by: str | None
+    answered_at: datetime | None
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, item: AgentQuestion) -> "QuestionAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=item.id,
+            question=item.question,
+            answer=item.answer,
+            answered_by=item.answered_by,
+            answered_at=item.answered_at,
+            created_at=item.created_at,
+        )
+
+
+class AttemptAnswer(BaseModel):
+    """One attempt on a task."""
+
+    id: str
+    agent: str
+    model: str
+    computer: str
+    branch: str
+    started_at: datetime
+    ended_at: datetime | None
+    summary: str
+    status: AttemptStatus
+
+    @classmethod
+    def from_model(cls, item: AgentAttempt) -> "AttemptAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=item.id,
+            agent=item.agent_name,
+            model=item.agent_model,
+            computer=item.agent_computer,
+            branch=item.branch,
+            started_at=item.started_at,
+            ended_at=item.ended_at,
+            summary=item.summary,
+            status=item.status,
+        )
+
+
+class TaskAnswer(BaseModel):
+    """Public shape of a task in the queue."""
+
+    id: str
+    ticket: TaskTicketAnswer
+    state: TaskState
+    repository: str
+    branch: str
+    for_agent: str | None
+    attachments: list[str]
+    limits: dict[str, object]
+    agent: str | None
+    model: str | None
+    computer: str | None
+    last_word: str
+    last_seen_at: datetime | None
+    questions: list[QuestionAnswer]
+    attempts: list[AttemptAnswer]
+
+    @classmethod
+    def from_model(cls, task: AgentTask) -> "TaskAnswer":
+        """Build from a domain model."""
+        return cls(
+            id=task.id,
+            ticket=TaskTicketAnswer.from_model(task.ticket),
+            state=task.state,
+            repository=task.repository,
+            branch=task.branch,
+            for_agent=task.for_agent,
+            attachments=list(task.attachments),
+            limits=task.limits,
+            agent=task.agent,
+            model=task.model,
+            computer=task.computer,
+            last_word=task.last_word,
+            last_seen_at=task.last_seen_at,
+            questions=[QuestionAnswer.from_model(q) for q in task.questions],
+            attempts=[AttemptAnswer.from_model(a) for a in task.attempts],
+        )

@@ -1,0 +1,93 @@
+"""Web routes for managing the agent queue, connections, and questions."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Response, status
+
+from research_bridge_server.agents.inputs import (
+    AnswerQuestionBody,
+    ConnectionAnswer,
+    CreateConnectionBody,
+    CreatedConnectionAnswer,
+    CreateTasksBody,
+    TaskAnswer,
+)
+from research_bridge_server.agents.models import TaskState
+from research_bridge_server.agents.service import AgentService, NewTaskOptions
+from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+
+router = APIRouter(prefix="/api", tags=["agents"])
+
+
+def _agents(
+    connection: RequestTransaction,
+    person: CurrentPerson,
+    now: CurrentTime,
+) -> AgentService:
+    return AgentService(connection, person, now)
+
+
+Agents = Annotated[AgentService, Depends(_agents)]
+
+
+@router.get("/agents/queue")
+def list_queue(
+    agents: Agents, project_id: str | None = None, state: TaskState | None = None
+) -> list[TaskAnswer]:
+    """List queued, active, and finished agent tasks."""
+    return [TaskAnswer.from_model(t) for t in agents.list_queue(project_id=project_id, state=state)]
+
+
+@router.post("/projects/{project_id}/tasks", status_code=status.HTTP_201_CREATED)
+def create_tasks(project_id: str, body: CreateTasksBody, agents: Agents) -> list[TaskAnswer]:
+    """Queue one ticket or every todo ticket in a sprint for agents."""
+    opts = NewTaskOptions(
+        repository=body.repository,
+        branch=body.branch,
+        for_agent=body.for_agent,
+        attachments=tuple(body.attachments),
+        limits=body.limits,
+    )
+    created = agents.create_tasks(
+        project_id, ticket_id=body.ticket_id, sprint_id=body.sprint_id, options=opts
+    )
+    return [TaskAnswer.from_model(task) for task in created]
+
+
+@router.get("/tasks/{task_id}")
+def get_task(task_id: str, agents: Agents) -> TaskAnswer:
+    """Return one task with its ticket, questions, and attempts."""
+    return TaskAnswer.from_model(agents.get_task(task_id))
+
+
+@router.post("/tasks/{task_id}/take-back")
+def take_back_task(task_id: str, agents: Agents) -> TaskAnswer:
+    """Return an active task to the queue."""
+    return TaskAnswer.from_model(agents.take_back_task(task_id))
+
+
+@router.post("/agent-questions/{question_id}/answer")
+def answer_question(question_id: str, body: AnswerQuestionBody, agents: Agents) -> TaskAnswer:
+    """Answer an agent's question so it can continue."""
+    return TaskAnswer.from_model(agents.answer_question(question_id, body.answer))
+
+
+@router.get("/agents/connections")
+def list_connections(agents: Agents) -> list[ConnectionAnswer]:
+    """List all agent connections for this organization."""
+    return [ConnectionAnswer.from_model(item) for item in agents.list_connections()]
+
+
+@router.post("/agents/connections", status_code=status.HTTP_201_CREATED)
+def create_connection(body: CreateConnectionBody, agents: Agents) -> CreatedConnectionAnswer:
+    """Create a new agent connection token. The token is returned only once."""
+    item, token = agents.create_connection(body.name, body.project_ids, body.expires_at)
+    base = ConnectionAnswer.from_model(item)
+    return CreatedConnectionAnswer(**base.model_dump(), token=token)
+
+
+@router.delete("/agents/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_connection(connection_id: str, agents: Agents) -> Response:
+    """Revoke an agent connection token."""
+    agents.revoke_connection(connection_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
