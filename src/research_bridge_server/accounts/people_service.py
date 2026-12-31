@@ -1,7 +1,7 @@
 """People management, roles and one-time 7-day invitation links."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -141,22 +141,41 @@ class PeopleService:
             raise RefusedByRule("That invitation link has expired.")
         return record
 
+    def _bring_back(
+        self, removed: AccountRecord, invitation: InvitationRecord, password: str
+    ) -> AccountRecord:
+        """Use the same record again, so the history of their work stays theirs."""
+        self._store.restore_person(
+            removed.id,
+            name=invitation.name,
+            password_hash=hash_password(password),
+            role=invitation.role,
+            now=self._now,
+        )
+        # A reset link from before the removal must not open the account again.
+        self._store.end_password_resets(removed.id, self._now)
+        return replace(removed, name=invitation.name, role=invitation.role, removed_at=None)
+
     def accept_invitation(self, token: str, *, email: str, password: str) -> SignInResult:
         """Create an account from a valid invitation and issue a session."""
         self._store.lock_accounts()
         invitation = self.open_invitation(token)
         normalized_email = normalize_email(email)
-        if self._store.email_exists(normalized_email):
+        removed = self._store.find_removed_person(invitation.organization_id, normalized_email)
+        if removed is None and self._store.email_exists(normalized_email):
             raise RefusedByRule("An account already uses that email address.")
         check_password_length(password)
-        account = self._store.create_person(
-            organization_id=invitation.organization_id,
-            name=invitation.name,
-            email=normalized_email,
-            password_hash=hash_password(password),
-            role=invitation.role,
-            now=self._now,
-        )
+        if removed is None:
+            account = self._store.create_person(
+                organization_id=invitation.organization_id,
+                name=invitation.name,
+                email=normalized_email,
+                password_hash=hash_password(password),
+                role=invitation.role,
+                now=self._now,
+            )
+        else:
+            account = self._bring_back(removed, invitation, password)
         self._store.mark_invitation_used(invitation.id, self._now)
         session_token = new_token()
         self._store.create_session(

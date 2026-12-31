@@ -28,7 +28,7 @@ from research_bridge_server.errors import (
     Unauthorized,
 )
 
-LOGIN_MAX_FAILURES = 10
+LOGIN_MAX_FAILURES = 7
 LOGIN_WINDOW = timedelta(minutes=15)
 RESET_LIFETIME = timedelta(minutes=30)
 MAX_EMAIL_LENGTH = 254
@@ -116,14 +116,7 @@ class AccountsService:
         """Check email and password with rate limits and issue a fresh session."""
         normalized_email = email.strip().lower()
         email_key = hash_token(normalized_email)
-        since = self._now - LOGIN_WINDOW
-        # Otherwise guesses sent together would all be counted before any of them failed.
-        self._store.lock_accounts()
-        ip_failures, email_failures = self._store.count_recent_failures(client_ip, email_key, since)
-        if ip_failures >= LOGIN_MAX_FAILURES or email_failures >= LOGIN_MAX_FAILURES:
-            raise TooManyAttempts(
-                "Too many failed sign-in attempts. Wait 15 minutes and try again."
-            )
+        self._refuse_after_too_many_guesses(client_ip, email_key)
         account = self._store.find_person_by_email(normalized_email)
         if account is None:
             verify_dummy_password(password)
@@ -148,13 +141,22 @@ class AccountsService:
         *,
         person_id: str,
         current_session_id: str | None,
+        client_ip: str,
         old_password: str,
         new_password: str,
     ) -> None:
-        """Verify the old password, save the new one, and end all other sessions."""
-        self._store.lock_accounts()
+        """Verify the old password, save the new one, and end all other sessions.
+
+        A wrong old password counts as a failed sign-in, so save the transaction when this
+        raises Unauthorized.
+        """
         account = self._store.find_person_by_id(person_id)
-        if account is None or not verify_password(account.password_hash, old_password):
+        if account is None:
+            raise Unauthorized("Sign in to continue.")
+        email_key = hash_token(account.email)
+        self._refuse_after_too_many_guesses(client_ip, email_key)
+        if not verify_password(account.password_hash, old_password):
+            self._store.record_failure(client_ip, email_key, self._now)
             raise Unauthorized("That current password is not right.")
         check_password_length(new_password)
         self._store.update_password_hash(account.id, hash_password(new_password))
@@ -203,6 +205,14 @@ class AccountsService:
         self._store.update_password_hash(reset.person_id, hash_password(new_password))
         self._store.end_password_resets(reset.person_id, self._now)
         self._store.delete_all_sessions(reset.person_id)
+
+    def _refuse_after_too_many_guesses(self, client_ip: str, email_key: str) -> None:
+        # Otherwise guesses sent together would all be counted before any of them failed.
+        self._store.lock_accounts()
+        since = self._now - LOGIN_WINDOW
+        failures = self._store.count_recent_failures(client_ip, email_key, since)
+        if max(failures) >= LOGIN_MAX_FAILURES:
+            raise TooManyAttempts("Too many wrong passwords. Wait 15 minutes and try again.")
 
     def _issue_session(self, person_id: str) -> str:
         token = new_token()

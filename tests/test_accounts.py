@@ -184,18 +184,18 @@ def test_sign_in_rate_limits_by_ip_and_by_account(server_app, setup_code, clock)
     setup_client = TestClient(server_app, base_url=PUBLIC_URL, client=("203.0.113.1", 1))
     _setup_owner(setup_client, setup_code)
 
-    # 10 failures for the same IP across different emails -> 429
+    # 7 failures for the same IP across different emails -> 429
     ip_client = TestClient(server_app, base_url=PUBLIC_URL, client=("198.51.100.55", 1))
-    for i in range(10):
+    for i in range(7):
         r = ip_client.post("/api/session", json={"email": f"u{i}@lab.example", "password": "bad"})
         assert r.status_code == 401
     limited_ip = ip_client.post(
         "/api/session", json={"email": "ada@lab.example", "password": PASSWORD}
     )
-    _assert_error(limited_ip, 429, "Too many failed")
+    _assert_error(limited_ip, 429, "Too many wrong passwords")
 
-    # 10 failures for the same account across different IPs -> 429
-    for i in range(10):
+    # 7 failures for the same account across different IPs -> 429
+    for i in range(7):
         other = TestClient(server_app, base_url=PUBLIC_URL, client=(f"198.51.101.{i + 1}", 1))
         r = other.post("/api/session", json={"email": "ada@lab.example", "password": "bad"})
         assert r.status_code == 401
@@ -203,7 +203,7 @@ def test_sign_in_rate_limits_by_ip_and_by_account(server_app, setup_code, clock)
     limited_account = fresh_ip.post(
         "/api/session", json={"email": "ada@lab.example", "password": PASSWORD}
     )
-    _assert_error(limited_account, 429, "Too many failed")
+    _assert_error(limited_account, 429, "Too many wrong passwords")
 
     # After 15 minutes the window clears.
     clock.now += timedelta(minutes=16)

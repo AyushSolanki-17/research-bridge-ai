@@ -99,11 +99,11 @@ PUBLIC_URL=https://lab.example.org make check-connection
 - With a `localhost` `PUBLIC_URL` the server listens on this computer only.
 - Invitation and reset links are written to the log as `[hidden]`.
 - Removing an owner, or making them a member, cancels the invitations they made.
-- A removed person's email address cannot be invited again.
+- Inviting a removed person again, and accepting with their old email address, brings back their account and history with the new name, role and password.
 - There are no sign-in screens yet; these are API routes.
 - Passwords are hashed with Argon2id (12 to 200 characters, no special characters required).
 - Sessions are 32 random bytes stored as SHA-256 hashes, with `HttpOnly`, `SameSite=Lax` and `Secure` (except on localhost). They expire after 30 days or 7 days idle.
-- Ten failed sign-in attempts within 15 minutes from one IP address or for one account return 429.
+- Seven wrong passwords within 15 minutes from one IP address or for one account return 429. This counts sign-in and the current password when changing it.
 - Forgotten password: run `make reset-password email=you@example.org` on the server to print a one-time 30-minute reset link. The app sends no email.
 - Roles are `owner` and `member`. Only owners manage people, invitations and see email addresses. The last owner cannot be demoted or removed (409).
 - Invitations are one-time 7-day links stored only as SHA-256 hashes.

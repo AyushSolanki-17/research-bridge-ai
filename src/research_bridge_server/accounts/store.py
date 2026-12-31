@@ -269,6 +269,32 @@ class AccountsStore:
         ).first()
         return row is not None
 
+    def find_removed_person(self, organization_id: str, email: str) -> AccountRecord | None:
+        """Find a removed person of one organization by email address."""
+        row = self._connection.execute(
+            select(people_table)
+            .where(people_table.c.organization_id == organization_id)
+            .where(people_table.c.email == email)
+            .where(people_table.c.removed_at.is_not(None))
+        ).first()
+        return None if row is None else _to_account(row)
+
+    def restore_person(
+        self, person_id: str, *, name: str, password_hash: str, role: str, now: datetime
+    ) -> None:
+        """Let a removed person back in with what they were invited with now."""
+        self._connection.execute(
+            update(people_table)
+            .where(people_table.c.id == person_id)
+            .values(
+                name=name,
+                password_hash=password_hash,
+                role=role,
+                removed_at=None,
+                last_seen_at=now,
+            )
+        )
+
     def create_person(
         self,
         *,

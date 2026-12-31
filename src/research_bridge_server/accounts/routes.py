@@ -120,6 +120,10 @@ def _require_server_accounts(request: Request) -> PasswordAccounts:
     return accounts
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 @router.get("/session")
 def get_session(
     request: Request,
@@ -169,7 +173,7 @@ def sign_in(
 ) -> SessionAnswer:
     """Sign in with email and password and receive a fresh session cookie."""
     accounts = _require_server_accounts(request)
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _client_ip(request)
     old_token = request.cookies.get(SESSION_COOKIE)
     failure: Unauthorized | None = None
     # Failures must commit even though the route answers 401.
@@ -212,18 +216,25 @@ def change_password(
     body: PasswordChangeInput,
     request: Request,
     person: CurrentPerson,
-    transaction: RequestTransaction,
-    service: Service,
+    now: CurrentTime,
 ) -> None:
     """Change the signed-in person's password and end all other sessions."""
     accounts = _require_server_accounts(request)
-    current_id = accounts.current_session_id(request, transaction)
-    service.change_password(
-        person_id=person.id,
-        current_session_id=current_id,
-        old_password=body.old,
-        new_password=body.new,
-    )
+    failure: Unauthorized | None = None
+    # A wrong password must be counted even though the route answers 401.
+    with transaction(request.app.state.engine) as connection:
+        try:
+            AccountsService(connection, now).change_password(
+                person_id=person.id,
+                current_session_id=accounts.current_session_id(request, connection),
+                client_ip=_client_ip(request),
+                old_password=body.old,
+                new_password=body.new,
+            )
+        except Unauthorized as caught:
+            failure = caught
+    if failure is not None:
+        raise failure
 
 
 @router.get("/me/sessions")

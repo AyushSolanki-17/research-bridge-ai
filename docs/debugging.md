@@ -42,7 +42,7 @@ The server writes no log lines of its own, and errors have no request ID.
 |---|---|---|
 | `APP_MODE must be 'personal' or 'server'` | The server was started directly | Use `make start`, or see [server mode](features/server-mode.md) |
 | 401 for every request | Server mode, and no one is signed in | Sign in, or use `make start` |
-| 429 at sign-in | Ten failed tries in 15 minutes | Wait |
+| 429 at sign-in or password change | Seven wrong passwords in 15 minutes | Wait |
 | `address already in use` | Another server runs on port 8000 | Find it with `lsof -nP -iTCP:8000` |
 | 403 for every request | The address is not `localhost` or `127.0.0.1` | Open the app at one of those |
 | `Cannot connect to the Docker daemon` | Docker is not running | Start Docker |

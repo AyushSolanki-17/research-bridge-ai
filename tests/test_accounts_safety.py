@@ -53,10 +53,10 @@ def owner(server_app, setup_code) -> TestClient:  # noqa: F811
     return client
 
 
-def test_guesses_sent_together_still_stop_at_ten(server_app, owner):  # noqa: F811
+def test_guesses_sent_together_still_stop_at_seven(server_app, owner):  # noqa: F811
     guess = {"email": "ada@lab.example", "password": "a wrong password"}
     calls = [lambda n=n: _client(server_app, n).post("/api/session", json=guess) for n in range(24)]
-    assert _at_once(calls) == [401] * 10 + [429] * 14
+    assert _at_once(calls) == [401] * 7 + [429] * 17
 
 
 def test_setup_sent_twice_together_makes_one_owner(server_app, setup_code):  # noqa: F811
@@ -255,3 +255,26 @@ def test_signing_in_again_ends_the_session_the_browser_had(server_app, owner):  
     thief = _client(server_app, 9)
     thief.headers["Cookie"] = f"rb_session={old}"
     assert thief.get("/api/projects").status_code == 401
+
+
+def test_wrong_current_passwords_are_limited_to_seven(owner):
+    wrong = {"old": "a wrong password", "new": NEW_PASSWORD}
+    for _ in range(7):
+        assert owner.post("/api/me/password", json=wrong).status_code == 401
+    right = {"old": PASSWORD, "new": NEW_PASSWORD}
+    assert owner.post("/api/me/password", json=right).status_code == 429
+
+
+def test_inviting_a_removed_person_brings_them_back(server_app, owner):  # noqa: F811
+    person_id, _ = _invite_and_accept(owner, server_app, "Grace", "grace@lab.example", "owner")
+    assert owner.delete(f"/api/people/{person_id}").status_code == 204
+
+    back_id, back = _invite_and_accept(owner, server_app, "Grace H", "grace@lab.example")
+
+    assert back_id == person_id
+    assert back.get("/api/session").json()["person"] == {
+        "id": person_id,
+        "name": "Grace H",
+        "role": "member",
+    }
+    assert len(owner.get("/api/people").json()) == 2
