@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as UrlPath
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -58,7 +58,11 @@ async def openalex_error(_request: Request, error: OpenAlexError) -> JSONRespons
     return JSONResponse({"detail": str(error)}, error.status)
 
 
-@app.get("/api/search")
+router = APIRouter(prefix="/api", tags=["papers"])
+"""The paper routes. The workspace server includes them too."""
+
+
+@router.get("/search")
 async def search(
     papers: Papers, q: Annotated[str, Query(min_length=2, max_length=300)]
 ) -> PaperList:
@@ -66,19 +70,19 @@ async def search(
     return await papers.search(q)
 
 
-@app.get("/api/papers/{paper_id}")
+@router.get("/papers/{paper_id}")
 async def paper(papers: Papers, paper_id: PaperId) -> Paper:
     """Return the details of one paper."""
     return await papers.paper(paper_id)
 
 
-@app.get("/api/papers/{paper_id}/references")
+@router.get("/papers/{paper_id}/references")
 async def references(papers: Papers, paper_id: PaperId) -> PaperList:
     """List the papers this one cites."""
     return await papers.references(paper_id)
 
 
-@app.get("/api/papers/{paper_id}/citations")
+@router.get("/papers/{paper_id}/citations")
 async def citations(
     papers: Papers, paper_id: PaperId, page: Annotated[int, Query(ge=1, le=200)] = 1
 ) -> PaperList:
@@ -86,7 +90,7 @@ async def citations(
     return await papers.citations(paper_id, page)
 
 
-@app.get("/api/papers/{paper_id}/map")
+@router.get("/papers/{paper_id}/map")
 async def paper_map(
     papers: Papers,
     paper_id: PaperId,
@@ -96,6 +100,9 @@ async def paper_map(
 ) -> CitationMap:
     """Follow citations from this paper and return the papers and links found."""
     return await citation_map(papers, paper_id, direction, steps, limit)
+
+
+app.include_router(router)
 
 
 @app.get("/{path:path}", include_in_schema=False)

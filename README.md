@@ -44,7 +44,7 @@ OpenAlex works without a key, but its daily allowance is small and it sometimes 
 | `GET /api/papers/{id}/citations?page=` | The papers that cite it, 50 per page |
 | `GET /api/papers/{id}/map?direction=&steps=&limit=` | The papers and links up to 3 steps away |
 
-To serve the web app from the same server, set `WEB_DIR` to its built `dist` folder.
+The web app runs on its own server and passes `/api` requests here. To serve a static web build from this server instead, set `WEB_DIR` to its folder.
 
 ## Use as a library
 
@@ -89,6 +89,10 @@ make check    # lint, format, types and tests
 ## Learn more
 
 [How it works](docs/README.md) · [Architecture](docs/architecture.md) · [Plan](docs/plan.md) · [Instructions for coding agents](AGENTS.md)
+
+## Workspace
+
+`make workspace` also serves projects, tickets and sprints, kept in a local PostgreSQL database. It is for one person on their own computer and has no sign-in. See [the workspace](docs/features/personal-mode.md).
 
 ## License
 

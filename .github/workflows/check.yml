@@ -8,6 +8,17 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      database:
+        image: postgres:18
+        env:
+          POSTGRES_USER: research_bridge
+          POSTGRES_PASSWORD: local-only
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U research_bridge"
+          --health-interval 1s --health-retries 60
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

@@ -1,0 +1,21 @@
+# The local database, for development and tests. Hosted installations use Cloud SQL.
+# Port 5433, because other projects often use PostgreSQL's normal port, 5432.
+name: research-bridge
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: research_bridge
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # Asks over the network, because the first start runs a temporary server without one.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "research_bridge"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+volumes:
+  database:

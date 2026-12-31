@@ -17,6 +17,11 @@ Start here to find how anything works.
 | [References and citations](features/references-and-citations.md) | Working |
 | [Citation map](features/citation-map.md) | Working |
 | [Saved answers](features/saved-answers.md) | Working |
+| [Projects](features/projects.md) | Working |
+| [Tickets and sprints](features/tickets.md) | Working |
+| [Home page](features/home.md) | Working |
+| [Run the workspace](features/personal-mode.md) | Working, one person, no sign-in |
+| [Database](features/database.md) | Working |
 
 ## Feature file template
 

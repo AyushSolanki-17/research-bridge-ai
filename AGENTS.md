@@ -36,7 +36,8 @@ A developer who has never seen the code must be able to find and fix a bug in it
 
 - This repository is public. Its files, comments, tests and commit messages must make sense on their own. Write only about features described here.
 - `openalex.py` holds all OpenAlex knowledge. `api.py` only turns web requests into calls to it.
-- The library must work without FastAPI installed. Only `api.py` may import it.
+- The library must work without FastAPI installed. Only `api.py` and the `workspace` folder may import it.
+- `workspace/` is the server for projects, tickets and sprints. The library never imports it. Every record carries an organization ID, and each feature has a test where another organization is refused.
 - Unknown is not zero. Keep missing values as `None`.
 - A citation means one paper refers to another. Never call it support, agreement or influence.
 - Say when a result is incomplete. Never drop papers silently.
