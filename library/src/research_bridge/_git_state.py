@@ -11,15 +11,15 @@ from research_bridge._git_pack import read_object
 _MODE_DIR = b"40000"
 
 
-def read_head_tree_blobs(common_dir: Path, commit_hex: str) -> dict[str, bytes] | None:
-    """Return {rel_posix_path: 20-byte-sha1} for a commit's tree, or None if unavailable."""
+def read_head_tree_blobs(common_dir: Path, commit_hex: str) -> dict[str, tuple[int, bytes]] | None:
+    """Return {rel_posix_path: (mode, 20-byte-sha1)} for a commit's tree, or None if unavailable."""
     commit_obj = read_object(common_dir, commit_hex)
     if commit_obj is None or commit_obj[0] != b"commit":
         return None
     tree_hex = _parse_tree_hex(commit_obj[1])
     if tree_hex is None:
         return None
-    blobs: dict[str, bytes] = {}
+    blobs: dict[str, tuple[int, bytes]] = {}
     if not _walk_tree(common_dir, tree_hex, "", blobs):
         return None
     return blobs
@@ -34,7 +34,9 @@ def _parse_tree_hex(commit_body: bytes) -> str | None:
     return None
 
 
-def _walk_tree(common_dir: Path, tree_hex: str, prefix: str, blobs: dict[str, bytes]) -> bool:
+def _walk_tree(
+    common_dir: Path, tree_hex: str, prefix: str, blobs: dict[str, tuple[int, bytes]]
+) -> bool:
     obj = read_object(common_dir, tree_hex)
     if obj is None or obj[0] != b"tree":
         return False
@@ -57,7 +59,7 @@ def _walk_tree(common_dir: Path, tree_hex: str, prefix: str, blobs: dict[str, by
             if not _walk_tree(common_dir, sha.hex(), f"{rel}/", blobs):
                 return False
         else:
-            blobs[rel] = sha
+            blobs[rel] = (int(mode, 8), sha)
     return True
 
 
@@ -205,6 +207,15 @@ def _global_excludes_path(common_dir: Path) -> Path:
     if xdg:
         return Path(xdg) / "git" / "ignore"
     return Path.home() / ".config" / "git" / "ignore"
+
+
+def tracks_file_permissions(common_dir: Path) -> bool:
+    """False where git was told to ignore the executable bit (core.fileMode = false)."""
+    try:
+        text = (common_dir / "config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return os.name != "nt"
+    return "filemode=false" not in "".join(text.lower().split())
 
 
 def _is_ignored(rel_path: str, *, is_dir: bool, rules: list[_IgnoreRule]) -> bool:

@@ -2,7 +2,10 @@ import os
 import subprocess
 import sys
 import time
+import tracemalloc
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
@@ -236,3 +239,48 @@ def test_global_excludes_file_is_respected(tmp_path, monkeypatch):
     _, dirty, changed = read_git_info(repo)
     assert dirty is False
     assert set(changed) == _porcelain_paths(repo)
+
+
+def test_a_large_packed_history_is_not_loaded_into_memory(tmp_path):
+    repo = _init_repo(tmp_path)
+    (repo / "weights.bin").write_bytes(os.urandom(20 * 1024 * 1024))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "weights")
+    _git(repo, "gc")
+
+    tracemalloc.start()
+    _, dirty, _changed = read_git_info(repo)
+    _size, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert dirty is False
+    assert peak < 5 * 1024 * 1024
+
+
+@pytest.mark.parametrize("pattern", ["*.idx", "*.pack"])
+def test_a_damaged_pack_is_reported_as_unknown_and_never_raises(tmp_path, pattern):
+    repo = _init_repo(tmp_path)
+    _git(repo, "gc")
+    for path in (repo / ".git" / "objects" / "pack").glob(pattern):
+        path.chmod(0o644)
+        path.write_bytes(path.read_bytes()[:30])
+
+    _, dirty, _changed = read_git_info(repo)
+
+    assert dirty is True
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_changed_file_permission_is_found(tmp_path, staged):
+    repo = _init_repo(tmp_path)
+    name = "tracked.txt"
+    (repo / name).write_text("x\n", encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-m", "tracked")
+    (repo / name).chmod(0o755)
+    if staged:
+        _git(repo, "add", name)
+
+    _, dirty, changed = read_git_info(repo)
+
+    assert (dirty, changed) == (True, [name])

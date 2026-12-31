@@ -7,12 +7,17 @@ import importlib.metadata
 import os
 import platform
 import socket
+import stat
 import struct
 import sys
 from pathlib import Path
 from typing import Any
 
-from research_bridge._git_state import find_untracked_files, read_head_tree_blobs
+from research_bridge._git_state import (
+    find_untracked_files,
+    read_head_tree_blobs,
+    tracks_file_permissions,
+)
 
 _INDEX_HEADER_SIZE = 12
 _INDEX_ENTRY_FIXED_SIZE = 62
@@ -20,6 +25,7 @@ _EXTENDED_FLAG_BIT = 0x4000
 _BLOB_ID_START = 40
 _BLOB_ID_SIZE = 20
 _NAME_MASK = 0x0FFF
+_READ_STEP = 1024 * 1024
 _MODE_GITLINK = 0o160000
 
 
@@ -35,7 +41,14 @@ def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list
     If the index format or HEAD tree cannot be read, reports has_uncommitted_changes=True
     rather than falsely reporting a clean tree.
     """
-    located = _find_git_dir(start_dir or Path.cwd())
+    try:
+        return _read_git_state(start_dir or Path.cwd())
+    except Exception:  # noqa: BLE001 (a damaged repository must never stop the script)
+        return None, True, []
+
+
+def _read_git_state(start_dir: Path) -> tuple[str | None, bool, list[str]]:
+    located = _find_git_dir(start_dir)
     if located is None:
         return None, False, []
     work_tree, git_dir = located
@@ -46,17 +59,21 @@ def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list
     if parsed_index is None:
         return commit, True, []
 
+    check_permissions = tracks_file_permissions(common_dir)
     changed_set: set[str] = set()
     tracked_paths: set[str] = set()
     submodule_dirs: set[str] = set()
-    index_blobs: dict[str, bytes] = {}
+    index_blobs: dict[str, tuple[int, bytes]] = {}
     for rel_path, mode, mtime_sec, file_size, blob_id in parsed_index:
         tracked_paths.add(rel_path)
-        index_blobs[rel_path] = blob_id
+        index_blobs[rel_path] = (mode, blob_id)
         if mode == _MODE_GITLINK:
             submodule_dirs.add(rel_path)
             continue
-        if _is_working_file_changed(work_tree / rel_path, mtime_sec, file_size, blob_id):
+        path = work_tree / rel_path
+        if _is_working_file_changed(path, mtime_sec, file_size, blob_id) or (
+            check_permissions and _is_permission_changed(path, mode)
+        ):
             changed_set.add(rel_path)
 
     staged = _staged_changes(common_dir, commit, index_blobs)
@@ -71,14 +88,14 @@ def read_git_info(start_dir: Path | None = None) -> tuple[str | None, bool, list
 
 
 def _staged_changes(
-    common_dir: Path, commit: str | None, index_blobs: dict[str, bytes]
+    common_dir: Path, commit: str | None, index_blobs: dict[str, tuple[int, bytes]]
 ) -> set[str] | None:
     if commit is None:
         return set(index_blobs)
     head_blobs = read_head_tree_blobs(common_dir, commit)
     if head_blobs is None:
         return None
-    staged = {path for path, blob_id in index_blobs.items() if head_blobs.get(path) != blob_id}
+    staged = {path for path, entry in index_blobs.items() if head_blobs.get(path) != entry}
     staged.update(path for path in head_blobs if path not in index_blobs)
     return staged
 
@@ -179,20 +196,34 @@ def _is_working_file_changed(
     path: Path, index_mtime_sec: int, index_size: int, blob_id: bytes
 ) -> bool:
     try:
-        stat = os.lstat(path)  # git records a link itself, not the file it points to
-        if stat.st_size != index_size:
+        info = os.lstat(path)  # git records a link itself, not the file it points to
+        if info.st_size != index_size:
             return True
-        if int(stat.st_mtime) == index_mtime_sec:
+        if int(info.st_mtime) == index_mtime_sec:
             return False
         return _blob_id_of(path) != blob_id  # only touched, or changed without a new size
     except OSError:
         return True
 
 
+def _is_permission_changed(path: Path, index_mode: int) -> bool:
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        return True
+    return stat.S_ISREG(mode) and bool(mode & stat.S_IXUSR) != bool(index_mode & stat.S_IXUSR)
+
+
 def _blob_id_of(path: Path) -> bytes:
     """The name git gives this content."""
-    content = os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes()
-    return hashlib.sha1(b"blob %d\0" % len(content) + content).digest()  # noqa: S324
+    if path.is_symlink():
+        content = os.fsencode(os.readlink(path))
+        return hashlib.sha1(b"blob %d\0" % len(content) + content).digest()  # noqa: S324
+    digest = hashlib.sha1(b"blob %d\0" % path.stat().st_size)  # noqa: S324
+    with path.open("rb") as file:
+        while chunk := file.read(_READ_STEP):  # tracked files can be large
+            digest.update(chunk)
+    return digest.digest()
 
 
 def _find_git_dir(start: Path) -> tuple[Path, Path] | None:

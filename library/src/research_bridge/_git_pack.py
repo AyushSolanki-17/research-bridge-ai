@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mmap
 import struct
 import zlib
 from pathlib import Path
@@ -13,6 +14,7 @@ _FANOUT_SIZE = 256 * 4
 _OID_SIZE = 20
 _OBJ_OFS_DELTA = 6
 _OBJ_REF_DELTA = 7
+_INFLATE_STEP = 64 * 1024
 _TYPE_NAMES = {1: b"commit", 2: b"tree", 3: b"blob", 4: b"tag"}
 
 
@@ -54,25 +56,25 @@ def _read_packed_object(
     if not pack_dir.is_dir():
         return None
     for idx_path in sorted(pack_dir.glob("*.idx")):
-        offset = _find_offset_in_idx_v2(idx_path, oid)
+        with _mapped(idx_path) as index_data:
+            offset = _find_offset_in_idx_v2(index_data, oid)
         if offset is None:
             continue
         pack_path = idx_path.with_suffix(".pack")
         if not pack_path.is_file():
             continue
-        try:
-            pack_data = pack_path.read_bytes()
-        except OSError:
-            continue
-        return _read_pack_entry(common_dir, pack_data, offset, _depth)
+        with _mapped(pack_path) as pack_data:
+            return _read_pack_entry(common_dir, pack_data, offset, _depth)
     return None
 
 
-def _find_offset_in_idx_v2(idx_path: Path, oid: bytes) -> int | None:  # noqa: C901, PLR0911
-    try:
-        data = idx_path.read_bytes()
-    except OSError:
-        return None
+def _mapped(path: Path) -> mmap.mmap:
+    """The file's bytes, read from disk only where they are used. Packs can be gigabytes."""
+    with path.open("rb") as file:
+        return mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ)
+
+
+def _find_offset_in_idx_v2(data: mmap.mmap, oid: bytes) -> int | None:  # noqa: PLR0911
     if len(data) < _FANOUT_OFFSET + _FANOUT_SIZE:
         return None
     if data[:4] != _IDX_MAGIC:
@@ -106,7 +108,7 @@ def _find_offset_in_idx_v2(idx_path: Path, oid: bytes) -> int | None:  # noqa: C
 
 
 def _binary_search_oid(
-    data: bytes, names_start: int, lo: int, hi: int, target: bytes
+    data: mmap.mmap, names_start: int, lo: int, hi: int, target: bytes
 ) -> int | None:
     while lo < hi:
         mid = (lo + hi) // 2
@@ -122,7 +124,7 @@ def _binary_search_oid(
 
 
 def _read_pack_entry(  # noqa: PLR0911
-    common_dir: Path, pack_data: bytes, offset: int, depth: int
+    common_dir: Path, pack_data: mmap.mmap, offset: int, depth: int
 ) -> tuple[bytes, bytes] | None:
     if offset < 0 or offset >= len(pack_data) or depth > 32:  # noqa: PLR2004
         return None
@@ -151,7 +153,7 @@ def _read_pack_entry(  # noqa: PLR0911
 
 
 def _read_ofs_delta(
-    common_dir: Path, pack_data: bytes, entry_offset: int, pos: int, depth: int
+    common_dir: Path, pack_data: mmap.mmap, entry_offset: int, pos: int, depth: int
 ) -> tuple[bytes, bytes] | None:
     if pos >= len(pack_data):
         return None
@@ -175,7 +177,7 @@ def _read_ofs_delta(
 
 
 def _read_ref_delta(
-    common_dir: Path, pack_data: bytes, pos: int, depth: int
+    common_dir: Path, pack_data: mmap.mmap, pos: int, depth: int
 ) -> tuple[bytes, bytes] | None:
     if pos + _OID_SIZE > len(pack_data):
         return None
@@ -193,11 +195,16 @@ def _read_ref_delta(
     return (base[0], patched) if patched is not None else None
 
 
-def _inflate(data: bytes, pos: int) -> bytes | None:
+def _inflate(data: mmap.mmap, pos: int) -> bytes | None:
+    decompressor = zlib.decompressobj()
+    out = bytearray()
     try:
-        return zlib.decompressobj().decompress(data[pos:])
+        while not decompressor.eof and pos < len(data):
+            out += decompressor.decompress(data[pos : pos + _INFLATE_STEP])
+            pos += _INFLATE_STEP
     except zlib.error:
         return None
+    return bytes(out) if decompressor.eof else None
 
 
 def _skip_varint(delta: bytes, pos: int) -> int | None:
