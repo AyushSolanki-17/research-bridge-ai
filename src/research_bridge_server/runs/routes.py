@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
@@ -22,6 +22,7 @@ from research_bridge_server.runs.models import (
     RunWarning,
     SeriesPoint,
 )
+from research_bridge_server.runs.scoring import delete_run_answers, list_run_answers
 from research_bridge_server.runs.service import RunService
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -355,3 +356,29 @@ def correct_result(run_id: str, body: CorrectResult, runs: Runs) -> RunAnswer:
 def invalidate_run(run_id: str, body: InvalidateRun, runs: Runs) -> RunAnswer:
     """Mark a run as not_valid with a reason."""
     return RunAnswer.of(runs.invalidate(run_id, body["reason"]))
+
+
+@router.get("/runs/{run_id}/answers")
+def get_run_answers(
+    run_id: str,
+    runs: Runs,
+    transaction: RequestTransaction,
+    person: CurrentPerson,
+    only: str | None = None,
+) -> list[dict[str, Any]]:
+    """List private answers for a run, optionally filtered to repeated, wrong, or missing."""
+    runs.find(run_id)
+    return list_run_answers(transaction, person.organization_id, run_id, only=only)
+
+
+@router.delete("/runs/{run_id}/answers", status_code=204)
+def remove_run_answers(
+    run_id: str,
+    runs: Runs,
+    transaction: RequestTransaction,
+    person: CurrentPerson,
+) -> Response:
+    """Delete private answers for a run. The score and recount summary remain."""
+    runs.find(run_id)
+    delete_run_answers(transaction, person.organization_id, run_id)
+    return Response(status_code=204)

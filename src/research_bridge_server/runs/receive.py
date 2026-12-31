@@ -1,5 +1,6 @@
 """Receives OTLP/HTTP JSON run events from scripts and packed .rbrun files."""
 
+import inspect
 import json
 import logging
 from collections.abc import Sequence
@@ -25,6 +26,7 @@ from research_bridge_server.keys.models import (
 )
 from research_bridge_server.keys.service import verify_script_key
 from research_bridge_server.runs.models import NumberSource
+from research_bridge_server.runs.scoring import record_predictions_and_recount
 from research_bridge_server.runs.store import RunStore
 
 logger = logging.getLogger(__name__)
@@ -263,8 +265,14 @@ def _ensure_run_exists(
 
 
 def _apply_event_side_effects(
-    store: RunStore, project_id: str, run_id: str, event: dict[str, Any], at: datetime
+    connection: Connection,
+    store: RunStore,
+    project_id: str,
+    event: dict[str, Any],
+    context: IngestContext,
 ) -> None:
+    run_id = str(event["run_id"])
+    at = _event_time(event, context.now)
     kind = str(event["kind"])
     if kind == "finish":
         store.update_run_signal(run_id, last_signal_at=at, state="finished", ended_at=at)
@@ -275,6 +283,10 @@ def _apply_event_side_effects(
     store.update_run_signal(run_id, last_signal_at=at)
     if kind == "result" and event.get("name") is not None and "value" in event:
         _record_result_event(store, project_id, run_id, event, at)
+    elif kind == "predictions":
+        record_predictions_and_recount(
+            connection, context.organization_id, project_id, run_id, event, at
+        )
     elif kind == "file" and event.get("name") and event.get("sha256"):
         store.add_file(
             {
@@ -414,7 +426,7 @@ def ingest_events(
             continue
         event_counts[run_id] = count + 1
         accepted += 1
-        _apply_event_side_effects(store, project_id, run_id, event, at)
+        _apply_event_side_effects(connection, store, project_id, event, context)
 
     return IngestSummary(accepted=accepted, duplicates=duplicates, errors=tuple(errors))
 
@@ -455,7 +467,10 @@ def _authenticate_sender(
         from research_bridge_server.accounts.person import current_person
 
         override = request.app.dependency_overrides.get(current_person)
-        person = override() if override is not None else accounts.identify(request, None)
+        if override is not None:
+            person = override(request) if inspect.signature(override).parameters else override()
+        else:
+            person = accounts.identify(request, None)
         if person is not None:
             return str(person.organization_id), None, str(person.id), "__local__"
 

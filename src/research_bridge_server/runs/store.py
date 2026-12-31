@@ -51,6 +51,7 @@ _runs = Table(
     Column("last_signal_at", DateTime(timezone=True)),
     Column("invalidated_reason", Text),
     Column("invalidated_at", DateTime(timezone=True)),
+    Column("recount", JSONB),
     Column("created_by", Text),
     Column("created_at", DateTime(timezone=True)),
 )

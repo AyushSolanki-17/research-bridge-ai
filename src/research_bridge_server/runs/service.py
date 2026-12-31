@@ -373,6 +373,7 @@ class RunService:
                     warnings=warnings,
                     sent_by=NumberSource(row.sent_by),
                     invalidated_reason=row.invalidated_reason,
+                    recount=dict(row.recount) if isinstance(row.recount, dict) else None,
                 )
             )
         return built
