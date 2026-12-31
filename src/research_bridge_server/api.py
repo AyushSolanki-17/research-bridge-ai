@@ -4,6 +4,8 @@ import logging
 import os
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
@@ -65,6 +67,15 @@ def create_app(
             connection.execute(text("SELECT 1"))
         return {"status": "ok", "database": "ok"}
 
+    @app.get("/api/reachable")
+    def reachable() -> dict[str, str | bool]:
+        """Public check showing whether the server answers and requires sign-in."""
+        return {
+            "name": "Research Bridge",
+            "version": _app_version(),
+            "needs_sign_in": settings.mode == AppMode.SERVER,
+        }
+
     app.include_router(accounts_router)
     app.include_router(people_router)
     for router in (papers, home, projects, tickets, sprints):
@@ -72,6 +83,13 @@ def create_app(
     if settings.web_folder:
         add_web_app(app, settings.web_folder)
     return app
+
+
+def _app_version() -> str:
+    try:
+        return package_version("research-bridge-server")
+    except PackageNotFoundError:
+        return "0.2.0"
 
 
 def _default_accounts(mode: AppMode, public_address: object | None) -> Accounts:

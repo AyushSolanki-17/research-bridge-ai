@@ -17,5 +17,22 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+  server:
+    profiles: ["server"]
+    image: python:3.13-slim
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      APP_MODE: server
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL to your https address}
+      DATABASE_URL: postgresql://research_bridge:local-only@database:5432/research_bridge
+      WEB_DIR: ${WEB_DIR:-}
+    command: ["python", "-m", "research_bridge_server", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      database:
+        condition: service_healthy
 volumes:
   database:
