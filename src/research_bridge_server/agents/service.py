@@ -128,6 +128,31 @@ class AgentService:
         self._store.add_connection(item, hash_token(token))
         return item, token
 
+    def test_connection(self, connection_id: str) -> dict[str, object]:
+        """Report whether an agent using this connection has ever called the server."""
+        found = self._store.find_connection(connection_id)
+        if found is None:
+            raise AgentConnectionNotFound(
+                "There is no such agent connection. It may be in another organization."
+            )
+        if found.revoked_at is not None:
+            message = "This connection was cancelled."
+        elif found.expires_at <= self._now:
+            message = "This connection has expired."
+        elif found.last_seen_at is None:
+            message = "This agent has never called the server yet."
+        else:
+            message = f"Last called at {found.last_seen_at.isoformat()}."
+        return {
+            "id": found.id,
+            "name": found.name,
+            "connected": found.last_seen_at is not None
+            and found.revoked_at is None
+            and found.expires_at > self._now,
+            "last_seen_at": found.last_seen_at.isoformat() if found.last_seen_at else None,
+            "message": message,
+        }
+
     def list_connections(self) -> list[AgentConnection]:
         """List all agent connections in this organization."""
         return self._store.list_connections()

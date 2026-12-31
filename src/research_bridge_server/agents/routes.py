@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 
 from research_bridge_server.agents.inputs import (
     AnswerQuestionBody,
@@ -14,6 +14,7 @@ from research_bridge_server.agents.inputs import (
 )
 from research_bridge_server.agents.models import TaskState
 from research_bridge_server.agents.service import AgentService, NewTaskOptions
+from research_bridge_server.agents.setup_text import SetupAgent, build_setup
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 
 router = APIRouter(prefix="/api", tags=["agents"])
@@ -70,6 +71,26 @@ def take_back_task(task_id: str, agents: Agents) -> TaskAnswer:
 def answer_question(question_id: str, body: AnswerQuestionBody, agents: Agents) -> TaskAnswer:
     """Answer an agent's question so it can continue."""
     return TaskAnswer.from_model(agents.answer_question(question_id, body.answer))
+
+
+@router.get("/agents/setup")
+def get_setup(agent: SetupAgent, request: Request) -> dict[str, str]:
+    """Return copy-ready MCP setup command and config snippet for an agent."""
+    public = getattr(request.app.state, "public_address", None)
+    base_url = str(public.url) if public is not None else str(request.base_url).rstrip("/")
+    info = build_setup(agent, f"{base_url}/mcp")
+    return {
+        "command": info.command,
+        "file": info.file,
+        "text": info.text,
+        "checked_on": info.checked_on,
+    }
+
+
+@router.get("/agents/connections/{connection_id}/test")
+def test_connection(connection_id: str, agents: Agents) -> dict[str, object]:
+    """Report when the agent using this connection last called, or that it never did."""
+    return agents.test_connection(connection_id)
 
 
 @router.get("/agents/connections")
