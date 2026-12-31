@@ -12,28 +12,35 @@ from sqlalchemy import text
 from starlette.routing import Mount
 from starlette.types import Lifespan, Receive, Scope, Send
 
-from research_bridge_server.accounts.auth import Accounts, LocalAccounts, PasswordAccounts
-from research_bridge_server.accounts.people_router import router as people_router
-from research_bridge_server.accounts.router import router as accounts_router
-from research_bridge_server.accounts.service import ensure_setup_code
+from research_bridge_server.agents.listeners import follow_board_move, revoke_tokens_of
 from research_bridge_server.agents.router import router as agents
-from research_bridge_server.agents.service import follow_board_move
+from research_bridge_server.authentication.dependencies import (
+    LocalAccounts,
+    PasswordAccounts,
+    password_accounts,
+)
+from research_bridge_server.authentication.router import router as authentication
+from research_bridge_server.authentication.service import end_sessions_of, ensure_setup_code
 from research_bridge_server.claims.router import router as claims
+from research_bridge_server.core.clock import system_time
 from research_bridge_server.core.config import AppMode, read_settings
 from research_bridge_server.core.http.exception_handlers import add_error_answers
 from research_bridge_server.core.http.middleware import RequestGate
 from research_bridge_server.core.http.web_app import add_web_app
-from research_bridge_server.core.identity import current_person
+from research_bridge_server.core.identity import Accounts, current_person
 from research_bridge_server.database.engine import open_engine, transaction
 from research_bridge_server.database.in_use import server_runs
 from research_bridge_server.epics.router import router as epics
 from research_bridge_server.experiments.router import router as experiments
+from research_bridge_server.invitations.router import router as invitations
+from research_bridge_server.invitations.service import cancel_links_of
 from research_bridge_server.manuscripts.router import router as manuscripts
 from research_bridge_server.mcp.server import AgentMCPServer
 from research_bridge_server.paper_search.openalex_client import OpenAlexError
 from research_bridge_server.paper_search.router import lifespan as open_openalex
 from research_bridge_server.paper_search.router import openalex_error
 from research_bridge_server.paper_search.router import router as papers
+from research_bridge_server.people.router import router as people
 from research_bridge_server.project_papers.router import router as library
 from research_bridge_server.projects.purge import daily_purge
 from research_bridge_server.projects.router import router as projects
@@ -113,6 +120,8 @@ def _configure_app(
     app.state.public_address = public_address
     app.state.engine = engine
     app.state.accounts = accounts
+    app.state.clock = system_time
+    app.state.access_listeners = (end_sessions_of, cancel_links_of, revoke_tokens_of)
     app.state.after_ticket_move = (follow_board_move,)
     app.state.sprint_progress = TicketSprintProgress
     app.add_middleware(RequestGate, public_address=public_address)  # type: ignore[arg-type]
@@ -151,9 +160,10 @@ class _NormalizeMcpPath:
 
 
 def _include_routers(app: FastAPI, signed_in: list[object]) -> None:
-    app.include_router(accounts_router)
-    app.include_router(people_router)
-    app.include_router(run_receive)
+    # These decide for themselves who may enter.
+    for router in (authentication, invitations, run_receive):
+        app.include_router(router)
+    app.include_router(people, dependencies=[Depends(password_accounts)])
     for router in (
         papers,
         home,

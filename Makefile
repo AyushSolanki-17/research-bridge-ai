@@ -47,7 +47,7 @@ migration: ## Start a database change: make migration name="add projects"
 
 reset-password: ## Print a one-time password reset link: make reset-password email=...
 	@test -n "$(email)" || { echo 'Give an email: make reset-password email=you@example.org'; exit 1; }
-	uv run python -m research_bridge_server.accounts.reset "$(email)"
+	uv run python -m research_bridge_server.authentication.reset "$(email)"
 
 check-connection: ## Check whether PUBLIC_URL answers properly from outside
 	uv run python -m research_bridge_server.core.connection_check "$(PUBLIC_URL)"

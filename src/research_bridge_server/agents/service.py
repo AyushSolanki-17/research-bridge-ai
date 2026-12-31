@@ -9,7 +9,6 @@ from uuid import uuid4
 
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.passwords import hash_token, new_token
 from research_bridge_server.agents.exceptions import (
     AgentConnectionNotFound,
     AgentForbidden,
@@ -45,6 +44,7 @@ from research_bridge_server.comments.models import TicketComment
 from research_bridge_server.comments.service import CommentService
 from research_bridge_server.core.exceptions import InputInvalid
 from research_bridge_server.core.identity import Person
+from research_bridge_server.core.tokens import hash_token, new_token
 from research_bridge_server.projects.exceptions import PartTurnedOff, ProjectNotFound
 from research_bridge_server.projects.models import Project, ProjectState
 from research_bridge_server.projects.service import ProjectService
@@ -71,33 +71,6 @@ class NewTaskOptions:
     for_agent: str | None = None
     attachments: tuple[str, ...] = ()
     limits: dict[str, object] | None = None
-
-
-def revoke_connections_made_by(
-    connection: Connection, organization_id: str, person_id: str, now: datetime
-) -> None:
-    """Cancel the agent tokens of a person who loses access to the organization."""
-    AgentRepository(connection, organization_id).revoke_connections_by(person_id, now)
-
-
-def link_run_to_task(
-    connection: Connection, organization_id: str, project_id: str, task_id: str, run_id: str
-) -> None:
-    """List a run that a script sent under the attempt that holds its task.
-
-    A task that is unknown, in another project or not held is left alone: the run is still saved.
-    """
-    store = AgentRepository(connection, organization_id)
-    task = store.find_task(task_id, for_update=True)
-    if task is not None and task.project_id == project_id:
-        store.append_runs_to_active_attempt(task.id, [run_id])
-
-
-def follow_board_move(
-    connection: Connection, person: Person, now: datetime, ticket_id: str
-) -> None:
-    """Keep a ticket's task in step after a person moved the ticket on the board."""
-    AgentService(connection, person, now).follow_ticket(ticket_id)
 
 
 def authenticate_agent_token(connection: Connection, raw_token: str, now: datetime) -> AgentCaller:

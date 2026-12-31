@@ -1,6 +1,5 @@
 """Receives OTLP/HTTP JSON run events from scripts and packed .rbrun files."""
 
-import inspect
 import json
 import logging
 from collections.abc import Sequence
@@ -16,8 +15,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import Connection, and_, func, or_, select
 
-from research_bridge_server.agents.service import link_run_to_task
-from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.agents.listeners import link_run_to_task
+from research_bridge_server.core.clock import current_time
 from research_bridge_server.core.http.exception_handlers import error_answer
 from research_bridge_server.core.http.request_rules import MAX_REQUEST_BYTES, RECEIVING_PATH
 from research_bridge_server.database.engine import transaction
@@ -603,13 +602,6 @@ def _is_loopback(request: Request) -> bool:
         return False
 
 
-def _now_from_app(request: Request) -> datetime:
-    override = request.app.dependency_overrides.get(current_time)
-    if override is not None:
-        return override()  # type: ignore[no-any-return]
-    return current_time()
-
-
 def _authenticate_sender(
     request: Request, connection: Connection, now: datetime
 ) -> tuple[str, str | None, str, str] | JSONResponse:
@@ -627,13 +619,7 @@ def _authenticate_sender(
 
     accounts = request.app.state.accounts
     if getattr(accounts, "mode", None) == "personal" and _is_loopback(request):
-        from research_bridge_server.core.identity import current_person
-
-        override = request.app.dependency_overrides.get(current_person)
-        if override is not None:
-            person = override(request) if inspect.signature(override).parameters else override()
-        else:
-            person = accounts.identify(request, None)
+        person = accounts.identify(request, None, now)
         if person is not None:
             return str(person.organization_id), None, str(person.id), "__local__"
 
@@ -667,7 +653,7 @@ def _receive(request: Request, body: bytes) -> JSONResponse:
     if isinstance(payload, JSONResponse):
         return payload
 
-    now = _now_from_app(request)
+    now = current_time(request)
     with transaction(request.app.state.engine) as connection:
         auth = _authenticate_sender(request, connection, now)
         if isinstance(auth, JSONResponse):

@@ -1,7 +1,5 @@
-"""Password hashing and random token helpers using Argon2id and SHA-256."""
+"""Password hashing with Argon2id."""
 
-import hashlib
-import hmac
 import secrets
 
 from argon2 import PasswordHasher
@@ -45,21 +43,6 @@ def verify_dummy_password(password: str) -> None:
     verify_password(_DUMMY_HASH, password)
 
 
-def new_token() -> str:
-    """Return 32 random bytes encoded for URLs and cookies."""
-    return secrets.token_urlsafe(32)
-
-
 def new_setup_code() -> str:
     """Return a short one-time setup code to print in the server terminal."""
     return secrets.token_urlsafe(18)
-
-
-def hash_token(token: str) -> str:
-    """Return the SHA-256 hex digest of a token or email key."""
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def tokens_match(candidate: str, expected_hash: str) -> bool:
-    """Compare a candidate token's SHA-256 hash against the stored hash in constant time."""
-    return hmac.compare_digest(hash_token(candidate), expected_hash)

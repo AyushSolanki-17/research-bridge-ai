@@ -24,8 +24,8 @@ from test_accounts import (  # noqa: F401
 from test_people import _invite_and_accept
 
 from research_bridge_server.__main__ import main
-from research_bridge_server.accounts.service import AccountsService, ensure_setup_code
 from research_bridge_server.app import create_app
+from research_bridge_server.authentication.service import AuthenticationService, ensure_setup_code
 from research_bridge_server.core.config import read_settings
 from research_bridge_server.core.connection_check import ConnectionStatus, check_connection
 from research_bridge_server.database.engine import transaction
@@ -125,7 +125,7 @@ def test_links_made_by_someone_who_stops_being_owner_stop_working(
 
 def test_a_new_password_ends_older_reset_links(server_app, owner, clock):  # noqa: F811
     with transaction(server_app.state.engine) as connection:
-        service = AccountsService(connection, clock.now)
+        service = AuthenticationService(connection, clock.now)
         older = service.create_password_reset("ada@lab.example")
     changed = owner.post("/api/me/password", json={"old": PASSWORD, "new": NEW_PASSWORD})
     assert changed.status_code == 204

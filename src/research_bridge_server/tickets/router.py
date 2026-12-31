@@ -6,9 +6,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from research_bridge_server.accounts.repository import AccountsRepository
 from research_bridge_server.change_history.models import HistoryLine
-from research_bridge_server.core.dependencies import CurrentPerson, RequestTransaction
+from research_bridge_server.core.dependencies import CurrentPerson
+from research_bridge_server.people.dependencies import People
 from research_bridge_server.tickets.answers import TicketAnswer, TicketWithHistory
 from research_bridge_server.tickets.dependencies import Moved, TicketProgress, Tickets
 from research_bridge_server.tickets.schemas import Move, NewBlock, NewTicket, TicketChanges
@@ -36,14 +36,12 @@ def show_ticket(
     ticket_id: str,
     tickets: Tickets,
     person: CurrentPerson,
-    transaction: RequestTransaction,
+    people: People,
 ) -> TicketWithHistory:
     """One ticket with its history."""
     answer = TicketAnswer.of(tickets.find(ticket_id))
     history: Sequence[HistoryLine] = tickets.history_of(ticket_id)
-    names = AccountsRepository(transaction).names_by_ids(
-        person.organization_id, [line.person_id for line in history]
-    )
+    names = people.names_of(person, {line.person_id for line in history})
     named_history = [
         replace(line, person_name=names.get(line.person_id, "You")) for line in history
     ]

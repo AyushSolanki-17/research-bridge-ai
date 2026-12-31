@@ -8,9 +8,8 @@ from fastapi.testclient import TestClient
 from local_database import LOCAL_SERVER, full_text, run_sql
 from sqlalchemy import text
 
-from research_bridge_server.accounts.service import ensure_setup_code
 from research_bridge_server.app import create_app
-from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.authentication.service import ensure_setup_code
 from research_bridge_server.database.engine import open_engine, transaction
 from research_bridge_server.database.upgrade import upgrade_database
 
@@ -35,7 +34,7 @@ def server_app(server_db, clock):
             "DATABASE_URL": full_text(server_db),
         }
     )
-    app.dependency_overrides[current_time] = lambda: clock.now
+    app.state.clock = lambda: clock.now
     yield app
     app.state.engine.dispose()
 

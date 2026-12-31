@@ -7,13 +7,9 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy import Connection
 
+from research_bridge_server.core.clock import current_time
 from research_bridge_server.core.identity import Person, current_person
 from research_bridge_server.database.engine import transaction
-
-
-def current_time() -> datetime:
-    """Now, in this computer's time zone, which decides what "today" is."""
-    return datetime.now().astimezone()
 
 
 def request_transaction(request: Request) -> Iterator[Connection]:

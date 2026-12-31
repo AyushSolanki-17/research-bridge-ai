@@ -1,10 +1,13 @@
 """The person who makes a request, and the organization they work in."""
 
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Protocol
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy import Connection
 
+from research_bridge_server.core.clock import current_time
 from research_bridge_server.core.exceptions import Unauthorized
 from research_bridge_server.database.engine import transaction
 
@@ -22,20 +25,26 @@ class Person:
 LOCAL_PERSON = Person(id="local-person", organization_id="local-organization")
 
 
-def current_person(request: Request) -> Person:
-    """Return the signed-in person, or raise Unauthorized when a session is required."""
-    accounts = request.app.state.accounts
+class Accounts(Protocol):
+    """Port: which person makes this request. Each way to sign in answers it."""
+
+    mode: str
+
+    def identify(
+        self, request: Request, connection: Connection | None, now: datetime
+    ) -> Person | None:
+        """Return the person for this request, or None when anonymous."""
+        ...
+
+
+def current_person(request: Request, now: Annotated[datetime, Depends(current_time)]) -> Person:
+    """Return the signed-in person. Raises Unauthorized."""
+    accounts: Accounts = request.app.state.accounts
     if accounts.mode == "personal":
-        person: Person | None = accounts.identify(request, None)
-        if person is None:
-            raise Unauthorized("Sign in to continue.")
-        return person
-    with transaction(request.app.state.engine) as connection:
-        return _identify_with_connection(accounts, request, connection)
-
-
-def _identify_with_connection(accounts: object, request: Request, connection: Connection) -> Person:
-    person: Person | None = accounts.identify(request, connection)  # type: ignore[attr-defined]
+        person = accounts.identify(request, None, now)
+    else:
+        with transaction(request.app.state.engine) as connection:
+            person = accounts.identify(request, connection, now)
     if person is None:
         raise Unauthorized("Sign in to continue.")
     return person

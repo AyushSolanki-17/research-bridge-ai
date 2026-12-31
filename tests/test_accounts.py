@@ -8,10 +8,9 @@ from fastapi.testclient import TestClient
 from local_database import LOCAL_SERVER, full_text, run_sql
 from sqlalchemy import text
 
-from research_bridge_server.accounts.auth import SESSION_COOKIE
-from research_bridge_server.accounts.service import AccountsService, ensure_setup_code
 from research_bridge_server.app import create_app
-from research_bridge_server.core.dependencies import current_time
+from research_bridge_server.authentication.dependencies import SESSION_COOKIE
+from research_bridge_server.authentication.service import AuthenticationService, ensure_setup_code
 from research_bridge_server.core.identity import Person
 from research_bridge_server.database.engine import open_engine, transaction
 from research_bridge_server.database.upgrade import upgrade_database
@@ -54,7 +53,7 @@ def setup_code(server_db) -> str:
 @pytest.fixture
 def server_app(server_env, clock):
     app = create_app(server_env)
-    app.dependency_overrides[current_time] = lambda: clock.now
+    app.state.clock = lambda: clock.now
     yield app
     app.state.engine.dispose()
 
@@ -277,7 +276,7 @@ def test_password_reset_link_works_once_for_30_minutes_and_ends_sessions(
 ):
     _setup_owner(anon, setup_code)
     with transaction(server_app.state.engine) as connection:
-        expired_token = AccountsService(connection, clock.now).create_password_reset(
+        expired_token = AuthenticationService(connection, clock.now).create_password_reset(
             "ada@lab.example"
         )
 
@@ -289,7 +288,7 @@ def test_password_reset_link_works_once_for_30_minutes_and_ends_sessions(
     )
 
     with transaction(server_app.state.engine) as connection:
-        valid_token = AccountsService(connection, clock.now).create_password_reset(
+        valid_token = AuthenticationService(connection, clock.now).create_password_reset(
             "ada@lab.example"
         )
 
@@ -319,8 +318,8 @@ def test_custom_accounts_implementation_can_be_injected(server_db):
     class FixedAccounts:
         mode = "custom"
 
-        def identify(self, request, connection):
-            del request, connection
+        def identify(self, request, connection, now):
+            del request, connection, now
             return Person(id="ext-1", organization_id="ext-org", name="External", role="member")
 
     app = create_app(

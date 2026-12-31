@@ -6,7 +6,7 @@ routes share every rule.
 
 from collections.abc import Callable
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TypeVar
 
 import anyio.to_thread
@@ -17,6 +17,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy import Engine
 from sqlalchemy.exc import DataError
 from starlette.datastructures import Headers
+from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 
 from research_bridge_server.agents.exceptions import AgentUnauthorized
@@ -29,10 +30,8 @@ from research_bridge_server.agents.models import (
 )
 from research_bridge_server.agents.service import AgentService, authenticate_agent_token
 from research_bridge_server.core.config import AppMode
-from research_bridge_server.core.dependencies import current_time
 from research_bridge_server.core.exceptions import ProductError
 from research_bridge_server.core.http.exception_handlers import error_answer
-from research_bridge_server.core.identity import LOCAL_PERSON, Person, current_person
 from research_bridge_server.database.engine import transaction
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind
 from research_bridge_server.suggestions.service import SuggestionService
@@ -69,22 +68,12 @@ class AgentMCPServer:
         return self._mcp
 
     def _now(self) -> datetime:
-        override = self._app.dependency_overrides.get(current_time)
-        if override is not None:
-            value: datetime = override()
-            return value
-        return datetime.now(UTC)
+        now: datetime = self._app.state.clock()
+        return now
 
     def _engine(self) -> Engine:
         engine: Engine = self._app.state.engine
         return engine
-
-    def _default_person(self) -> Person:
-        override = self._app.dependency_overrides.get(current_person)
-        if override is not None:
-            value: Person = override()
-            return value
-        return LOCAL_PERSON
 
     def _run(self, action: Callable[[AgentService], _ResultT]) -> _ResultT:
         caller = _current_caller.get()
@@ -134,7 +123,7 @@ class AgentMCPServer:
 
         try:
             # In a thread: a database that waits must not stop every other request.
-            caller = await anyio.to_thread.run_sync(self._resolve_caller, token)
+            caller = await anyio.to_thread.run_sync(self._resolve_caller, token, Request(scope))
         except AgentUnauthorized as error:
             await error_answer(401, str(error))(scope, receive, send)
             return
@@ -148,13 +137,16 @@ class AgentMCPServer:
         finally:
             _current_caller.reset(reset_token)
 
-    def _resolve_caller(self, token: str | None) -> AgentCaller:
+    def _resolve_caller(self, token: str | None, request: Request) -> AgentCaller:
         if token is not None:
             with transaction(self._engine()) as connection:
                 return authenticate_agent_token(connection, token, self._now())
         if self._mode is AppMode.SERVER:
             raise AgentUnauthorized("An agent token is required to call /mcp in server mode.")
-        return AgentCaller(person=self._default_person())
+        person = self._app.state.accounts.identify(request, None, self._now())
+        if person is None:
+            raise AgentUnauthorized("Sign in to continue.")
+        return AgentCaller(person=person)
 
 
 def _extract_bearer(header: str) -> str | None:
