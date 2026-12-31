@@ -4,12 +4,12 @@ A person can plan a paper with sections, co-authors, a target venue, a milestone
 
 ## How it works
 
-The server keeps paper plans in [manuscripts/](../src/research_bridge_server/manuscripts/).
+The server keeps paper plans in [manuscripts/](../../src/research_bridge_server/manuscripts/).
 
-- [models.py](../src/research_bridge_server/manuscripts/models.py) defines `Manuscript`, `ManuscriptSection`, `ManuscriptAuthor`, `CheckCount`, `ManuscriptState`, and `SectionState`.
-- [store.py](../src/research_bridge_server/manuscripts/store.py) reads and writes `manuscripts`, `manuscript_sections`, `manuscript_section_claims`, and `manuscript_authors`.
-- [service.py](../src/research_bridge_server/manuscripts/service.py) syncs the deadline with a project milestone (so it appears on the home page), allows a claim to sit in multiple sections, computes `to_check` counts in fixed order, and never logs author names.
-- [routes.py](../src/research_bridge_server/manuscripts/routes.py) exposes:
+- [models.py](../../src/research_bridge_server/manuscripts/models.py) defines `Manuscript`, `ManuscriptSection`, `ManuscriptAuthor`, `CheckCount`, `ManuscriptState`, and `SectionState`.
+- [store.py](../../src/research_bridge_server/manuscripts/store.py) reads and writes `manuscripts`, `manuscript_sections`, `manuscript_section_claims`, and `manuscript_authors`.
+- [service.py](../../src/research_bridge_server/manuscripts/service.py) syncs the deadline with a project milestone (so it appears on the home page), allows a claim to sit in multiple sections, computes `to_check` counts in fixed order, and never logs author names.
+- [routes.py](../../src/research_bridge_server/manuscripts/routes.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/manuscripts`
   - `GET`, `PATCH /api/manuscripts/{manuscript_id}`
   - `POST /api/manuscripts/{manuscript_id}/sections`
@@ -23,9 +23,11 @@ The server keeps paper plans in [manuscripts/](../src/research_bridge_server/man
 - Engineering-only projects refuse new or changed manuscripts with `409`.
 - Manuscript states are `writing`, `sent`, `accepted`, and `rejected`. Section states are `not_started`, `draft`, and `ready`.
 - `to_check` returns counts (never a single percentage) in this order: `flagged_claims`, `claims_without_proof`, `claims_in_no_section`, `claims_on_one_run`.
+- A section takes only claims of its own project (`404` otherwise). A section with links cannot be deleted before them (`409`).
+- Changing the title or state of a plan does not rename or finish its milestone.
 - Deadlines are stored as project milestones so they show up on the home page.
 - Authors store only `name`, `order`, and `role`. Author names are never logged.
 
 ## Checks
 
-Covered by [tests/test_manuscripts.py](../tests/test_manuscripts.py): a claim placed in two sections, each reason in `to_check`, deadline appearing on the home page, authors without names in logs, engineering-only projects, and isolation between organizations.
+Covered by [tests/test_manuscripts.py](../../tests/test_manuscripts.py): a claim placed in two sections, each reason in `to_check`, deadline appearing on the home page, authors without names in logs, engineering-only projects, and isolation between organizations.

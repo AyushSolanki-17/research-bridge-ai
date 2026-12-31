@@ -47,7 +47,7 @@ class LinkAnswer(BaseModel):
 class LinkItemAnswer(BaseModel):
     """One linked record inside a group."""
 
-    link_id: str
+    link_id: str | None
     id: str
     title: str
     state: str | None

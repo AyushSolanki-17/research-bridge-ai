@@ -23,6 +23,8 @@ class ProjectPaper:
     note_count: int
     added_at: datetime
     version: int
+    retracted: bool = False
+    """Whether OpenAlex marked the paper retracted when it was added."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,11 @@ async def daily_purge(engine: Engine) -> AsyncIterator[None]:
     async def loop() -> None:
         while True:
             await asyncio.sleep(86_400)
-            purge_expired_projects(engine, datetime.now().astimezone())
+            try:
+                # In a thread: it waits for requests, which need this loop to finish.
+                await asyncio.to_thread(purge_expired_projects, engine, datetime.now().astimezone())
+            except SQLAlchemyError:
+                logger.error("removing expired projects failed. It is tried again tomorrow")  # noqa: TRY400
 
     task = asyncio.create_task(loop())
     try:

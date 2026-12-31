@@ -223,7 +223,7 @@ def test_experiment_links_work_for_ticket_and_decision(client, project, hypothes
     )
     groups = client.get(f"/api/experiment/{exp['id']}/links").json()["groups"]
     kinds = {group["kind"] for group in groups}
-    assert kinds == {"ticket", "decision"}
+    assert kinds == {"ticket", "decision", "hypothesis"}
 
 
 def test_engineering_project_refuses_experiments(client, engineering_project):

@@ -4,12 +4,12 @@ A person can add a paper to a project by DOI, link it to a research question, an
 
 ## How it works
 
-The server keeps them in [library/](../src/research_bridge_server/library/).
+The server keeps them in [library/](../../src/research_bridge_server/library/).
 
-- [models.py](../src/research_bridge_server/library/models.py) defines `ProjectPaper` and `PaperNote`.
-- [store.py](../src/research_bridge_server/library/store.py) reads and writes the `project_papers` and `paper_notes` tables, scoped to one organization.
-- [service.py](../src/research_bridge_server/library/service.py) validates and normalizes DOIs, asks `papers/` (`OpenAlex`) for the paper's facts, prevents duplicates, checks `version`, and enforces the note-count check on delete.
-- [routes.py](../src/research_bridge_server/library/routes.py) exposes:
+- [models.py](../../src/research_bridge_server/library/models.py) defines `ProjectPaper` and `PaperNote`.
+- [store.py](../../src/research_bridge_server/library/store.py) reads and writes the `project_papers` and `paper_notes` tables, scoped to one organization.
+- [service.py](../../src/research_bridge_server/library/service.py) validates and normalizes DOIs, asks `papers/` (`OpenAlex`) for the paper's facts, prevents duplicates, checks `version`, and enforces the note-count check on delete.
+- [routes.py](../../src/research_bridge_server/library/routes.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/papers`
   - `GET`, `PATCH`, `DELETE /api/project-papers/{paper_id}`
   - `GET`, `POST /api/project-papers/{paper_id}/notes`
@@ -23,6 +23,7 @@ Lists return newest first.
 - Engineering-only projects refuse new or changed papers and notes with `409`. Existing records remain readable.
 - Adding a paper looks up the DOI in OpenAlex. If OpenAlex fails (`404`, `429`, `502`), nothing is saved.
 - Adding the same DOI twice in one project returns `409`.
+- The project is not locked while OpenAlex answers, because a second request waiting for that lock would stop the server. It is locked and checked again before saving.
 - Missing values stay `null`. An unknown licence is `null`, never `"free"`.
 - Notes are stored in a separate table from OpenAlex facts.
 - Deleting a paper that has notes returns `409` with the number of notes, unless `?with_notes=true` is passed.
@@ -31,4 +32,4 @@ Lists return newest first.
 
 ## Checks
 
-Covered by [tests/test_library.py](../tests/test_library.py) using a fake OpenAlex client: found, unknown, rate-limited, down, added twice, missing values/licence, linking to a research question, notes that block delete unless `?with_notes=true`, engineering-only projects, and isolation between organizations.
+Covered by [tests/test_library.py](../../tests/test_library.py) using a fake OpenAlex client: found, unknown, rate-limited, down, added twice, missing values/licence, linking to a research question, notes that block delete unless `?with_notes=true`, engineering-only projects, and isolation between organizations.

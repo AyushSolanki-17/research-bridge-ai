@@ -73,6 +73,16 @@ class Experiment:
                 "An experiment needs at least one measure before it can start. Add a measure first."
             )
 
+    def check_plan_still_complete(self) -> None:
+        """A started experiment keeps a hypothesis and at least one measure."""
+        if self.state is ExperimentState.PLANNED:
+            return
+        if not self.hypothesis_id or not self.measures:
+            raise ExperimentMoveRefused(
+                "A started experiment keeps its hypothesis and at least one measure. "
+                "Change them instead of removing them."
+            )
+
     def check_can_conclude(self, outcome: ExperimentOutcome | None, conclusion: str | None) -> None:
         """Concluding needs running state, an outcome, and a conclusion."""
         if self.state is not ExperimentState.RUNNING:

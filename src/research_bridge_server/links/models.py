@@ -42,6 +42,7 @@ ALLOWED_PAIRS: set[tuple[RecordKind, RecordKind]] = {
     (RecordKind.PAPER, RecordKind.DECISION),
     (RecordKind.PAPER, RecordKind.TICKET),
     (RecordKind.DECISION, RecordKind.TICKET),
+    (RecordKind.TICKET, RecordKind.CLAIM),
     (RecordKind.TICKET, RecordKind.EXPERIMENT),
     (RecordKind.PAPER, RecordKind.EXPERIMENT),
     (RecordKind.DECISION, RecordKind.EXPERIMENT),
@@ -116,7 +117,8 @@ class Link:
 class LinkItem:
     """One entry shown in a record's link group."""
 
-    link_id: str
+    link_id: str | None
+    """None when a field of one record names the other. Change that field to remove it."""
     id: str
     title: str
     state: str | None

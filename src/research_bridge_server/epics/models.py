@@ -64,6 +64,7 @@ class Epic:
     done_when: str
     stop_when: str
     state: EpicState
+    stopped_reason: str | None
     tickets_by_sprint: tuple[SprintGroup, ...]
     outcomes: dict[str, tuple[OutcomeItem, ...]]
     version: int

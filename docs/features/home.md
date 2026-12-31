@@ -2,7 +2,7 @@
 
 A person sees at once what needs a decision, what is blocked, what is due and what changed last, across all projects.
 
-`GET /api/home` answers with four lists: `needs_decision`, `blocked`, `due` and `recent`.
+`GET /api/home` reads only active projects. It answers with four lists: `needs_decision`, `blocked`, `due` and `recent`.
 
 Each item has a `kind`, its `project`, a `title`, a `text` to show, a `date` and a `ticket_id`. It opens that ticket, or the project when `ticket_id` is null. Later features add other kinds, so the web app shows `text` and never makes its own.
 

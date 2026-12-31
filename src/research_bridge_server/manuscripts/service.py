@@ -9,8 +9,12 @@ from uuid import uuid4
 from sqlalchemy import Connection, Row
 
 from research_bridge_server.accounts.person import Person
+from research_bridge_server.claims.errors import ClaimNotFound
 from research_bridge_server.claims.models import Claim, ClaimFlag
 from research_bridge_server.claims.service import ClaimService
+from research_bridge_server.links.errors import RecordHasLinks
+from research_bridge_server.links.models import RecordKind
+from research_bridge_server.links.store import has_links
 from research_bridge_server.manuscripts.errors import (
     AuthorNotFound,
     ManuscriptChanged,
@@ -52,6 +56,8 @@ class ManuscriptService:
         claims: ClaimService,
     ) -> None:
         self._store = ManuscriptStore(connection, person.organization_id)
+        self._connection = connection
+        self._organization_id = person.organization_id
         self._person = person
         self._now = now
         self._projects = projects
@@ -172,7 +178,7 @@ class ManuscriptService:
             }
         )
         if "claims" in new:
-            self._store.replace_section_claims(row.project_id, section_id, new["claims"])
+            self._place_claims(row.project_id, section_id, new["claims"])
         self._store.bump_version(manuscript_id)
         logger.info("manuscript section added", extra={"manuscript_id": manuscript_id})
         return self.find(manuscript_id)
@@ -194,7 +200,7 @@ class ManuscriptService:
         if values:
             self._store.save_section(section_id, values)
         if "claims" in changes:
-            self._store.replace_section_claims(row.project_id, section_id, changes["claims"])
+            self._place_claims(row.project_id, section_id, changes["claims"])
         self._store.bump_version(manuscript_id)
         logger.info("manuscript section changed", extra={"manuscript_id": manuscript_id})
         return self.find(manuscript_id)
@@ -204,6 +210,10 @@ class ManuscriptService:
         self._lock_manuscript(manuscript_id)
         if self._store.find_section_row(manuscript_id, section_id) is None:
             raise SectionNotFound("There is no such section in this manuscript.")
+        if has_links(self._connection, self._organization_id, RecordKind.SECTION, section_id):
+            raise RecordHasLinks(
+                "This section is linked to other records. Remove its links before deleting it."
+            )
         self._store.delete_section(section_id)
         self._store.bump_version(manuscript_id)
         logger.info("manuscript section deleted", extra={"manuscript_id": manuscript_id})
@@ -267,13 +277,20 @@ class ManuscriptService:
         self._require_research(row.project_id)
         return row
 
+    def _place_claims(self, project_id: str, section_id: str, claim_ids: Sequence[str]) -> None:
+        known = {claim.id for claim in self._claims.list_all(project_id)}
+        if not known.issuperset(claim_ids):
+            raise ClaimNotFound("There is no such claim in this project.")
+        self._store.replace_section_claims(project_id, section_id, claim_ids)
+
     def _require_research(self, project_id: str) -> None:
         self._projects.lock(project_id).require_part(Part.RESEARCH)
 
     def _create_deadline_milestone(self, project_id: str, title: str, deadline: date) -> str:
         name = f"{title} deadline"
+        before = {milestone.id for milestone in self._projects.find(project_id).milestones}
         project = self._projects.add_milestone(project_id, {"name": name, "due_on": deadline})
-        return next(m.id for m in project.milestones if m.name == name and m.due_on == deadline)
+        return next(milestone.id for milestone in project.milestones if milestone.id not in before)
 
     def _sync_deadline_milestone(
         self,

@@ -70,12 +70,7 @@ class EpicService:
 
     def create(self, project_id: str, new: NewEpic) -> Epic:
         """Create a new epic if epics are enabled on the project."""
-        project = self._projects.lock(project_id)
-        if not project.uses_epics:
-            raise EpicsTurnedOff(
-                f"Epics are turned off in project {project.short_name}. "
-                "Turn uses_epics on first. Existing epics are kept."
-            )
+        self._require_epics(project_id)
         epic_id = str(uuid4())
         self._store.add(
             {
@@ -103,6 +98,7 @@ class EpicService:
         row = self._store.find_row(epic_id, lock=True)
         if row is None:
             raise EpicNotFound("There is no such epic. It may be in another organization.")
+        self._require_epics(row.project_id)
         if row.version != changes["version"]:
             raise EpicChanged(
                 "This epic changed since you opened it. Reload the page and try again."
@@ -131,6 +127,14 @@ class EpicService:
             )
         logger.info("epic changed", extra={"epic_id": epic_id})
         return self.find(epic_id)
+
+    def _require_epics(self, project_id: str) -> None:
+        project = self._projects.lock(project_id)
+        if not project.uses_epics:
+            raise EpicsTurnedOff(
+                f"Epics are turned off in project {project.short_name}. "
+                "Turn uses_epics on first. Existing epics are kept."
+            )
 
     def _build(
         self,
@@ -183,5 +187,6 @@ class EpicService:
             state=compute_epic_state(ticket_states, stopped=bool(row.stopped)),
             tickets_by_sprint=tuple(sprint_groups),
             outcomes=outcomes,
+            stopped_reason=row.stopped_reason,
             version=row.version,
         )

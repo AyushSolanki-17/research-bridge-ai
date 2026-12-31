@@ -15,6 +15,7 @@ from research_bridge_server.links.errors import (
     LinkedRecordNotFound,
     LinkNotFound,
 )
+from research_bridge_server.links.fields import field_links
 from research_bridge_server.links.inputs import NewLink
 from research_bridge_server.links.models import (
     TRACE_STEPS,
@@ -93,8 +94,13 @@ class LinkService:
 
     def groups_for(self, kind: RecordKind, record_id: str) -> Sequence[LinkGroup]:
         """Return every record linked to (kind, record_id), grouped by kind."""
-        self._require_record(kind, record_id)
-        links = self._store.for_record(kind, record_id)
+        record = self._require_record(kind, record_id)
+        node = (kind, record_id)
+        links = [
+            link
+            for link in self._all_links(record.project_id)
+            if node in ((link.from_kind, link.from_id), (link.to_kind, link.to_id))
+        ]
         ids_by_kind: dict[RecordKind, list[str]] = defaultdict(list)
         entries: list[tuple[Link, RecordKind, str, str]] = []
         for link in links:
@@ -116,7 +122,7 @@ class LinkService:
             state = other_summary.state if other_summary else None
             grouped[other_kind].append(
                 LinkItem(
-                    link_id=link.id,
+                    link_id=link.id or None,
                     id=other_id,
                     title=title,
                     state=state,
@@ -142,11 +148,26 @@ class LinkService:
             for step in TRACE_STEPS
         ]
 
+    def _all_links(self, project_id: str) -> list[Link]:
+        """Return stored links, then those that fields make and no stored link repeats."""
+        stored = self._store.for_project(project_id)
+        stored.sort(key=lambda link: (link.created_at, link.id), reverse=True)
+        joined = {
+            frozenset({(link.from_kind, link.from_id), (link.to_kind, link.to_id)})
+            for link in stored
+        }
+        fields = field_links(self._connection, self._organization_id, project_id)
+        return stored + [
+            link
+            for link in fields
+            if frozenset({(link.from_kind, link.from_id), (link.to_kind, link.to_id)}) not in joined
+        ]
+
     def _reachable_nodes(
         self, project_id: str, start_kind: RecordKind, start_id: str
     ) -> set[tuple[RecordKind, str]]:
         adjacency: dict[tuple[RecordKind, str], list[tuple[RecordKind, str]]] = defaultdict(list)
-        for link in self._store.for_project(project_id):
+        for link in self._all_links(project_id):
             source = (link.from_kind, link.from_id)
             target = (link.to_kind, link.to_id)
             adjacency[source].append(target)

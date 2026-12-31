@@ -54,10 +54,10 @@ def test_epic_states_numbering_outcomes_and_moving_tickets(client, project):
     ).json()
 
     # Assign ticket to e1
-    client.patch(
+    ticket = client.patch(
         f"/api/tickets/{ticket['id']}",
         json={"epic_id": e1["id"], "version": ticket["version"]},
-    )
+    ).json()
     assert client.get(f"/api/epics/{e1['id']}").json()["state"] == "not_started"
 
     # Link a decision to the ticket -> appears in outcomes (artifact omitted)

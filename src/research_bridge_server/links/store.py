@@ -83,7 +83,7 @@ class LinkStore:
         )
         return [_to_link(row) for row in rows]
 
-    def for_project(self, project_id: str) -> Sequence[Link]:
+    def for_project(self, project_id: str) -> list[Link]:
         """Return every link inside one project."""
         rows = self._connection.execute(
             select(_links)

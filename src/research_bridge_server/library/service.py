@@ -1,5 +1,6 @@
 """What a person can do with papers and notes in a project."""
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import datetime
@@ -73,8 +74,12 @@ class LibraryService:
     async def add_paper(
         self, project_id: str, new: NewProjectPaper, openalex: OpenAlex
     ) -> ProjectPaper:
-        """Look up a paper by DOI in OpenAlex and save it to the project."""
-        self._require_research(project_id)
+        """Look up a paper by DOI in OpenAlex and save it to the project.
+
+        Nothing is locked while OpenAlex answers: another request waiting for that lock would
+        stop the server. The project is locked and checked again before saving.
+        """
+        self._projects.find(project_id).require_part(Part.RESEARCH)
         doi = _normalize_doi(new["doi"])
         question_id = new.get("question_id")
         if question_id is not None:
@@ -98,11 +103,18 @@ class LibraryService:
             note_count=0,
             added_at=self._now,
             version=1,
+            retracted=bool(fetched["retracted"]),
         )
-        if not self._store.add_paper(paper):
-            raise PaperAlreadyAdded(f"The paper with DOI {doi} is already in this project.")
-        logger.info("project paper added", extra={"project_paper_id": paper.id})
+        await asyncio.to_thread(self._save_new_paper, paper)
         return paper
+
+    def _save_new_paper(self, paper: ProjectPaper) -> None:
+        self._require_research(paper.project_id)
+        if paper.question_id is not None:
+            self._require_question_in_project(paper.project_id, paper.question_id)
+        if not self._store.add_paper(paper):
+            raise PaperAlreadyAdded(f"The paper with DOI {paper.doi} is already in this project.")
+        logger.info("project paper added", extra={"project_paper_id": paper.id})
 
     def change_paper(self, paper_id: str, changes: ProjectPaperChanges) -> ProjectPaper:
         """Link or unlink a paper to a research question if the version matches."""
@@ -137,6 +149,7 @@ class LibraryService:
             note_count=current.note_count,
             added_at=current.added_at,
             version=current.version + 1,
+            retracted=current.retracted,
         )
         if not self._store.save_paper(updated, expected_version=current.version):
             raise LibraryRecordChanged(

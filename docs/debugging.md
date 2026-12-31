@@ -49,4 +49,5 @@ The server writes no log lines of its own, and errors have no request ID.
 | `a migration failed` | The last `Running upgrade` line names it. Nothing was changed | Fix that file, then `make db` |
 | `Can't locate revision` | The database was upgraded by other code | Get that code, or [rebuild it](features/database.md#rebuild-before-the-first-release) |
 | `Multiple head revisions` | Two branches added a migration after the same one | Point your `down_revision` at the newest migration on `main` |
+| Every request hangs, also `/api/health` | An `async` route waited for a database lock on the event loop | Restart. Lock in a thread, and never hold a lock across a slow `await` |
 | `Refusing to upgrade the main database from a Git worktree` | `make start` or `make db` was run inside a worktree | Use `make try` (isolated database and port 8100+) and `make try-clean` when done |

@@ -37,3 +37,7 @@ class SubtaskRefused(RefusedByRule):
 
 class CircleRefused(RefusedByRule):
     """Tickets or sprints would wait for each other, so none could start."""
+
+
+class EpicsOff(RefusedByRule):
+    """A ticket cannot change its epic while epics are turned off in the project."""

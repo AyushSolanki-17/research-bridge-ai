@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Connection,
     DateTime,
@@ -45,6 +46,7 @@ _project_papers = Table(
     Column("question_id", Text),
     Column("added_at", DateTime(timezone=True)),
     Column("version", Integer),
+    Column("retracted", Boolean),
 )
 
 _paper_notes = Table(
@@ -123,6 +125,7 @@ class LibraryStore:
                 fetched_at=paper.fetched_at,
                 question_id=paper.question_id,
                 added_at=paper.added_at,
+                retracted=paper.retracted,
                 version=paper.version,
             )
             .on_conflict_do_nothing(index_elements=["project_id", "doi"])
@@ -232,6 +235,7 @@ def _to_paper(row: Row[tuple[Any, ...]], note_count: int) -> ProjectPaper:
         note_count=note_count,
         added_at=row.added_at,
         version=row.version,
+        retracted=bool(row.retracted),
     )
 
 

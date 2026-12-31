@@ -4,12 +4,12 @@ A person can record claims and attach supporting or opposing proof from project 
 
 ## How it works
 
-The server keeps claims and proofs in [claims/](../src/research_bridge_server/claims/).
+The server keeps claims and proofs in [claims/](../../src/research_bridge_server/claims/).
 
-- [models.py](../src/research_bridge_server/claims/models.py) defines `Claim`, `Proof`, `ClaimFlag`, `ClaimState`, `ProofKind`, `ProofMeaning`, `RunResult`, and the `ResultProvider` protocol.
-- [store.py](../src/research_bridge_server/claims/store.py) reads and writes `claims` and `claim_proofs`, checks paper retraction flags, and exposes `is_used_as_proof()`.
-- [service.py](../src/research_bridge_server/claims/service.py) enforces quote length (max 75 words), unverified agent number refusal, proof checking, and server-computed flags.
-- [routes.py](../src/research_bridge_server/claims/routes.py) exposes:
+- [models.py](../../src/research_bridge_server/claims/models.py) defines `Claim`, `Proof`, `ClaimFlag`, `ClaimState`, `ProofKind`, `ProofMeaning`, `RunResult`, and the `ResultProvider` protocol.
+- [store.py](../../src/research_bridge_server/claims/store.py) reads and writes `claims` and `claim_proofs`, checks paper retraction flags, and exposes `is_used_as_proof()`.
+- [service.py](../../src/research_bridge_server/claims/service.py) enforces quote length (max 75 words), unverified agent number refusal, proof checking, and server-computed flags.
+- [routes.py](../../src/research_bridge_server/claims/routes.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/claims`
   - `GET`, `PATCH /api/claims/{claim_id}`
   - `POST /api/claims/{claim_id}/proofs`
@@ -25,8 +25,9 @@ The server keeps claims and proofs in [claims/](../src/research_bridge_server/cl
 - A number reported by an agent without its results file attached cannot support a claim (`409`).
 - `result_changed` stays until a person calls `POST /api/proofs/{proof_id}/check`.
 - A paper used as proof cannot be deleted (`409`).
+- `paper_retracted` uses what OpenAlex said when the paper was added. A retraction published later is not noticed.
 - Run results are read through the `ResultProvider` interface; by default `NoRunsProvider` returns `None` until experiment runs are added.
 
 ## Checks
 
-Covered by [tests/test_claims.py](../tests/test_claims.py): every flag, changed value cleared by `check`, unverified agent number refusal, quote word limit, opposing-only proof, deleting a paper used as proof, claim trace with missing steps, engineering-only project, and isolation between organizations.
+Covered by [tests/test_claims.py](../../tests/test_claims.py): every flag, changed value cleared by `check`, unverified agent number refusal, quote word limit, opposing-only proof, deleting a paper used as proof, claim trace with missing steps, engineering-only project, and isolation between organizations.

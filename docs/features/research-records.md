@@ -4,12 +4,12 @@ A person can record research questions, hypotheses, and decisions for a project,
 
 ## How it works
 
-The server keeps them in [research/](../src/research_bridge_server/research/).
+The server keeps them in [research/](../../src/research_bridge_server/research/).
 
-- [models.py](../src/research_bridge_server/research/models.py) defines `Question`, `Hypothesis`, `Decision`, and `RefusedOption`, along with the state rules.
-- [store.py](../src/research_bridge_server/research/store.py) reads and writes the `questions`, `hypotheses`, and `decisions` tables, scoped to one organization.
-- [service.py](../src/research_bridge_server/research/service.py) checks project access, optimistic `version` matching, and research-part rules before saving.
-- [routes.py](../src/research_bridge_server/research/routes.py) exposes:
+- [models.py](../../src/research_bridge_server/research/models.py) defines `Question`, `Hypothesis`, `Decision`, and `RefusedOption`, along with the state rules.
+- [store.py](../../src/research_bridge_server/research/store.py) reads and writes the `questions`, `hypotheses`, and `decisions` tables, scoped to one organization.
+- [service.py](../../src/research_bridge_server/research/service.py) checks project access, optimistic `version` matching, and research-part rules before saving.
+- [routes.py](../../src/research_bridge_server/research/routes.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/questions`
   - `GET`, `PATCH /api/questions/{question_id}`
   - `GET`, `POST /api/projects/{project_id}/hypotheses`
@@ -33,4 +33,4 @@ Lists return newest first.
 
 ## Checks
 
-Covered by [tests/test_research.py](../tests/test_research.py), including missing reasons, answering or dropping without required text, version conflicts, replacing a decision twice, engineering-only projects, and isolation between organizations.
+Covered by [tests/test_research.py](../../tests/test_research.py), including missing reasons, answering or dropping without required text, version conflicts, replacing a decision twice, engineering-only projects, and isolation between organizations.

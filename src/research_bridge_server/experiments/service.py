@@ -123,6 +123,7 @@ class ExperimentService:
             plan_version=next_plan_version,
             version=current.version + 1,
         )
+        updated.check_plan_still_complete()
         if not self._store.save(updated, expected_version=current.version):
             raise ExperimentChanged(
                 "This experiment changed since you opened it. Reload the page and try again."

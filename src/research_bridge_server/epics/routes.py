@@ -49,6 +49,7 @@ class EpicAnswer(BaseModel):
     done_when: str
     stop_when: str
     state: EpicState
+    stopped_reason: str | None
     tickets_by_sprint: list[SprintGroupAnswer]
     outcomes: dict[str, list[OutcomeItemAnswer]]
     version: int
@@ -64,6 +65,7 @@ class EpicAnswer(BaseModel):
             done_when=epic.done_when,
             stop_when=epic.stop_when,
             state=epic.state,
+            stopped_reason=epic.stopped_reason,
             tickets_by_sprint=[
                 SprintGroupAnswer(
                     sprint_id=group.sprint_id,
