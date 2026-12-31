@@ -20,7 +20,7 @@ Start here when something is wrong. The [debug-problem skill](../.agents/skills/
 
 ## Where to look
 
-A request goes through `api.py`, then `openalex.py`, then `cache.py`. The citation map adds `citation_map.py` before `openalex.py`.
+A paper request goes through `paper_search/router.py`, then `openalex_client.py`, then `cache.py`. The citation map adds `citation_map.py` before `openalex_client.py`.
 
 ## Known problems
 

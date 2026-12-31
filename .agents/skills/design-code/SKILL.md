@@ -19,8 +19,6 @@ One folder for each record, directly in the package: `tickets/`, `sprints/`. Som
 
 Tables are in `database/tables/`, next to `database/migrations/`. Only repositories import them, and each table is described once. Shared technical code is in `core/`, which imports no record folder. Folders import each other in one direction, never in a circle, and never another folder's repository.
 
-**The code is still moving to this.** A new folder follows it. In an old folder, keep its file names (`routes.py`, `store.py`, `inputs.py`, `errors.py`) and follow the rules. Move or rename files only when that is the task. Until `core/` exists, use the shared files in the package root.
-
 ## Principles
 
 - **One job:** a class or function has one reason to change. If you need "and" to describe it, split it.
@@ -37,7 +35,11 @@ Tables are in `database/tables/`, next to `database/migrations/`. Only repositor
 - **Size:** file 300 lines, function 40, class 15 methods. Never use `noqa` for size.
 - **Names:** backend words, never screens: no `home`, `page`, `card`. No `utils`, `helpers`, `common`, `manager`. `get` returns or raises, `find` may return `None`.
 - **Types:** no bare `dict` or `Any` past the edge. Make a small class.
-- **Errors:** raise our own, saying what happened and what to do. Never hide one, return `(result, error)`, or raise `HTTPException` in a service. Catch only what you can handle, with `raise ... from error`.
+- **Errors:** raise our own, saying what happened and what to do. The class name becomes the public `code`. Never hide one, return `(result, error)`, or raise `HTTPException` in a service. Catch only what you can handle, with `raise ... from error`.
+- **SQL:** build queries from the columns in `database/tables/`. Never write SQL by hand or join text into it. Only `database/` may, for commands without a typed form.
+- **Fast:** a list costs a fixed number of queries: read what belongs to all rows with `is_one_of(column, ids)`, never inside a loop. Save many rows in one call. Look up in a `dict` or `set`, not in a list. Count and filter in the database.
+- **Safe:** find the caller and check the size before reading a body. Limit every list, file and unpacked archive. Put outside text into other formats only through their encoder (`json.dumps`). A check that a later write depends on needs a lock or a unique rule. Hold no lock while waiting for another service.
+- **Private limits:** an answer never names a limit that protects the server (attempts, rates, sizes). Rules for what a person types may, so that they can fix it.
 - **Logs:** a service logs each change once, with IDs. Never keys, prompts or private text.
 - **Comments:** at most 2 lines, and why, not what. Docstrings are short and list `Raises:`.
 - **Routes** that use the database are `def`, not `async def`.

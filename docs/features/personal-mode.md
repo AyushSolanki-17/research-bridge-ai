@@ -28,7 +28,7 @@ One person plans projects, tickets and sprints on their own computer, without si
 
 ## Errors and logs
 
-Every error of a project or ticket is `{"detail": "...", "request_id": "..."}`. The ID is also in the `X-Request-ID` header and on every log line of that request.
+Every error has the same form, with a sentence in `detail`, a fixed `code` for programs and a `request_id`. See [errors](../architecture.md#errors). The ID is also in the `X-Request-ID` header and on every log line of that request.
 
 | Status | Meaning |
 |---|---|

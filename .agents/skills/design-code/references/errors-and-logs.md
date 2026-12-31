@@ -2,16 +2,17 @@
 
 Each error inherits from one shared kind. One central handler turns kinds into statuses.
 
-| Kind today | Later name | Status | When |
-|---|---|---|---|
-| `InputInvalid` | `InvalidInputError` | 422 | A value cannot be used |
-| `Unauthorized` | `AuthenticationError` | 401 | We do not know who this is |
-| `Forbidden` | `PermissionDeniedError` | 403 | We know, and they may not |
-| `NotFound` | `NotFoundError` | 404 | Not in this organization. Never say that another one has it |
-| `RefusedByRule` | `ConflictError` | 409 | The record's state does not allow it |
-| `TooManyAttempts` | `RateLimitError` | 429 | Wait, then try again |
+| Kind | Status | When |
+|---|---|---|
+| `InvalidInputError` | 422 | A value cannot be used |
+| `AuthenticationError` | 401 | We do not know who this is |
+| `PermissionDeniedError` | 403 | We know, and they may not |
+| `NotFoundError` | 404 | Not in this organization. Never say that another one has it |
+| `ConflictError` | 409 | The record's state does not allow it |
+| `RateLimitError` | 429 | Too many tries. Never say how many are allowed |
+| `ExternalServiceError` | 502 | A service we depend on failed |
 
-Use the names that exist in the code you work in.
+Add a class for each thing that can go wrong: `class TicketNotFound(NotFoundError)`. Its name becomes the `code` in the answer, `ticket_not_found`, so renaming it changes the API.
 
 ## Where everything may be caught
 

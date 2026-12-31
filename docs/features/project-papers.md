@@ -4,11 +4,11 @@ A person can add a paper to a project by DOI, link it to a research question, an
 
 ## How it works
 
-The server keeps them in [library/](../../src/research_bridge_server/library/).
+The server keeps them in [project_papers/](../../src/research_bridge_server/project_papers/).
 
 - [models.py](../../src/research_bridge_server/project_papers/models.py) defines `ProjectPaper` and `PaperNote`.
-- [repository.py](../../src/research_bridge_server/project_papers/repository.py) reads and writes the `project_papers` and `paper_notes` tables, scoped to one organization.
-- [service.py](../../src/research_bridge_server/project_papers/service.py) validates and normalizes DOIs, asks `papers/` (`OpenAlex`) for the paper's facts, prevents duplicates, checks `version`, and enforces the note-count check on delete.
+- [repository.py](../../src/research_bridge_server/project_papers/repository.py) and [note_repository.py](../../src/research_bridge_server/project_papers/note_repository.py) read and write papers and notes, scoped to one organization.
+- [service.py](../../src/research_bridge_server/project_papers/service.py) normalizes DOIs, asks OpenAlex for the facts, prevents duplicates, checks `version`, and asks before a delete whether notes, links or proofs still need the paper. [events.py](../../src/research_bridge_server/project_papers/events.py) describes these guards. [note_service.py](../../src/research_bridge_server/project_papers/note_service.py) handles notes.
 - [router.py](../../src/research_bridge_server/project_papers/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/papers`
   - `GET`, `PATCH`, `DELETE /api/project-papers/{paper_id}`

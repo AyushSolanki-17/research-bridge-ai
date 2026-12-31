@@ -5,15 +5,17 @@ question, report progress, and send its work to Review. Only a person can mark a
 
 ## How it works
 
-- [`agents/models.py`](../../src/research_bridge_server/agents/models.py) defines task states
+- [`agent_tasks/models.py`](../../src/research_bridge_server/agent_tasks/models.py) defines task states
   (`queued`, `taken`, `asking`, `in_review`, `approved`, `sent_back`, `no_news`), attempt statuses,
   connections, questions, and the 2-hour `no_news` rule.
-- [`agents/repository.py`](../../src/research_bridge_server/agents/repository.py) stores connections, tasks,
-  attempts, and questions in PostgreSQL, scoped by `organization_id`, and locks task rows with
-  `FOR UPDATE` so simultaneous `take_task` calls have one winner.
-- [`agents/service.py`](../../src/research_bridge_server/agents/service.py) holds all queue rules
-  shared by the web routes and the MCP tools.
-- [`agents/router.py`](../../src/research_bridge_server/agents/router.py) exposes:
+- `task_repository.py`, `attempt_repository.py`, `question_repository.py` and `activity_repository.py`
+  store one kind of row each, scoped by `organization_id`. Taking a task locks its row with
+  `FOR UPDATE`, so simultaneous `take_task` calls have one winner.
+- [`queue_service.py`](../../src/research_bridge_server/agent_tasks/queue_service.py) holds what a person does with
+  the queue and [`work_service.py`](../../src/research_bridge_server/agent_tasks/work_service.py) what an agent does with
+  a task. Web routes and MCP tools share them.
+- [`agent_connections/`](../../src/research_bridge_server/agent_connections/) holds the connections and their tokens.
+- [`agent_tasks/router.py`](../../src/research_bridge_server/agent_tasks/router.py) exposes:
   - `GET /api/agents/queue`
   - `POST /api/projects/{id}/tasks`
   - `GET /api/tasks/{id}`

@@ -11,7 +11,6 @@ license = "LicenseRef-PolyForm-Shield-1.0.0"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28",
-    "mcp>=2.4.1",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +20,7 @@ workspace = [
     "alembic>=1.16",
     "argon2-cffi>=25.1.0",
     "fastapi>=0.115",
+    "mcp>=2.4.1",
     "psycopg[binary]>=3.2",
     "sqlalchemy>=2",
     "uvicorn[standard]>=0.34",
@@ -76,7 +76,7 @@ max-statements = 30
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "D", "S101", "PLR2004"]
 "library/tests/**" = ["ANN", "D", "S101", "PLR2004"]
-"src/research_bridge_server/paper_search/cache_repository.py" = ["ANN401"]  # it saves any answer
+"src/research_bridge_server/paper_search/cache.py" = ["ANN401"]  # it saves any answer
 ".agents/**" = ["D102", "ERA001", "INP001"]
 
 [tool.mypy]

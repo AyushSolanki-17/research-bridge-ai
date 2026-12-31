@@ -5,7 +5,7 @@ config snippet, and check whether the agent has called the server.
 
 ## How it works
 
-- [`agents/setup_text.py`](../../src/research_bridge_server/agents/setup_text.py) returns the
+- [`agent_connections/setup_text.py`](../../src/research_bridge_server/agent_connections/setup_text.py) returns the
   documented command, file path, config snippet, and `checked_on` date (`2026-12-31`) for
   `claude-code`, `codex`, `antigravity`, and `cursor`.
   - **Claude Code**: `claude mcp add --transport http research-bridge <url> --header "Authorization: Bearer YOUR_TOKEN"`, or `.mcp.json`.

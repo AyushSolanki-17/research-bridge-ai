@@ -1,6 +1,6 @@
 # Research Bridge AI: agent instructions
 
-The Python backend that finds papers and follows their citations. It is a library with a small web server on top.
+The Python server of Research Bridge: projects, tickets, research records, runs and coding agents. Its paper search also works as a library.
 
 ## How to work
 
@@ -31,9 +31,9 @@ A developer who has never seen the code must be able to find and fix a bug in it
 ## Rules for this repository
 
 - This repository is public. Its files, comments, tests and commit messages must make sense on their own. Write only about features described here.
-- `openalex.py` holds all OpenAlex knowledge. `api.py` only turns web requests into calls to it.
-- The library must work without FastAPI installed. Only `api.py` and the `workspace` folder may import it.
-- `workspace/` is the server for projects, tickets and sprints. The library never imports it. Every record carries an organization ID, and each feature has a test where another organization is refused.
+- `paper_search/openalex_client.py` holds all OpenAlex knowledge.
+- `paper_search` must work as a library with only `httpx` installed. Its `router.py` is the only file there that may import FastAPI.
+- Every record carries an organization ID, and each feature has a test where another organization is refused.
 - Unknown is not zero. Keep missing values as `None`.
 - A citation means one paper refers to another. Never call it support, agreement or influence.
 - Say when a result is incomplete. Never drop papers silently.

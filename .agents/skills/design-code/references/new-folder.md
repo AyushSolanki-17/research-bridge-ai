@@ -2,7 +2,7 @@
 
 1. Create only the files that have content, in this order: `models.py`, `exceptions.py`, table and migration, `repository.py`, `service.py`, `dependencies.py`, `schemas.py`, `router.py`.
 2. **Table:** describe it once in `database/tables/<record>.py`, with `organization_id`. Create the migration with `make migration`. A migration never imports from `tables/`.
-3. **Register** the router in `registry.py`. Until that file exists, in `_include_routers` in the app file.
+3. **Register** the router in `registry.py`. Listeners and ports are joined there too, in `connect_areas`.
 4. **Test** through the service or a route: the main path, each refusal, and another organization being refused.
 
 ## When two folders need each other

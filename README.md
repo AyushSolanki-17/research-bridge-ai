@@ -58,7 +58,7 @@ uv add git+https://github.com/AyushSolanki-17/research-bridge-ai.git
 import asyncio
 
 import httpx
-from research_bridge_server.paper_search.cache_repository import FileCache
+from research_bridge_server.paper_search.cache import FileCache
 from research_bridge_server.paper_search.openalex_client import OpenAlex
 
 
@@ -75,9 +75,9 @@ asyncio.run(main())
 
 ```mermaid
 flowchart LR
-    web[Web request] --> api[api.py] --> openalex[openalex.py] --> OA[(OpenAlex)]
+    web[Web request] --> api[router.py] --> openalex[openalex_client.py] --> OA[(OpenAlex)]
     code[Your Python code] --> openalex
-    openalex --> cache[(cache.py<br/>SQLite)]
+    openalex --> cache[(cache.py<br/>one file)]
 ```
 
 ## Develop

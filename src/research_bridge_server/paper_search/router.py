@@ -12,7 +12,7 @@ from fastapi import Path as UrlPath
 from fastapi.responses import FileResponse
 
 from research_bridge_server.core.http.exception_handlers import add_error_answers
-from research_bridge_server.paper_search.cache_repository import FileCache
+from research_bridge_server.paper_search.cache import FileCache
 from research_bridge_server.paper_search.citation_map import (
     DEFAULT_PAPERS,
     MAX_PAPERS,
@@ -44,7 +44,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ) as client:
         app.state.openalex = OpenAlex(client, cache)
         yield
-    cache.close()
 
 
 app = FastAPI(title="Research Bridge", lifespan=lifespan)

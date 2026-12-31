@@ -6,8 +6,9 @@ any existing record.
 
 ## How it works
 
-- [`suggestions/service.py`](../../src/research_bridge_server/suggestions/service.py) backs both
-  the MCP tools and the web routes.
+- [`suggestions/service.py`](../../src/research_bridge_server/suggestions/service.py) saves and decides
+  suggestions, for the MCP tools and the web routes. [`research_context.py`](../../src/research_bridge_server/suggestions/research_context.py)
+  holds what an agent may read.
 - MCP read tools:
   - `get_research_context(task_id)` returns linked questions (without answers or notes),
     decisions, paper metadata (without PDFs or notes), and claims.

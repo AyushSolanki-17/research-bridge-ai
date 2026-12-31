@@ -4,7 +4,7 @@ A person can create, list, and cancel script keys so training scripts can send r
 
 ## How it works
 
-The server keeps script keys in [keys/](../../src/research_bridge_server/keys/).
+The server keeps script keys in [script_keys/](../../src/research_bridge_server/script_keys/).
 
 - [models.py](../../src/research_bridge_server/script_keys/models.py) generates keys (`rb_` plus 32 random URL-safe bytes), hashes them with SHA-256, defines the limits (600 requests/minute, 5 MB/request, 2 million events/run), and provides `KeyRateLimiter`.
 - [repository.py](../../src/research_bridge_server/script_keys/repository.py) stores only the SHA-256 hash and `last_four` in `script_key`, scoped to one organization for management.
@@ -13,7 +13,7 @@ The server keeps script keys in [keys/](../../src/research_bridge_server/keys/).
   - `GET /api/projects/{project_id}/script-keys`
   - `POST /api/projects/{project_id}/script-keys` (returns `secret` once)
   - `DELETE /api/script-keys/{key_id}`
-- [middleware.py](../../src/research_bridge_server/core/http/middleware.py) rejects any `Authorization: Bearer` request on routes other than `POST /api/otlp/v1/logs` (and `/mcp`, which checks [agent tokens](connect-an-agent.md) itself) with `403`, and rejects requests over 5 MB with `413`.
+- [middleware.py](../../src/research_bridge_server/core/http/middleware.py) rejects any `Authorization: Bearer` request on routes other than `POST /api/otlp/v1/logs` (and `/mcp`, which checks [agent tokens](connect-an-agent.md) itself) with `403`, and [body_limit.py](../../src/research_bridge_server/core/http/body_limit.py) rejects requests over 5 MB with `413`, also when they hide their length.
 
 ## Rules and limits
 

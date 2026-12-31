@@ -4,13 +4,13 @@ A person can link research records and tickets inside a project so each record s
 
 ## How it works
 
-The server keeps links in [links/](../../src/research_bridge_server/links/).
+The server keeps links in [traceability/](../../src/research_bridge_server/traceability/).
 
 - [models.py](../../src/research_bridge_server/traceability/models.py) defines `RecordKind`, the single `ALLOWED_PAIRS` list, `allow_pair()`, `TRACE_STEPS`, and link/trace data classes.
-- [registry.py](../../src/research_bridge_server/traceability/registry.py) holds the registry where each area registers a resolver returning titles, states, and project IDs.
-- [fields.py](../../src/research_bridge_server/traceability/fields.py) reads the links that a record's own field makes.
-- [builtin.py](../../src/research_bridge_server/traceability/builtin.py) registers resolvers for `question`, `hypothesis`, `decision`, `paper`, `ticket`, `experiment`, `claim`, `section`, and `epic`.
-- [repository.py](../../src/research_bridge_server/traceability/repository.py) reads and writes the shared `links` table, scoped to one organization, and provides `has_links()`.
+- [record_repository.py](../../src/research_bridge_server/traceability/record_repository.py) reads the title, state and project of any linkable record.
+- [field_link_repository.py](../../src/research_bridge_server/traceability/field_link_repository.py) reads the links that a record's own field makes, with one query.
+- [graph.py](../../src/research_bridge_server/traceability/graph.py) finds what is connected. It knows no database.
+- [repository.py](../../src/research_bridge_server/traceability/repository.py) reads and writes the shared `links` table, scoped to one organization.
 - [service.py](../../src/research_bridge_server/traceability/service.py) checks allowed pairs, same-project membership, engineering-project refusals, bidirectional link grouping, trace BFS, and tickets without a reason.
 - [router.py](../../src/research_bridge_server/traceability/router.py) exposes:
   - `GET /api/{kind}/{record_id}/links`
