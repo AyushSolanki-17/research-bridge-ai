@@ -24,11 +24,11 @@ A **migration** is a small file with one change to the tables. The database reme
 1. `make db` starts the server in [compose.yaml](../../compose.yaml): PostgreSQL 18 on port 5433, open only to this computer.
 2. [`__main__.py`](../../src/research_bridge_server/database/__main__.py) reads `DATABASE_URL`. [`address.py`](../../src/research_bridge_server/database/address.py) checks it.
 3. [`upgrade.py`](../../src/research_bridge_server/database/upgrade.py) takes a lock, creates the database if it is missing, and starts Alembic, the tool that runs migrations.
-4. Alembic runs [`migrations/env.py`](../../src/research_bridge_server/database/migrations/env.py), then each new file in `migrations/versions/`, in order.
+4. Alembic runs [`database/migrations/env.py`](../../src/research_bridge_server/database/migrations/env.py), then each new file in `migrations/versions/`, in order.
 
 `make migration` copies [`script.py.mako`](../../src/research_bridge_server/database/migrations/script.py.mako). Its settings are under `tool.alembic` in `pyproject.toml`.
 
-The server uses [`connection.py`](../../src/research_bridge_server/database/connection.py): one transaction for each request, so everything it does is saved, or nothing.
+The server uses [`engine.py`](../../src/research_bridge_server/database/engine.py): one transaction for each request, so everything it does is saved, or nothing.
 
 ## Backups
 

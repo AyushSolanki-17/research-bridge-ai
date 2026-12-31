@@ -1,0 +1,183 @@
+"""The tables of runs, as the newest migration leaves them."""
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Double,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Table,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+
+from research_bridge_server.database.tables.metadata import metadata
+
+runs_table = Table(
+    "run",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("project_id", Text, nullable=False),
+    Column("number", Integer, nullable=False),
+    Column("state", Text, nullable=False),
+    Column("ticket_id", Text),
+    Column("experiment_id", Text),
+    Column("commit", Text),
+    Column("has_uncommitted_changes", Boolean, nullable=False, server_default=text("false")),
+    Column("changed_files", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("seed", Integer),
+    Column("settings", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("environment", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("computer", Text),
+    Column("sent_by", Text, nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("ended_at", DateTime(timezone=True)),
+    Column("last_signal_at", DateTime(timezone=True), nullable=False),
+    Column("invalidated_reason", Text),
+    Column("invalidated_at", DateTime(timezone=True)),
+    Column("created_by", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("recount", JSONB),
+    UniqueConstraint("organization_id", "id", name="run_organization_id_id_key"),
+    ForeignKeyConstraint(
+        ["organization_id", "project_id"],
+        ["projects.organization_id", "projects.id"],
+        name="run_organization_id_project_id_fkey",
+    ),
+    ForeignKeyConstraint(
+        ["project_id", "experiment_id"],
+        ["experiments.project_id", "experiments.id"],
+        name="run_project_id_experiment_id_fkey",
+    ),
+    UniqueConstraint("project_id", "id", name="run_project_id_id_key"),
+    UniqueConstraint("project_id", "number", name="run_project_id_number_key"),
+    ForeignKeyConstraint(
+        ["project_id", "ticket_id"],
+        ["tickets.project_id", "tickets.id"],
+        name="run_project_id_ticket_id_fkey",
+    ),
+    Index("run_by_experiment", "organization_id", "experiment_id"),
+    Index("run_by_project", "organization_id", "project_id", "number"),
+    Index("run_by_ticket", "organization_id", "ticket_id"),
+)
+
+run_events_table = Table(
+    "run_event",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("project_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("number", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("name", Text),
+    Column("step", Integer),
+    Column("value", Double),
+    Column("payload", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("at", DateTime(timezone=True), nullable=False),
+    ForeignKeyConstraint(
+        ["organization_id", "run_id"],
+        ["run.organization_id", "run.id"],
+        name="run_event_organization_id_run_id_fkey",
+    ),
+    UniqueConstraint("run_id", "number", name="run_event_run_id_number_key"),
+    Index("run_event_by_run", "organization_id", "run_id", "number"),
+    Index("run_event_series", "organization_id", "run_id", "kind", "name", "step", "number"),
+)
+
+run_files_table = Table(
+    "run_file",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("project_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("size", BigInteger, nullable=False),
+    Column("sha256", Text, nullable=False),
+    Column("place", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    ForeignKeyConstraint(
+        ["organization_id", "run_id"],
+        ["run.organization_id", "run.id"],
+        name="run_file_organization_id_run_id_fkey",
+    ),
+    UniqueConstraint("run_id", "name", "sha256", name="run_file_run_id_name_sha256_key"),
+    Index("run_file_by_run", "organization_id", "run_id"),
+)
+
+run_results_table = Table(
+    "run_result",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("project_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("value", Text, nullable=False),
+    Column("unit", Text),
+    Column("source", Text, nullable=False),
+    Column("correct_count", Integer),
+    Column("total_count", Integer),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("organization_id", "id", name="run_result_organization_id_id_key"),
+    ForeignKeyConstraint(
+        ["organization_id", "run_id"],
+        ["run.organization_id", "run.id"],
+        name="run_result_organization_id_run_id_fkey",
+    ),
+    UniqueConstraint("run_id", "name", name="run_result_run_id_name_key"),
+    Index("run_result_by_project_name", "organization_id", "project_id", "name"),
+)
+
+run_result_versions_table = Table(
+    "run_result_version",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("result_id", Text, nullable=False),
+    Column("version_number", Integer, nullable=False),
+    Column("value", Text, nullable=False),
+    Column("source", Text, nullable=False),
+    Column("reason", Text),
+    Column("at", DateTime(timezone=True), nullable=False),
+    ForeignKeyConstraint(
+        ["organization_id", "result_id"],
+        ["run_result.organization_id", "run_result.id"],
+        name="run_result_version_organization_id_result_id_fkey",
+    ),
+    UniqueConstraint(
+        "result_id", "version_number", name="run_result_version_result_id_version_number_key"
+    ),
+    Index("run_result_version_by_result", "organization_id", "result_id", "version_number"),
+)
+
+run_answers_table = Table(
+    "run_answer",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("project_id", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("document_id", Text, nullable=False),
+    Column("sequence", Integer, nullable=False),
+    Column("predicted", Text),
+    Column("expected", Text),
+    Column("is_right", Boolean),
+    Column("is_repeated", Boolean, nullable=False, server_default=text("false")),
+    Column("is_missing", Boolean, nullable=False, server_default=text("false")),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    ForeignKeyConstraint(
+        ["organization_id", "run_id"],
+        ["run.organization_id", "run.id"],
+        name="run_answer_organization_id_run_id_fkey",
+    ),
+    Index("run_answer_by_doc", "organization_id", "run_id", "document_id"),
+    Index("run_answer_by_run", "organization_id", "run_id", "sequence"),
+)

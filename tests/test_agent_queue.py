@@ -5,7 +5,6 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from uuid import uuid4
 
 import httpx2
 from conftest import THIS_COMPUTER
@@ -14,10 +13,8 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from work import Work
 
-from research_bridge_server.accounts.person import Person, current_person
-from research_bridge_server.api import create_app
-from research_bridge_server.dependencies import current_time
-from research_bridge_server.settings import AppMode
+from research_bridge_server.app import create_app
+from research_bridge_server.core.config import AppMode
 
 MCP_URL = "http://127.0.0.1:8000/mcp"
 
@@ -278,10 +275,7 @@ async def test_server_mode_requires_agent_token(product_database, clock):
             "PUBLIC_URL": "http://127.0.0.1:8000",
         }
     )
-    server_app.dependency_overrides[current_time] = lambda: clock.now
-    server_app.dependency_overrides[current_person] = lambda: Person(
-        "admin", organization_id=uuid4().hex
-    )
+    server_app.state.clock = lambda: clock.now
     try:
         transport = httpx2.ASGITransport(app=server_app, client=THIS_COMPUTER)
         async with (

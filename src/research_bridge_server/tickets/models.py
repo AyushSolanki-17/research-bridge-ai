@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from research_bridge_server.projects.models import Part
-from research_bridge_server.tickets.errors import (
+from research_bridge_server.tickets.exceptions import (
     BlockRefused,
     ChecksMissing,
     MoveRefused,

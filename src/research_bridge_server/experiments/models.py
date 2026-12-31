@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from research_bridge_server.experiments.errors import ExperimentMoveRefused
+from research_bridge_server.experiments.exceptions import ExperimentMoveRefused
 
 
 class ExperimentState(StrEnum):

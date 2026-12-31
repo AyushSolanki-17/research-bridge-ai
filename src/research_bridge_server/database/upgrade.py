@@ -8,14 +8,15 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from alembic.util import CommandError
-from sqlalchemy import URL, Connection, NullPool, create_engine, text
+from sqlalchemy import URL, Connection, NullPool, create_engine, func, select
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from research_bridge_server.database.errors import (
+from research_bridge_server.database.exceptions import (
     DatabaseUnavailable,
     DatabaseUpgradeFailed,
     short_reason,
 )
+from research_bridge_server.database.system_catalog import database_exists
 
 logger = logging.getLogger(__name__)
 
@@ -38,17 +39,14 @@ def upgrade_database(address: URL, migrations: Path = MIGRATIONS) -> None:
         # CREATE DATABASE is not allowed inside a transaction.
         server.execution_options(isolation_level="AUTOCOMMIT")
         # PostgreSQL releases this lock when the connection closes, also after a crash.
-        server.execute(text("SELECT pg_advisory_lock(hashtext(:name))"), {"name": address.database})
+        server.execute(select(func.pg_advisory_lock(func.hashtext(address.database))))
         _create_if_missing(server, address)
         _run_migrations(address, migrations)
     logger.info("database %s is ready", address.database)
 
 
 def _create_if_missing(server: Connection, address: URL) -> None:
-    exists = server.scalar(
-        text("SELECT true FROM pg_database WHERE datname = :name"), {"name": address.database}
-    )
-    if exists:
+    if database_exists(server, address):
         return
 
     quoted_name = server.dialect.identifier_preparer.quote_identifier(str(address.database))

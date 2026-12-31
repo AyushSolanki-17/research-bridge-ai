@@ -7,10 +7,10 @@ A person or script can record runs with their commit, settings, seed, results, f
 The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
 
 - [models.py](../../src/research_bridge_server/runs/models.py) defines `Run`, `RunState`, `NumberSource`, `RunWarning`, `RunResultRecord`, `ResultVersion`, `ResultRange`, `RunFile`, `RunEvent`, `SeriesPoint`, `RunComparison`, `effective_state`, `compute_warnings`, `wilson_interval_95`, `downsample_series`, and `compute_comparison`.
-- [store.py](../../src/research_bridge_server/runs/store.py) reads and writes `run`, `run_event`, `run_result`, `run_result_version`, and `run_file`, scoped to one organization.
+- [repository.py](../../src/research_bridge_server/runs/repository.py), `result_repository.py`, `event_repository.py` and `file_repository.py` read and write one kind of row each, scoped to one organization.
 - [provider.py](../../src/research_bridge_server/runs/provider.py) provides `DatabaseResultProvider` so claims read each result's current value, source, commit status, run count, and attached file status.
 - [service.py](../../src/research_bridge_server/runs/service.py) validates parent links, computes warnings and ranges, keeps result history intact, and excludes `not_valid` runs from comparison averages.
-- [routes.py](../../src/research_bridge_server/runs/routes.py) exposes:
+- [router.py](../../src/research_bridge_server/runs/router.py) exposes:
   - `GET /api/projects/{project_id}/runs?experiment=&ticket=&state=`
   - `POST /api/projects/{project_id}/runs`
   - `GET /api/projects/{project_id}/runs/compare?ids=`
@@ -22,8 +22,8 @@ The server keeps runs in [runs/](../../src/research_bridge_server/runs/).
   - `GET /api/runs/{run_id}/answers?only=repeated|wrong|missing`
   - `DELETE /api/runs/{run_id}/answers`
   - `POST /api/projects/{project_id}/runs/import?preview=true`
-- [imports.py](../../src/research_bridge_server/runs/imports.py) imports `.rbrun`, `.jsonl`, and `.csv` files in memory (never unpacking to disk), rejects unsafe paths, unknown archive entries, and archives over 200 MB unpacked, and passes `.rbrun` events through `ingest_events`.
-- [scoring.py](../../src/research_bridge_server/runs/scoring.py) stores prediction answers privately in `run_answer`, deduplicates repeats (keeping the last answer per document), recounts supported metrics (`accuracy`, `macro_f1`, `exact_match`, `mae`), and saves a `counted_again` version when the score differs beyond rounding.
+- [run_ingestion/](../../src/research_bridge_server/run_ingestion/) receives and imports runs. `service.py` saves events in groups and repeats nothing, `import_service.py` imports `.rbrun`, `.jsonl` and `.csv` files, and `archive.py` reads `.rbrun` files in memory and rejects unsafe paths, unknown entries and more than 200 MB unpacked. A table row with any bad value is reported and not saved.
+- [run_scoring/](../../src/research_bridge_server/run_scoring/) stores prediction answers privately in `run_answer`, keeps the last answer for each document, counts the supported metrics again (`accuracy`, `macro_f1`, `exact_match`, `mae`), and saves a `counted_again` version when the score differs beyond rounding.
 
 ## Rules and limits
 

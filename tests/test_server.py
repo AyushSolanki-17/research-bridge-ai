@@ -9,9 +9,9 @@ from local_database import full_text
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 
-from research_bridge_server.api import create_app
-from research_bridge_server.errors import InputInvalid, NotFound, RefusedByRule
-from research_bridge_server.logs import RequestFormatter, current_request_id
+from research_bridge_server.app import create_app
+from research_bridge_server.core.exceptions import ConflictError, InvalidInputError, NotFoundError
+from research_bridge_server.core.log_config import RequestFormatter, current_request_id
 
 PRIVATE = "private-word"
 
@@ -34,9 +34,9 @@ def lines(caplog) -> pytest.LogCaptureFixture:
 def failing(app: FastAPI, client: TestClient) -> TestClient:
     """The product with extra routes that fail in every way."""
     errors = {
-        "missing": NotFound("There is no paper 7."),
-        "refused": RefusedByRule("Paper 7 is closed."),
-        "wrong": InputInvalid("Paper 7 has no title."),
+        "missing": NotFoundError("There is no paper 7."),
+        "refused": ConflictError("Paper 7 is closed."),
+        "wrong": InvalidInputError("Paper 7 has no title."),
         "crash": ValueError(PRIVATE),
     }
 

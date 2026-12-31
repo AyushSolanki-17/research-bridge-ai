@@ -1,0 +1,98 @@
+"""Lists every area of the server and connects them. A new area is added here."""
+
+from fastapi import APIRouter, Depends, FastAPI
+
+from research_bridge_server.agent_connections.router import router as agent_connections
+from research_bridge_server.agent_connections.service import revoke_tokens_of
+from research_bridge_server.agent_tasks.listeners import follow_board_move, list_run_under_task
+from research_bridge_server.agent_tasks.router import router as agent_tasks
+from research_bridge_server.agent_tasks.tools import register_task_tools
+from research_bridge_server.authentication.dependencies import (
+    password_accounts,
+)
+from research_bridge_server.authentication.router import router as authentication
+from research_bridge_server.authentication.service import end_sessions_of
+from research_bridge_server.claims.listeners import refuse_paper_used_as_proof
+from research_bridge_server.claims.router import router as claims
+from research_bridge_server.comments.router import router as comments
+from research_bridge_server.core.http.status_router import router as status
+from research_bridge_server.core.identity import current_person
+from research_bridge_server.decisions.router import router as decisions
+from research_bridge_server.epics.router import router as epics
+from research_bridge_server.experiments.router import router as experiments
+from research_bridge_server.hypotheses.router import router as hypotheses
+from research_bridge_server.invitations.router import router as invitations
+from research_bridge_server.invitations.service import cancel_links_of
+from research_bridge_server.manuscripts.router import router as manuscripts
+from research_bridge_server.paper_search.router import router as papers
+from research_bridge_server.people.router import router as people
+from research_bridge_server.project_papers.router import router as project_papers
+from research_bridge_server.projects.router import router as projects
+from research_bridge_server.questions.router import router as questions
+from research_bridge_server.run_ingestion.import_router import router as run_imports
+from research_bridge_server.run_ingestion.router import router as run_receive
+from research_bridge_server.run_scoring.router import router as run_answers
+from research_bridge_server.runs.provider import DatabaseResultProvider
+from research_bridge_server.runs.router import router as runs
+from research_bridge_server.script_keys.router import router as script_keys
+from research_bridge_server.sprints.router import router as sprints
+from research_bridge_server.suggestions.router import router as suggestions
+from research_bridge_server.suggestions.tools import register_research_tools
+from research_bridge_server.tickets.router import router as tickets
+from research_bridge_server.tickets.sprint_progress import TicketSprintProgress
+from research_bridge_server.traceability.listeners import refuse_linked_paper
+from research_bridge_server.traceability.router import router as links
+from research_bridge_server.work_summary.router import router as work_summary
+
+# These decide for themselves who may enter.
+OPEN_ROUTERS: tuple[APIRouter, ...] = (status, authentication, invitations, run_receive)
+
+# Only for servers where people sign in with a password.
+PASSWORD_ROUTERS: tuple[APIRouter, ...] = (people,)
+
+SIGNED_IN_ROUTERS: tuple[APIRouter, ...] = (
+    papers,
+    work_summary,
+    projects,
+    tickets,
+    sprints,
+    questions,
+    hypotheses,
+    decisions,
+    project_papers,
+    experiments,
+    claims,
+    manuscripts,
+    epics,
+    links,
+    runs,
+    run_imports,
+    run_answers,
+    script_keys,
+    comments,
+    agent_connections,
+    agent_tasks,
+    suggestions,
+)
+
+AGENT_TOOLS = (register_task_tools, register_research_tools)
+
+
+def add_routes(app: FastAPI) -> None:
+    """Add the web addresses of every area, each behind the right door."""
+    for router in OPEN_ROUTERS:
+        app.include_router(router)
+    for router in PASSWORD_ROUTERS:
+        app.include_router(router, dependencies=[Depends(password_accounts)])
+    for router in SIGNED_IN_ROUTERS:
+        app.include_router(router, dependencies=[Depends(current_person)])
+
+
+def connect_areas(app: FastAPI) -> None:
+    """Tell each area who listens to it, so that areas need not import each other."""
+    app.state.access_listeners = (end_sessions_of, cancel_links_of, revoke_tokens_of)
+    app.state.after_ticket_move = (follow_board_move,)
+    app.state.run_listeners = (list_run_under_task,)
+    app.state.paper_delete_guards = (refuse_linked_paper, refuse_paper_used_as_proof)
+    app.state.result_provider = DatabaseResultProvider
+    app.state.sprint_progress = TicketSprintProgress

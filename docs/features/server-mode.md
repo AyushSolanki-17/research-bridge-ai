@@ -81,7 +81,7 @@ Run the notebook on its own and bring the results back in a file, instead of con
 PUBLIC_URL=https://lab.example.org make check-connection
 ```
 
-[`connection_check.py`](../../src/research_bridge_server/connection_check.py) calls `GET PUBLIC_URL/api/reachable` from outside and tells apart:
+[`connection_check.py`](../../src/research_bridge_server/core/connection_check.py) calls `GET PUBLIC_URL/api/reachable` from outside and tells apart:
 
 - `all_good` — server mode answered and requires sign-in.
 - `personal_mode` — personal mode is exposed without sign-in. Close the tunnel and switch to `APP_MODE=server`.
@@ -98,12 +98,13 @@ PUBLIC_URL=https://lab.example.org make check-connection
 - In server mode `/docs` and `/openapi.json` are off.
 - With a `localhost` `PUBLIC_URL` the server listens on this computer only.
 - Invitation and reset links are written to the log as `[hidden]`.
+- Each log line is one JSON object with `time`, `level`, `message`, `request_id` and the IDs it is about. Sign-ins, wrong passwords, password changes, invitations, role changes, removed people, script keys and agent connections each leave a line. Emails, passwords and tokens never do. A wrong password is logged with the IP address.
 - Removing an owner, or making them a member, cancels the invitations they made.
 - Inviting a removed person again, and accepting with their old email address, brings back their account and history with the new name, role and password.
 - There are no sign-in screens yet; these are API routes.
 - Passwords are hashed with Argon2id (12 to 200 characters, no special characters required).
 - Sessions are 32 random bytes stored as SHA-256 hashes, with `HttpOnly`, `SameSite=Lax` and `Secure` (except on localhost). They expire after 30 days or 7 days idle.
-- Seven wrong passwords within 15 minutes from one IP address or for one account return 429. This counts sign-in and the current password when changing it.
+- Seven wrong passwords within 15 minutes from one IP address or for one account return 429. This counts sign-in and the current password when changing it. The answer does not say how many tries are allowed. Sign-ins of other people do not wait meanwhile.
 - Forgotten password: run `make reset-password email=you@example.org` on the server to print a one-time 30-minute reset link. The app sends no email.
 - Roles are `owner` and `member`. Only owners manage people, invitations and see email addresses. The last owner cannot be demoted or removed (409).
 - Invitations are one-time 7-day links stored only as SHA-256 hashes.

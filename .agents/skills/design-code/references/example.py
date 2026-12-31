@@ -1,25 +1,37 @@
-"""An example of the code style. In the product, each part is its own file in one folder."""
+"""The shape of one record folder. In the product, each part below is its own file."""
 
 import logging
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Protocol
+
+from sqlalchemy import Column, Connection, MetaData, Table, Text, select, update
 
 logger = logging.getLogger(__name__)
 
+# database/tables/reviews.py
 
-# errors.py
+reviews = Table(
+    "reviews",
+    MetaData(),
+    Column("id", Text, primary_key=True),
+    Column("organization_id", Text, nullable=False),
+    Column("author", Text, nullable=False),
+    Column("state", Text, nullable=False),
+)
 
 
-class ReviewError(Exception):
-    """A review step was refused. The message is safe to show to a person."""
+# reviews/exceptions.py: in the product these inherit from the shared kinds
 
 
-class ReviewNotFound(ReviewError):
-    """There is no review with this ID in the person's organization."""
+class ReviewNotFound(Exception):
+    """There is no such review in the person's organization."""
 
 
-# models.py: the rules, with no database or HTTP
+class ReviewRefused(Exception):
+    """The review may not take this step now."""
+
+
+# reviews/models.py
 
 
 class ReviewState(StrEnum):
@@ -35,59 +47,71 @@ class Review:
 
     id: str
     author: str
-    state: ReviewState = ReviewState.OPEN
+    state: ReviewState
 
     def approve(self, reviewer: str) -> "Review":
-        """Return the approved review. Raises ReviewError if this person may not approve it."""
+        """Return the approved review.
+
+        Raises:
+            ReviewRefused: it is approved already, or the reviewer wrote it.
+        """
         if self.state is ReviewState.APPROVED:
-            raise ReviewError(f"Review {self.id} is already approved.")
+            raise ReviewRefused("This review is already approved.")
         if reviewer == self.author:
-            raise ReviewError(
-                f"{reviewer} wrote review {self.id}, so another person must check it."
-            )
+            raise ReviewRefused("Another person must check your work.")
         return replace(self, state=ReviewState.APPROVED)
 
 
-# store.py: a repository. It has a Protocol because tests use one in memory.
+# reviews/repository.py
 
 
-class ReviewStore(Protocol):
-    """Saves reviews. Every call is limited to one organization."""
+class ReviewRepository:
+    """Repository of reviews, limited to one organization."""
 
-    def find(self, organization_id: str, review_id: str) -> Review | None: ...
+    def __init__(self, connection: Connection, organization_id: str) -> None:
+        self._connection = connection
+        self._organization_id = organization_id
 
-    def save(self, organization_id: str, review: Review) -> None: ...
+    def find(self, review_id: str) -> Review | None:
+        """Return the review, or None if this organization has none."""
+        row = self._connection.execute(
+            select(reviews)
+            .where(reviews.c.organization_id == self._organization_id)
+            .where(reviews.c.id == review_id)
+        ).one_or_none()
+        return Review(row.id, row.author, ReviewState(row.state)) if row else None
+
+    def save(self, review: Review) -> None:
+        """Save the state of an existing review."""
+        self._connection.execute(
+            update(reviews)
+            .where(reviews.c.organization_id == self._organization_id)
+            .where(reviews.c.id == review.id)
+            .values(state=review.state)
+        )
 
 
-class MemoryReviewStore:
-    """Keeps reviews in memory, for tests."""
-
-    def __init__(self) -> None:
-        self._reviews: dict[tuple[str, str], Review] = {}
-
-    def find(self, organization_id: str, review_id: str) -> Review | None:
-        return self._reviews.get((organization_id, review_id))
-
-    def save(self, organization_id: str, review: Review) -> None:
-        self._reviews[organization_id, review.id] = review
-
-
-# service.py: the use case. Web routes and MCP tools both call it.
+# reviews/service.py: router.py and tools.py both call it
 
 
 class ReviewService:
-    """What people can do with reviews."""
+    """What a person or an agent can do with reviews."""
 
-    def __init__(self, store: ReviewStore) -> None:
-        self._store = store
+    def __init__(self, repository: ReviewRepository) -> None:
+        self._reviews = repository
 
-    def approve(self, organization_id: str, review_id: str, reviewer: str) -> Review:
-        """Approve a review. Raises ReviewNotFound or ReviewError."""
-        review = self._store.find(organization_id, review_id)
+    def approve(self, review_id: str, reviewer: str) -> Review:
+        """Approve a review.
+
+        Raises:
+            ReviewNotFound: no such review in this organization.
+            ReviewRefused: this person may not approve it now.
+        """
+        review = self._reviews.find(review_id)
         if review is None:
-            raise ReviewNotFound(f"There is no review {review_id}.")
+            raise ReviewNotFound("There is no such review. Check the ID.")
 
         approved = review.approve(reviewer)
-        self._store.save(organization_id, approved)
-        logger.info("review approved", extra={"review_id": review_id})
+        self._reviews.save(approved)
+        logger.info("review.approved", extra={"review_id": review_id})
         return approved

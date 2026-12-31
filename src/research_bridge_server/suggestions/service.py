@@ -1,123 +1,46 @@
-"""Rules for agent research reads and suggestions, shared by web routes and MCP tools."""
+"""What agents can suggest, and what a person does with it."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from uuid import uuid4
 
 from anyio import from_thread
-from sqlalchemy import Connection
 
-from research_bridge_server.accounts.person import Person
-from research_bridge_server.agents.errors import AgentForbidden
-from research_bridge_server.agents.models import MAX_ITEMS, MAX_TEXT_LENGTH, AgentTaskRow
-from research_bridge_server.agents.service import AgentService
-from research_bridge_server.claims.models import NoRunsProvider
-from research_bridge_server.claims.service import ClaimService
-from research_bridge_server.errors import InputInvalid, NotFound, RefusedByRule
-from research_bridge_server.library.errors import InvalidDoi
-from research_bridge_server.library.models import ProjectPaper
-from research_bridge_server.library.service import LibraryService
-from research_bridge_server.links.models import RecordKind
-from research_bridge_server.links.service import LinkService
-from research_bridge_server.papers.openalex import DOI, OpenAlex
+from research_bridge_server.agent_tasks.access import TaskAccess
+from research_bridge_server.agent_tasks.models import MAX_ITEMS, MAX_TEXT_LENGTH
+from research_bridge_server.core.exceptions import InvalidInputError
+from research_bridge_server.core.identity import Person
+from research_bridge_server.paper_search.openalex_client import DOI, OpenAlex
+from research_bridge_server.project_papers.exceptions import InvalidDoi
 from research_bridge_server.projects.models import Part
-from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.research.service import ResearchService
+from research_bridge_server.suggestions.exceptions import (
+    SuggestionAlreadyDecided,
+    SuggestionNotFound,
+)
 from research_bridge_server.suggestions.models import Suggestion, SuggestionKind, SuggestionState
-from research_bridge_server.suggestions.store import SuggestionStore
-
-
-class SuggestionNotFound(NotFound):
-    """The suggestion does not exist in this organization."""
-
-
-class SuggestionAlreadyDecided(RefusedByRule):
-    """The suggestion was already accepted or refused."""
+from research_bridge_server.suggestions.repository import SuggestionRepository
+from research_bridge_server.suggestions.research_areas import ResearchAreas
 
 
 class SuggestionService:
-    """Read linked research context for agents and manage person review of suggestions."""
+    """Saves suggestions of agents, and creates a record when a person accepts one."""
 
     def __init__(
         self,
-        connection: Connection,
+        suggestions: SuggestionRepository,
+        tasks: TaskAccess,
+        research: ResearchAreas,
         person: Person,
         now: datetime,
-        *,
-        allowed_project_ids: frozenset[str] | None = None,
-        connection_id: str | None = None,
     ) -> None:
-        self._store = SuggestionStore(connection, person.organization_id)
-        self._agents = AgentService(
-            connection,
-            person,
-            now,
-            allowed_project_ids=allowed_project_ids,
-            connection_id=connection_id,
-        )
-        self._projects = ProjectService(connection, person, now)
-        self._research = ResearchService(connection, person, now, self._projects)
-        self._library = LibraryService(connection, person, now, self._projects, self._research)
-        self._claims = ClaimService(
-            connection, person, now, self._projects, self._library, NoRunsProvider()
-        )
-        self._links = LinkService(connection, person, now, self._projects)
+        self._store = suggestions
+        self._tasks = tasks
+        self._research = research
+        self._projects = research.projects
         self._person = person
         self._now = now
-
-    def get_research_context(self, task_id: str) -> dict[str, object]:
-        """Return only research records linked to this task's ticket. No PDFs, notes, or runs."""
-        row = self._research_task(self._agents.visible_task(task_id))
-        linked = self._linked_ids(row.ticket_id)
-        questions = [
-            {
-                "id": q.id,
-                "text": q.text,
-                "state": q.state.value,
-                "scope": q.scope,
-                "field": q.field,
-            }
-            for q in self._research.list_questions(row.project_id)
-            if q.id in linked.get(RecordKind.QUESTION, set())
-        ]
-        decisions = [
-            {
-                "id": d.id,
-                "text": d.text,
-                "reason": d.reason,
-                "decided_on": d.decided_on.isoformat(),
-                "replaced_by": d.replaced_by,
-            }
-            for d in self._research.list_decisions(row.project_id)
-            if d.id in linked.get(RecordKind.DECISION, set())
-        ]
-        papers = [
-            _safe_paper(paper)
-            for paper in self._library.list_papers(row.project_id)
-            if paper.id in linked.get(RecordKind.PAPER, set())
-        ]
-        claims = [
-            {"id": c.id, "text": c.text, "state": c.state.value}
-            for c in self._claims.list_all(row.project_id)
-            if c.id in linked.get(RecordKind.CLAIM, set())
-        ]
-        return {
-            "task_id": row.id,
-            "questions": questions,
-            "decisions": decisions,
-            "papers": papers,
-            "claims": claims,
-        }
-
-    def get_paper(self, task_id: str, paper_id: str) -> dict[str, object]:
-        """Return public metadata for a paper linked to this task's ticket."""
-        row = self._research_task(self._agents.visible_task(task_id))
-        linked = self._linked_ids(row.ticket_id)
-        if paper_id not in linked.get(RecordKind.PAPER, set()):
-            raise AgentForbidden("This paper is not linked to the task's ticket.")
-        paper = self._library.find_paper(paper_id)
-        return _safe_paper(paper)
 
     def suggest(
         self,
@@ -130,20 +53,9 @@ class SuggestionService:
         sources: Sequence[str] = (),
     ) -> Suggestion:
         """Save a new pending suggestion without modifying any research record."""
-        self._research_task(self._agents.visible_task(task_id))
-        row = self._agents.hold_task(task_id, attempt_id)
-        cleaned_text = text.strip()
-        if not cleaned_text:
-            raise InputInvalid("Suggestion text must not be empty.")
-        if len(cleaned_text) > MAX_TEXT_LENGTH:
-            raise InputInvalid(f"Suggestion text must be at most {MAX_TEXT_LENGTH} characters.")
-        cleaned_reason = reason.strip()
-        if len(cleaned_reason) > MAX_TEXT_LENGTH:
-            raise InputInvalid(f"Suggestion reason must be at most {MAX_TEXT_LENGTH} characters.")
-        if len(sources) > MAX_ITEMS or any(len(s) > MAX_TEXT_LENGTH for s in sources):
-            raise InputInvalid("sources holds too many or too long entries.")
-        if kind is SuggestionKind.PAPER:
-            cleaned_text = _check_doi(cleaned_text)
+        self._projects.find(self._tasks.require(task_id).project_id).require_part(Part.RESEARCH)
+        row = self._tasks.hold(task_id, attempt_id)
+        cleaned_text, cleaned_reason = _check_words(kind, text, reason)
         item = Suggestion(
             id=str(uuid4()),
             organization_id=self._person.organization_id,
@@ -152,7 +64,7 @@ class SuggestionService:
             kind=kind,
             text=cleaned_text,
             reason=cleaned_reason,
-            sources=tuple(s.strip() for s in sources if s.strip()),
+            sources=_check_sources(sources),
             agent=row.agent_name or "",
             model=row.agent_model or "",
             state=SuggestionState.PENDING,
@@ -173,7 +85,7 @@ class SuggestionService:
         return self._store.list_for_project(project_id, state=state)
 
     def list_pending(self) -> list[Suggestion]:
-        """List pending suggestions for the home page, where research is still on."""
+        """List pending suggestions where research is still on."""
         projects = {project.id: project for project in self._projects.list_all()}
         return [
             item
@@ -193,65 +105,57 @@ class SuggestionService:
         Call it from a worker thread, never from the event loop: it waits for locks.
         """
         item = self._require_pending(suggestion_id)
-        final_text = (text.strip() if text is not None else item.text).strip()
+        final_text = (item.text if text is None else text).strip()
         if not final_text:
-            raise InputInvalid("Accepted text must not be empty.")
-        source_note = _source_note(item)
-        if item.kind is SuggestionKind.QUESTION:
-            record_id = self._research.create_question(
-                item.project_id, {"text": final_text, "scope": source_note}
-            ).id
-        elif item.kind is SuggestionKind.DECISION:
-            reason = f"{item.reason} ({source_note})" if item.reason else source_note
-            record_id = self._research.create_decision(
-                item.project_id, {"text": final_text, "reason": reason}
-            ).id
-        elif item.kind is SuggestionKind.CLAIM:
-            record_id = self._claims.create(
-                item.project_id, {"text": final_text}, suggested_by=_agent_label(item)
-            ).id
+            raise InvalidInputError("Accepted text must not be empty.")
+        if item.kind is SuggestionKind.PAPER:
+            record_id = self._add_paper(item, final_text, openalex)
         else:
-            if openalex is None:
-                raise InputInvalid("Paper lookup service is unavailable right now.")
-            paper = from_thread.run(
-                partial(
-                    self._library.add_paper,
-                    item.project_id,
-                    {"doi": _check_doi(final_text)},
-                    openalex,
-                    suggested_by=_agent_label(item),
-                )
+            record_id = self._add_record(item, final_text)
+        return self._decide(
+            replace(
+                item,
+                state=SuggestionState.ACCEPTED,
+                text=final_text,
+                created_record_id=record_id,
             )
-            record_id = paper.id
-
-        self._store.mark_decided(
-            item.id,
-            text=final_text,
-            state=SuggestionState.ACCEPTED,
-            created_record_id=record_id,
-            decided_by=self._person.id,
-            decided_at=self._now,
         )
-        updated = self._store.find(item.id)
-        assert updated is not None  # noqa: S101
-        return updated
 
     def refuse(self, suggestion_id: str, reason: str) -> Suggestion:
         """Refuse a pending suggestion with a reason."""
         item = self._require_pending(suggestion_id)
         cleaned = reason.strip()
         if not cleaned:
-            raise InputInvalid("Provide a reason when refusing a suggestion.")
-        self._store.mark_decided(
-            item.id,
-            state=SuggestionState.REFUSED,
-            refusal_reason=cleaned,
-            decided_by=self._person.id,
-            decided_at=self._now,
+            raise InvalidInputError("Provide a reason when refusing a suggestion.")
+        return self._decide(replace(item, state=SuggestionState.REFUSED, refusal_reason=cleaned))
+
+    def _decide(self, item: Suggestion) -> Suggestion:
+        decided = replace(item, decided_by=self._person.id, decided_at=self._now)
+        self._store.save_decision(decided)
+        return decided
+
+    def _add_record(self, item: Suggestion, text: str) -> str:
+        source = f"Suggested by agent {_agent_label(item)}."
+        research = self._research
+        if item.kind is SuggestionKind.QUESTION:
+            return research.questions.create(item.project_id, {"text": text, "scope": source}).id
+        if item.kind is SuggestionKind.DECISION:
+            reason = f"{item.reason} ({source})" if item.reason else source
+            return research.decisions.create(item.project_id, {"text": text, "reason": reason}).id
+        label = _agent_label(item)
+        return research.claims.create(item.project_id, {"text": text}, suggested_by=label).id
+
+    def _add_paper(self, item: Suggestion, text: str, openalex: OpenAlex | None) -> str:
+        if openalex is None:
+            raise InvalidInputError("Paper lookup service is unavailable right now.")
+        add = partial(
+            self._research.papers.add,
+            item.project_id,
+            {"doi": _check_doi(text)},
+            openalex,
+            suggested_by=_agent_label(item),
         )
-        updated = self._store.find(item.id)
-        assert updated is not None  # noqa: S101
-        return updated
+        return from_thread.run(add).id
 
     def _require_pending(self, suggestion_id: str) -> Suggestion:
         item = self._store.find(suggestion_id, lock=True)
@@ -265,27 +169,24 @@ class SuggestionService:
             )
         return item
 
-    def _research_task(self, row: AgentTaskRow) -> AgentTaskRow:
-        project = self._projects.find(row.project_id)
-        project.require_part(Part.RESEARCH)
-        return row
 
-    def _linked_ids(self, ticket_id: str) -> dict[RecordKind, set[str]]:
-        groups = self._links.groups_for(RecordKind.TICKET, ticket_id)
-        return {group.kind: {entry.id for entry in group.items} for group in groups}
+def _check_words(kind: SuggestionKind, text: str, reason: str) -> tuple[str, str]:
+    """Return the cleaned text and reason. Raises InvalidInputError or InvalidDoi."""
+    text, reason = text.strip(), reason.strip()
+    if not text:
+        raise InvalidInputError("Suggestion text must not be empty.")
+    for name, value in (("text", text), ("reason", reason)):
+        if len(value) > MAX_TEXT_LENGTH:
+            raise InvalidInputError(
+                f"Suggestion {name} must be at most {MAX_TEXT_LENGTH} characters."
+            )
+    return (_check_doi(text) if kind is SuggestionKind.PAPER else text), reason
 
 
-def _safe_paper(paper: ProjectPaper) -> dict[str, object]:
-    """Return metadata safe for agents: no PDF path and no private notes."""
-    return {
-        "id": paper.id,
-        "title": paper.title,
-        "authors": list(paper.authors),
-        "year": paper.year,
-        "venue": paper.venue,
-        "doi": paper.doi,
-        "retracted": paper.retracted,
-    }
+def _check_sources(sources: Sequence[str]) -> tuple[str, ...]:
+    if len(sources) > MAX_ITEMS or any(len(source) > MAX_TEXT_LENGTH for source in sources):
+        raise InvalidInputError("sources holds too many or too long entries.")
+    return tuple(source.strip() for source in sources if source.strip())
 
 
 def _check_doi(raw: str) -> str:
@@ -297,7 +198,3 @@ def _check_doi(raw: str) -> str:
 
 def _agent_label(item: Suggestion) -> str:
     return f"{item.agent} ({item.model})" if item.agent or item.model else "an agent"
-
-
-def _source_note(item: Suggestion) -> str:
-    return f"Suggested by agent {_agent_label(item)}."

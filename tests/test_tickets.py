@@ -337,13 +337,16 @@ def test_another_organization_sees_and_changes_nothing(work, stranger):
 
 def test_tickets_import_only_shared_basics():
     """Engineering must work without research, so this area may not grow a link to it."""
-    allowed = {"accounts", "dependencies", "errors", "inputs", "projects", "tickets"}
+    allowed = {"change_history", "core", "people", "projects", "sprints", "tickets"}
+    allowed_tables = {"change_history", "comments", "epics", "sprints", "tickets"}
     folder = Path(research_bridge_server.tickets.__file__).parent
     imported = {
-        node.module.split(".")[1]
+        node.module.removeprefix("research_bridge_server.")
         for file in folder.glob("*.py")
         for node in ast.walk(ast.parse(file.read_text()))
         if isinstance(node, ast.ImportFrom) and node.module.startswith("research_bridge_server.")
     }
+    tables = {name for name in imported if name.startswith("database.tables.")}
 
-    assert imported <= allowed
+    assert {name.split(".")[0] for name in imported - tables} <= allowed
+    assert {name.removeprefix("database.tables.") for name in tables} <= allowed_tables

@@ -8,8 +8,8 @@ from local_database import run_sql
 from sqlalchemy.exc import OperationalError
 from test_library import fake_openalex
 
-from research_bridge_server.papers.openalex import OpenAlex
-from research_bridge_server.papers.routes import get_openalex
+from research_bridge_server.paper_search.openalex_client import OpenAlex
+from research_bridge_server.paper_search.router import get_openalex
 
 
 def _work(**extra):

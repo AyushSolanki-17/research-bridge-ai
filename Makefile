@@ -47,15 +47,15 @@ migration: ## Start a database change: make migration name="add projects"
 
 reset-password: ## Print a one-time password reset link: make reset-password email=...
 	@test -n "$(email)" || { echo 'Give an email: make reset-password email=you@example.org'; exit 1; }
-	uv run python -m research_bridge_server.accounts.reset "$(email)"
+	uv run python -m research_bridge_server.authentication.reset "$(email)"
 
 check-connection: ## Check whether PUBLIC_URL answers properly from outside
-	uv run python -m research_bridge_server.connection_check "$(PUBLIC_URL)"
+	uv run python -m research_bridge_server.core.connection_check "$(PUBLIC_URL)"
 
 connect: ## Add or remove MCP settings in a code folder: make connect repo=/path project=LDM [url=...] [remove=1]
 	@test -n "$(repo)" || { echo 'Name the folder: make connect repo=/path project=LDM'; exit 1; }
 	@test -n "$(project)" || { echo 'Name the project: make connect repo=/path project=LDM'; exit 1; }
-	uv run python -m research_bridge_server.agents.setup_text --repo "$(repo)" --project "$(project)" $(if $(url),--url "$(url)",) $(if $(filter 1,$(remove)),--remove,)
+	uv run python -m research_bridge_server.agent_connections.connect_repository --repo "$(repo)" --project "$(project)" $(if $(url),--url "$(url)",) $(if $(filter 1,$(remove)),--remove,)
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'

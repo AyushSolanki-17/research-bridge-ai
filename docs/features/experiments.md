@@ -7,9 +7,9 @@ A person can plan an experiment, start it when ready, track plan changes after s
 The server keeps experiments in [experiments/](../../src/research_bridge_server/experiments/).
 
 - [models.py](../../src/research_bridge_server/experiments/models.py) defines `Experiment`, `ExperimentState`, `ExperimentOutcome`, `DataSource`, `Measure`, and the start/conclude rules.
-- [store.py](../../src/research_bridge_server/experiments/store.py) reads and writes `experiments` and `experiment_plan_versions`, scoped to one organization.
+- [repository.py](../../src/research_bridge_server/experiments/repository.py) reads and writes `experiments` and `experiment_plan_versions`, scoped to one organization.
 - [service.py](../../src/research_bridge_server/experiments/service.py) checks version matching, research-part rules, plan versioning after start, and optional `hypothesis_state` updates.
-- [routes.py](../../src/research_bridge_server/experiments/routes.py) exposes:
+- [router.py](../../src/research_bridge_server/experiments/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/experiments`
   - `GET`, `PATCH /api/experiments/{experiment_id}`
   - `POST /api/experiments/{experiment_id}/start`

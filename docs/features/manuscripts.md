@@ -7,9 +7,9 @@ A person can plan a paper with sections, co-authors, a target venue, a milestone
 The server keeps paper plans in [manuscripts/](../../src/research_bridge_server/manuscripts/).
 
 - [models.py](../../src/research_bridge_server/manuscripts/models.py) defines `Manuscript`, `ManuscriptSection`, `ManuscriptAuthor`, `CheckCount`, `ManuscriptState`, and `SectionState`.
-- [store.py](../../src/research_bridge_server/manuscripts/store.py) reads and writes `manuscripts`, `manuscript_sections`, `manuscript_section_claims`, and `manuscript_authors`.
-- [service.py](../../src/research_bridge_server/manuscripts/service.py) syncs the deadline with a project milestone (so it appears on the home page), allows a claim to sit in multiple sections, computes `to_check` counts in fixed order, and never logs author names.
-- [routes.py](../../src/research_bridge_server/manuscripts/routes.py) exposes:
+- [repository.py](../../src/research_bridge_server/manuscripts/repository.py), `section_repository.py` and `author_repository.py` read and write manuscripts, sections with their claims, and authors.
+- [service.py](../../src/research_bridge_server/manuscripts/service.py), `section_service.py` and `author_service.py` change them. [deadlines.py](../../src/research_bridge_server/manuscripts/deadlines.py) keeps the deadline as a project milestone, so it shows as due. A claim can sit in several sections. `to_check` counts have a fixed order. Author names are never logged.
+- [router.py](../../src/research_bridge_server/manuscripts/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/manuscripts`
   - `GET`, `PATCH /api/manuscripts/{manuscript_id}`
   - `POST /api/manuscripts/{manuscript_id}/sections`

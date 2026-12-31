@@ -2,10 +2,10 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from research_bridge_server.claims.dependencies import get_result_provider
 from research_bridge_server.claims.models import RunResult
-from research_bridge_server.claims.routes import get_result_provider
-from research_bridge_server.papers.openalex import OpenAlex
-from research_bridge_server.papers.routes import get_openalex
+from research_bridge_server.paper_search.openalex_client import OpenAlex
+from research_bridge_server.paper_search.router import get_openalex
 
 RESEARCH_PROJECT = {
     "name": "Claims Project",
@@ -34,8 +34,8 @@ class FakeResultProvider:
     def __init__(self) -> None:
         self.results: dict[str, RunResult] = {}
 
-    def lookup(self, organization_id: str, project_id: str, target_id: str) -> RunResult | None:
-        return self.results.get(target_id)
+    def current(self, organization_id, project_ids, target_ids) -> dict[str, RunResult]:
+        return {key: self.results[key] for key in target_ids if key in self.results}
 
 
 def make_paper_client():

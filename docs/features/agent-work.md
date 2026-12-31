@@ -5,10 +5,10 @@ checks, problems, what was left out, linked runs, artifacts, and pull requests.
 
 ## How it works
 
-- [`agents/service.py`](../../src/research_bridge_server/agents/service.py) validates every
+- [`agent_tasks/work_service.py`](../../src/research_bridge_server/agent_tasks/work_service.py) validates every
   `report_result` call: it requires a `summary` and either at least one check
   (`{name, result, note}` with `passed`, `failed`, or `not_run`) or a `no_checks_reason`.
-- [`agents/store.py`](../../src/research_bridge_server/agents/store.py) saves structured reports
+- [`agent_tasks/attempt_repository.py`](../../src/research_bridge_server/agent_tasks/attempt_repository.py) saves structured reports
   on `agent_attempts` and records timeline events in `agent_activity`.
 - `GET /api/tickets/{id}/work` returns `{attempts: [...]}` with every attempt on the ticket,
   always marked with `source: "reported by the agent"`.

@@ -1,0 +1,5 @@
+# Problems from before the structure was checked. Only delete lines here, or lower a number.
+broad-except core/http/middleware.py 1
+broad-except database/backup.py 2
+size-rule-silenced agent_tasks/tools.py 1
+web-outside-router mcp/server.py 1

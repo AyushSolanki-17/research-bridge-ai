@@ -9,10 +9,9 @@ from fastapi.testclient import TestClient
 from local_database import LOCAL_SERVER, databases_starting_with, full_text, run_sql
 from sqlalchemy import URL
 
-from research_bridge_server.accounts.person import Person, current_person
-from research_bridge_server.api import create_app
+from research_bridge_server.app import create_app
+from research_bridge_server.core.identity import Person
 from research_bridge_server.database.upgrade import upgrade_database
-from research_bridge_server.dependencies import current_time
 
 
 class Clock:
@@ -61,13 +60,26 @@ def clock() -> Clock:
     return Clock()
 
 
+class PeopleOfTheTest:
+    """Personal mode, but with a new organization for each test, and a stranger beside it."""
+
+    mode = "personal"
+
+    def __init__(self) -> None:
+        self.person = Person("person", organization_id=uuid4().hex)
+        self.stranger = Person("stranger", organization_id=uuid4().hex)
+
+    def identify(self, request: Request, connection, now) -> Person:
+        del connection, now
+        return self.stranger if request.headers.get("X-Test-Person") else self.person
+
+
 @pytest.fixture
 def app(product_database, clock) -> Iterator[FastAPI]:
     """The product, used by a person in a new and empty organization."""
-    app = create_app({"APP_MODE": "personal", "DATABASE_URL": full_text(product_database)})
-    person = Person("person", organization_id=uuid4().hex)
-    app.dependency_overrides[current_person] = lambda: person
-    app.dependency_overrides[current_time] = lambda: clock.now
+    settings = {"APP_MODE": "personal", "DATABASE_URL": full_text(product_database)}
+    app = create_app(settings, accounts=PeopleOfTheTest())
+    app.state.clock = lambda: clock.now
     yield app
     app.state.engine.dispose()
 
@@ -80,13 +92,6 @@ def client(app) -> TestClient:
 @pytest.fixture
 def stranger(app) -> TestClient:
     """The same product, used by a person of another organization."""
-    ours = app.dependency_overrides[current_person]
-    other = Person("stranger", organization_id=uuid4().hex)
     other_client = TestClient(app, base_url="http://127.0.0.1:8000", client=THIS_COMPUTER)
-
-    def person(request: Request) -> Person:
-        return other if request.headers.get("X-Test-Person") == "stranger" else ours()
-
-    app.dependency_overrides[current_person] = person
     other_client.headers["X-Test-Person"] = "stranger"
     return other_client

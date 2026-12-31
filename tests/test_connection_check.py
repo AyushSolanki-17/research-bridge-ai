@@ -5,7 +5,7 @@ import ssl
 import httpx
 from fastapi.testclient import TestClient
 
-from research_bridge_server.connection_check import ConnectionStatus, check_connection
+from research_bridge_server.core.connection_check import ConnectionStatus, check_connection
 
 
 def _client_with_handler(handler) -> httpx.Client:
@@ -26,7 +26,7 @@ def test_reachable_returns_only_name_version_and_needs_sign_in(client: TestClien
 def test_reachable_is_open_and_reports_sign_in_in_server_mode(product_database):
     from local_database import full_text
 
-    from research_bridge_server.api import create_app
+    from research_bridge_server.app import create_app
 
     app = create_app(
         {

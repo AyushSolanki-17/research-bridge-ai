@@ -4,7 +4,7 @@ Answers from OpenAlex are saved for 7 days. Repeat visits are fast and use none 
 
 ## How it works
 
-`FileCache` in [cache.py](../../src/research_bridge_server/papers/cache.py) stores each answer as JSON in one SQLite file, set by `CACHE_FILE`. Keys look like `paper:W1`, `references:W1`, `citations:W1:2`, `linked:cites:W1|W2:1` and `search:graph networks`.
+`FileCache` in [cache.py](../../src/research_bridge_server/paper_search/cache.py) stores each answer as JSON in one key-value file, set by `CACHE_FILE`. Keys look like `paper:W1`, `references:W1`, `citations:W1:2`, `linked:cites:W1|W2:1` and `search:graph networks`.
 
 Saved answers keep the original `source`, `record_id` and `fetched_at` recorded when OpenAlex was called. Answers saved by an older version without those fields are ignored and refetched from OpenAlex automatically.
 

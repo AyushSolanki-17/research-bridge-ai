@@ -7,9 +7,9 @@ A person can record claims and attach supporting or opposing proof from project 
 The server keeps claims and proofs in [claims/](../../src/research_bridge_server/claims/).
 
 - [models.py](../../src/research_bridge_server/claims/models.py) defines `Claim`, `Proof`, `ClaimFlag`, `ClaimState`, `ProofKind`, `ProofMeaning`, `RunResult`, and the `ResultProvider` protocol.
-- [store.py](../../src/research_bridge_server/claims/store.py) reads and writes `claims` and `claim_proofs`, checks paper retraction flags, and exposes `is_used_as_proof()`.
-- [service.py](../../src/research_bridge_server/claims/service.py) enforces quote length (max 75 words), unverified agent number refusal, proof checking, and server-computed flags.
-- [routes.py](../../src/research_bridge_server/claims/routes.py) exposes:
+- [repository.py](../../src/research_bridge_server/claims/repository.py) and [proof_repository.py](../../src/research_bridge_server/claims/proof_repository.py) read and write `claims` and `claim_proofs`.
+- [service.py](../../src/research_bridge_server/claims/service.py) handles claims. [proof_service.py](../../src/research_bridge_server/claims/proof_service.py) enforces quote length (max 75 words), the refusal of unverified agent numbers, and checking a proof. [claim_reader.py](../../src/research_bridge_server/claims/claim_reader.py) works out the flags of many claims at once.
+- [router.py](../../src/research_bridge_server/claims/router.py) exposes:
   - `GET`, `POST /api/projects/{project_id}/claims`
   - `GET`, `PATCH /api/claims/{claim_id}`
   - `POST /api/claims/{claim_id}/proofs`

@@ -12,10 +12,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import URL, Connection, NullPool, create_engine, text
+from sqlalchemy import URL, Connection, NullPool, create_engine
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from research_bridge_server.database.errors import (
+from research_bridge_server.database.exceptions import (
     BackupFailed,
     DatabaseError,
     DatabaseInUse,
@@ -24,6 +24,7 @@ from research_bridge_server.database.errors import (
     short_reason,
 )
 from research_bridge_server.database.in_use import restore_runs
+from research_bridge_server.database.system_catalog import database_exists, is_connected
 from research_bridge_server.database.upgrade import upgrade_database
 
 logger = logging.getLogger(__name__)
@@ -169,11 +170,7 @@ def _first_error(messages: bytes) -> str:
 
 
 def _refuse_if_connected(server: Connection, address: URL) -> None:
-    connections = server.scalar(
-        text("SELECT count(*) FROM pg_stat_activity WHERE datname = :name"),
-        {"name": address.database},
-    )
-    if connections:
+    if is_connected(server, address):
         raise DatabaseInUse(
             f"Another program is connected to database {address.database}. Close it, then try "
             "again."
@@ -182,12 +179,7 @@ def _refuse_if_connected(server: Connection, address: URL) -> None:
 
 def _swap(server: Connection, address: URL, new: URL, old_name: str) -> bool:
     """Give the new database the old one's name. Returns whether there was an old one."""
-    old_exists = bool(
-        server.scalar(
-            text("SELECT count(*) FROM pg_database WHERE datname = :name"),
-            {"name": address.database},
-        )
-    )
+    old_exists = database_exists(server, address)
     old = _quoted(server, address)
     steps = [f"ALTER DATABASE {_quoted(server, new)} RENAME TO {old}"]
     if old_exists:
