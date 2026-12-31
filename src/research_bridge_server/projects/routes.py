@@ -49,6 +49,7 @@ class ProjectAnswer(BaseModel):
     goal: str
     kind: ProjectKind
     parts: list[Part]
+    uses_epics: bool
     milestones: list[MilestoneAnswer]
     next_deadline: MilestoneAnswer | None
 
@@ -64,6 +65,7 @@ class ProjectAnswer(BaseModel):
             goal=project.goal,
             kind=project.kind,
             parts=list(project.parts),
+            uses_epics=project.uses_epics,
             milestones=[MilestoneAnswer.of(entry, today) for entry in project.milestones],
             next_deadline=MilestoneAnswer.of(deadline, today) if deadline else None,
         )

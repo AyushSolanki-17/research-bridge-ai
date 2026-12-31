@@ -88,6 +88,15 @@ _sections = Table(
     Column("state", Text),
 )
 
+_epics = Table(
+    "epics",
+    _metadata,
+    Column("id", Text),
+    Column("organization_id", Text),
+    Column("project_id", Text),
+    Column("title", Text),
+)
+
 
 def _make_resolver(
     table: Table,
@@ -138,3 +147,4 @@ def register_builtin_kinds() -> None:
     register_kind(RecordKind.EXPERIMENT, _make_resolver(_experiments, "title", "state"))
     register_kind(RecordKind.CLAIM, _make_resolver(_claims, "text", "state"))
     register_kind(RecordKind.SECTION, _make_resolver(_sections, "name", "state"))
+    register_kind(RecordKind.EPIC, _make_resolver(_epics, "title"))

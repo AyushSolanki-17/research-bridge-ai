@@ -25,6 +25,7 @@ Start here to find how anything works.
 | [Experiments](features/experiments.md) | Working |
 | [Claims and proofs](features/claims.md) | Working |
 | [Paper plans](features/manuscripts.md) | Working |
+| [Epics](features/epics.md) | Working |
 | [Tickets and sprints](features/tickets.md) | Working |
 | [Home page](features/home.md) | Working |
 | [Run the workspace](features/personal-mode.md) | Working, one person, no sign-in |

@@ -6,13 +6,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 
 from research_bridge_server.accounts.person import Person
 from research_bridge_server.projects.models import Project
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.tickets.board import Board, is_shown
-from research_bridge_server.tickets.errors import MoveRefused, TicketNotFound
+from research_bridge_server.tickets.errors import LinkInvalid, MoveRefused, TicketNotFound
 from research_bridge_server.tickets.history import (
     ChangeKind,
     HistoryLine,
@@ -76,6 +76,8 @@ class TicketService:
         self._tickets = TicketStore(connection, person.organization_id)
         self._sprints = SprintStore(connection, person.organization_id)
         self._history = HistoryStore(connection, person.organization_id)
+        self._connection = connection
+        self._organization_id = person.organization_id
         self._projects = projects
         self._person = person
         self._now = now
@@ -173,6 +175,8 @@ class TicketService:
             names = ", ".join(change.field for change in fields)
             line = self._line(ChangeKind.CHANGED, f"Changed {names}")
             self._save(changed, replace(line, changes=fields))
+        if "epic_id" in changes:
+            self._set_epic(project.id, ticket_id, changes["epic_id"])
         return self._shown(ticket_id, project)
 
     def move(self, ticket_id: str, move: Move) -> TicketOnBoard:
@@ -220,6 +224,24 @@ class TicketService:
         found = self._shown(ticket_id, project)
         found.ticket.require_version(version)
         return project, found.board, found.ticket
+
+    def _set_epic(self, project_id: str, ticket_id: str, epic_id: str | None) -> None:
+        if epic_id is not None:
+            found = self._connection.scalar(
+                text(
+                    "SELECT id FROM epics "
+                    "WHERE organization_id = :org AND project_id = :proj AND id = :epic"
+                ),
+                {"org": self._organization_id, "proj": project_id, "epic": epic_id},
+            )
+            if found is None:
+                raise LinkInvalid("There is no such epic in this project.")
+        self._connection.execute(
+            text(
+                "UPDATE tickets SET epic_id = :epic WHERE organization_id = :org AND id = :ticket"
+            ),
+            {"epic": epic_id, "org": self._organization_id, "ticket": ticket_id},
+        )
 
     def _project_of(self, ticket_id: str) -> str:
         project_id = self._tickets.project_of(ticket_id)

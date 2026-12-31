@@ -32,6 +32,7 @@ class ProjectChanges(TypedDict, total=False):
     name: Name
     goal: RequiredText
     kind: ProjectKind
+    uses_epics: bool
 
 
 @with_config(STRICT)

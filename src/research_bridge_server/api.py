@@ -10,6 +10,7 @@ from sqlalchemy import text
 from research_bridge_server.claims.routes import router as claims
 from research_bridge_server.database.connection import open_engine, transaction
 from research_bridge_server.database.in_use import server_runs
+from research_bridge_server.epics.routes import router as epics
 from research_bridge_server.error_answers import add_error_answers
 from research_bridge_server.experiments.routes import router as experiments
 from research_bridge_server.home.routes import router as home
@@ -67,6 +68,7 @@ def create_app(environment: Mapping[str, str] = os.environ) -> FastAPI:
         experiments,
         claims,
         manuscripts,
+        epics,
         links,
     ):
         app.include_router(router)

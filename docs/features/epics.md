@@ -1,0 +1,29 @@
+# Epics
+
+A person can group tickets under an epic that spans multiple sprints, see the claims and decisions linked to its tickets, and turn epics off for a project without losing data.
+
+## How it works
+
+The server keeps epics in [epics/](../src/research_bridge_server/epics/).
+
+- [models.py](../src/research_bridge_server/epics/models.py) defines `Epic`, `EpicState`, and `compute_epic_state()`.
+- [store.py](../src/research_bridge_server/epics/store.py) reads and writes `epics`, groups tickets by sprint, and gathers linked `claim`, `decision`, and `artifact` outcomes.
+- [service.py](../src/research_bridge_server/epics/service.py) checks `uses_epics`, numbers epics `{SHORT_NAME}-E{n}`, requires a reason when stopping, and handles optimistic `version` checks.
+- [routes.py](../src/research_bridge_server/epics/routes.py) exposes:
+  - `GET`, `POST /api/projects/{project_id}/epics`
+  - `GET`, `PATCH /api/epics/{epic_id}`
+- `PATCH /api/tickets/{ticket_id}` accepts `epic_id` (a ticket has at most one epic).
+- `PATCH /api/projects/{project_id}` accepts `uses_epics`.
+
+## Rules and limits
+
+- Every epic belongs to one organization. Another organization gets `404`.
+- Numbers use the project's short name, such as `LDM-E1`.
+- State is computed from tickets: `not_started`, `in_progress`, or `done`. A person may set `stopped` with a non-empty `stopped_reason`.
+- `outcomes` lists linked `claim`, `decision`, and `artifact` records, leaving out kinds with no items.
+- Turning `uses_epics` off hides epics from `GET /projects/{id}/epics`, keeps the data, and refuses `POST` with `409`.
+- Epics work on both research and engineering projects.
+
+## Checks
+
+Covered by [tests/test_epics.py](../tests/test_epics.py): ticket moving between epics, computed states and stopped state, linked outcomes, turning epics off, engineering project, and isolation between organizations.

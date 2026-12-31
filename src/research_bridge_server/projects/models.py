@@ -53,6 +53,7 @@ class Project:
     goal: str
     kind: ProjectKind
     milestones: tuple[Milestone, ...] = ()
+    uses_epics: bool = True
 
     @property
     def parts(self) -> tuple[Part, ...]:

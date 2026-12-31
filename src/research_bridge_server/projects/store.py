@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Connection,
     Date,
@@ -36,6 +37,7 @@ _projects = Table(
     Column("short_name", Text),
     Column("goal", Text),
     Column("kind", Text),
+    Column("uses_epics", Boolean),
     Column("created_at", DateTime(timezone=True)),
     Column("created_by", Text),
 )
@@ -78,6 +80,7 @@ class ProjectStore:
             short_name=project.short_name,
             goal=project.goal,
             kind=project.kind,
+            uses_epics=project.uses_epics,
             created_at=created_at,
             created_by=created_by,
         )
@@ -91,7 +94,12 @@ class ProjectStore:
             update(_projects)
             .where(_projects.c.organization_id == self._organization_id)
             .where(_projects.c.id == project.id)
-            .values(name=project.name, goal=project.goal, kind=project.kind)
+            .values(
+                name=project.name,
+                goal=project.goal,
+                kind=project.kind,
+                uses_epics=project.uses_epics,
+            )
         )
 
     def add_milestone(self, project_id: str, milestone: Milestone, created_at: datetime) -> None:
@@ -139,6 +147,7 @@ class ProjectStore:
                 goal=row.goal,
                 kind=ProjectKind(row.kind),
                 milestones=tuple(milestones[row.id]),
+                uses_epics=bool(row.uses_epics),
             )
             for row in rows
         ]
