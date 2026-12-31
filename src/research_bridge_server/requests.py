@@ -80,7 +80,8 @@ def _why_refused(scope: Scope) -> str:
     host = headers.get("host", "")
     # Another website can point its own name at this computer. Its name is then in Host.
     if _host_name(host) not in _OWN_NAMES:
-        return "Open Research Bridge at http://127.0.0.1:8000 or http://localhost:8000."
+        port = _server_port(scope)
+        return f"Open Research Bridge at http://127.0.0.1:{port} or http://localhost:{port}."
 
     origin = headers.get("origin")
     if scope["method"] in _READING_METHODS or origin is None:
@@ -88,6 +89,13 @@ def _why_refused(scope: Scope) -> str:
     if origin != f"{scope['scheme']}://{host}":
         return "Another website tried to change something here, so it was refused."
     return ""
+
+
+def _server_port(scope: Scope) -> int:
+    server = scope.get("server")
+    if server is not None and server[1]:
+        return int(server[1])
+    return 8000
 
 
 def _host_name(host: str) -> str | None:

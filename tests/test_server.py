@@ -92,6 +92,16 @@ def test_another_host_name_is_refused(client, host):
     assert_error(client.get("/api/health", headers={"Host": host}), 403, "http://127.0.0.1:8000")
 
 
+def test_host_refusal_message_uses_the_real_port(app):
+    other_port = TestClient(app, base_url="http://127.0.0.1:8123", client=("127.0.0.1", 1))
+
+    assert_error(
+        other_port.get("/api/health", headers={"Host": "evil.example"}),
+        403,
+        "http://127.0.0.1:8123",
+    )
+
+
 @pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "localhost:5174"])
 def test_this_computers_names_are_accepted(client, host):
     assert client.get("/api/health", headers={"Host": host}).status_code == 200
