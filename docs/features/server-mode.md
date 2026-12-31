@@ -98,6 +98,7 @@ PUBLIC_URL=https://lab.example.org make check-connection
 - In server mode `/docs` and `/openapi.json` are off.
 - With a `localhost` `PUBLIC_URL` the server listens on this computer only.
 - Invitation and reset links are written to the log as `[hidden]`.
+- Each log line is one JSON object with `time`, `level`, `message`, `request_id` and the IDs it is about. Sign-ins, wrong passwords, password changes, invitations, role changes, removed people, script keys and agent connections each leave a line. Emails, passwords and tokens never do. A wrong password is logged with the IP address.
 - Removing an owner, or making them a member, cancels the invitations they made.
 - Inviting a removed person again, and accepting with their old email address, brings back their account and history with the new name, role and password.
 - There are no sign-in screens yet; these are API routes.

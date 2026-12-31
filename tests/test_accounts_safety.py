@@ -333,3 +333,32 @@ def test_inviting_a_removed_person_brings_them_back(server_app, owner):  # noqa:
         "role": "member",
     }
     assert len(owner.get("/api/people").json()) == 2
+
+
+def test_access_changes_are_logged_without_emails_or_passwords(
+    server_app,  # noqa: F811
+    owner: TestClient,
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.INFO)
+    _invite_and_accept(owner, server_app, "Grace", "grace@lab.example", "member")
+    _sign_in(server_app, "grace@lab.example", "a wrong password")
+    _sign_in(server_app, "grace@lab.example", PASSWORD)
+    people = owner.get("/api/people").json()
+    grace = next(one for one in people if one["name"] == "Grace")
+    assert owner.patch(f"/api/people/{grace['id']}", json={"role": "owner"}).status_code == 200
+    assert owner.delete(f"/api/people/{grace['id']}").status_code == 204
+
+    lines = [record.getMessage() for record in caplog.records]
+    for expected in (
+        "invitation created",
+        "invitation used",
+        "wrong password",
+        "signed in",
+        "role changed",
+        "person removed",
+    ):
+        assert expected in lines
+    everything = " ".join(str(vars(record)) for record in caplog.records)
+    assert "grace@lab.example" not in everything
+    assert PASSWORD not in everything

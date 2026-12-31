@@ -1,8 +1,11 @@
 """How log lines look. Each one carries the ID of the request that caused it."""
 
+import json
 import logging
 import traceback
 from contextvars import ContextVar
+from datetime import UTC, datetime
+from typing import Any
 
 NO_REQUEST = "-"
 
@@ -25,7 +28,7 @@ class RequestFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         """Return the finished line."""
-        extra = {name: value for name, value in vars(record).items() if name not in _NOT_EXTRA}
+        extra = _extra_of(record)
         request_id = current_request_id.get()
         record.request_id = request_id
         line = super().format(record)
@@ -34,15 +37,43 @@ class RequestFormatter(logging.Formatter):
         return (line + fields).rstrip().replace("\n", f"\n[{request_id}] ")
 
 
-LOG_CONFIG = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "formatters": {"request": {"()": RequestFormatter}},
-    "handlers": {"screen": {"class": "logging.StreamHandler", "formatter": "request"}},
-    "root": {"level": "INFO", "handlers": ["screen"]},
-}
+class JsonFormatter(logging.Formatter):
+    """Writes one JSON object on each line, for programs that collect and search logs."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Return the finished line. Text from outside cannot start a new one."""
+        line = _extra_of(record) | {
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+            "request_id": current_request_id.get(),
+        }
+        if record.exc_info:
+            line["traceback"] = self.formatException(record.exc_info)
+        return json.dumps(line, default=str)
+
+
+def _extra_of(record: logging.LogRecord) -> dict[str, object]:
+    return {name: value for name, value in vars(record).items() if name not in _NOT_EXTRA}
+
+
+def _config_with(formatter: type[logging.Formatter]) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"request": {"()": formatter}},
+        "handlers": {"screen": {"class": "logging.StreamHandler", "formatter": "request"}},
+        "root": {"level": "INFO", "handlers": ["screen"]},
+    }
+
+
+LOG_CONFIG = _config_with(RequestFormatter)
 """Sends every log line, also those of libraries, through our format. The web server applies it
-again in the new process that `make workspace` starts after each change."""
+again in the new process that `--reload` starts after each change."""
+
+JSON_LOG_CONFIG = _config_with(JsonFormatter)
+"""The same lines for a shared server."""
 
 
 def describe_safely(error: BaseException) -> str:

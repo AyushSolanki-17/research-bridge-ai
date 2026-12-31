@@ -9,7 +9,7 @@ import sys
 import uvicorn
 
 from research_bridge_server.core.config import AppMode, SettingsInvalid, read_settings
-from research_bridge_server.core.log_config import LOG_CONFIG
+from research_bridge_server.core.log_config import JSON_LOG_CONFIG, LOG_CONFIG
 from research_bridge_server.database.exceptions import DatabaseAddressInvalid
 
 _ONLY_THIS_COMPUTER = "127.0.0.1"
@@ -28,7 +28,9 @@ def main() -> int:
     )
     arguments = parser.parse_args()
 
-    logging.config.dictConfig(LOG_CONFIG)
+    is_shared = os.environ.get("APP_MODE") == AppMode.SERVER
+    log_config = JSON_LOG_CONFIG if is_shared else LOG_CONFIG
+    logging.config.dictConfig(log_config)
     try:
         settings = read_settings(os.environ)
     except (SettingsInvalid, DatabaseAddressInvalid) as error:
@@ -51,7 +53,7 @@ def main() -> int:
         reload=arguments.reload,
         # RequestGate logs each request, without its query.
         access_log=False,
-        log_config=LOG_CONFIG,
+        log_config=log_config,
     )
     return 0
 

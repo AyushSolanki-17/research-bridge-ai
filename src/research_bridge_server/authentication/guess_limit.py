@@ -1,5 +1,6 @@
 """Stops somebody from guessing passwords, by address and by account."""
 
+import logging
 from datetime import datetime, timedelta
 
 from sqlalchemy import Connection
@@ -7,6 +8,8 @@ from sqlalchemy import Connection
 from research_bridge_server.authentication.credential_repository import CredentialRepository
 from research_bridge_server.core.exceptions import RateLimitError
 from research_bridge_server.database.locks import lock_words
+
+logger = logging.getLogger(__name__)
 
 LOGIN_MAX_FAILURES = 7
 LOGIN_WINDOW = timedelta(minutes=15)
@@ -34,3 +37,4 @@ class GuessLimit:
         """Remember a failed sign-in, and forget those that no longer count."""
         self._credentials.record_failure(client_ip, email_key, self._now)
         self._credentials.forget_failures_before(self._now - LOGIN_WINDOW)
+        logger.warning("wrong password", extra={"client_ip": client_ip})

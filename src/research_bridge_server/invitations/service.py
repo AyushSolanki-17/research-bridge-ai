@@ -1,5 +1,6 @@
 """One-time links that let a person join an organization for seven days."""
 
+import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
@@ -16,6 +17,8 @@ from research_bridge_server.invitations.repository import InvitationRepository
 from research_bridge_server.people.events import AccessReduced
 from research_bridge_server.people.models import Role
 from research_bridge_server.people.service import require_owner
+
+logger = logging.getLogger(__name__)
 
 INVITATION_LIFETIME = timedelta(days=7)
 
@@ -57,6 +60,10 @@ class InvitationService:
             ),
             hash_token(token),
         )
+        logger.info(
+            "invitation created",
+            extra={"invitation_id": record.id, "role": record.role, "by": actor.id},
+        )
         return CreatedInvitation(invitation=record, token=token)
 
     def cancel(self, actor: Person, invitation_id: str) -> None:
@@ -71,6 +78,7 @@ class InvitationService:
         if record.cancelled_at is not None:
             raise ConflictError("That invitation has already been cancelled.")
         self._invitations.mark_cancelled(actor.organization_id, invitation_id, self._now)
+        logger.info("invitation cancelled", extra={"invitation_id": invitation_id, "by": actor.id})
 
     def open(self, token: str) -> InvitationRecord:
         """Look up a usable invitation by its raw token."""
@@ -95,4 +103,8 @@ class InvitationService:
             )
         )
         self._invitations.mark_used(invitation.id, self._now)
+        logger.info(
+            "invitation used",
+            extra={"invitation_id": invitation.id, "person_id": result.person.id},
+        )
         return result

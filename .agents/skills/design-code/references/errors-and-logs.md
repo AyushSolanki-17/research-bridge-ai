@@ -27,4 +27,4 @@ An outside call has a time limit, repeats only safe reads, and raises our own er
 
 ## Logs
 
-`logger.info("ticket.moved", extra={"ticket_id": ticket.id})`. The event name has no values in it. Log an error once, where it is handled. WARNING: we went on, but someone should know. ERROR: a person must look.
+`logger.info("role changed", extra={"person_id": person.id})`. The message has no values in it, so it can be searched. Log an error once, where it is handled. WARNING: we went on, but someone should know. ERROR: a person must look.

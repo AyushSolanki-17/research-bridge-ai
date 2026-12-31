@@ -1,5 +1,6 @@
 """Authentication rules: setup, sign-in, limits, sessions, passwords and resets."""
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -34,6 +35,8 @@ from research_bridge_server.core.identity import LOCAL_PERSON
 from research_bridge_server.core.tokens import hash_token, new_token, tokens_match
 from research_bridge_server.database.locks import lock_accounts
 from research_bridge_server.people.events import AccessReduced
+
+logger = logging.getLogger(__name__)
 
 RESET_LIFETIME = timedelta(minutes=30)
 
@@ -126,6 +129,7 @@ class AuthenticationService:
             )
         else:
             account = self._bring_back(removed, new, password_hash)
+        logger.info("account opened", extra={"person_id": account.id, "role": account.role})
         return SignInResult(account.to_person(), self._issue_session(account.id))
 
     def _bring_back(
@@ -165,6 +169,7 @@ class AuthenticationService:
             self._sessions.delete_session_by_token_hash(hash_token(old_token))
         token = self._issue_session(account.id)
         self._accounts.touch_person(account.id, self._now)
+        logger.info("signed in", extra={"person_id": account.id})
         return SignInResult(person=account.to_person(), session_token=token)
 
     def sign_out(self, token: str | None) -> None:
@@ -202,6 +207,7 @@ class AuthenticationService:
             self._sessions.delete_other_sessions(account.id, current_session_id)
         else:
             self._sessions.delete_all_sessions(account.id)
+        logger.info("password changed", extra={"person_id": account.id})
 
     def list_sessions(self, person_id: str) -> Sequence[SessionRecord]:
         """Return the sessions of a person that still work."""
@@ -230,6 +236,7 @@ class AuthenticationService:
             now=self._now,
             expires_at=self._now + RESET_LIFETIME,
         )
+        logger.info("password reset link created", extra={"person_id": account.id})
         return token
 
     def reset_password(self, *, token: str, new_password: str) -> None:
@@ -245,6 +252,7 @@ class AuthenticationService:
         self._accounts.update_password_hash(reset.person_id, hash_password(new_password))
         self._credentials.end_password_resets(reset.person_id, self._now)
         self._sessions.delete_all_sessions(reset.person_id)
+        logger.info("password reset", extra={"person_id": reset.person_id})
 
     def _lock_unchanged(self, account: AccountRecord) -> AccountRecord | None:
         """Lock the person whose password was right, or return None if it is no longer valid.

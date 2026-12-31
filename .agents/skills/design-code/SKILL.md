@@ -40,7 +40,7 @@ Tables are in `database/tables/`, next to `database/migrations/`. Only repositor
 - **Fast:** a list costs a fixed number of queries: read what belongs to all rows with `is_one_of(column, ids)`, never inside a loop. Save many rows in one call. Look up in a `dict` or `set`, not in a list. Count and filter in the database.
 - **Safe:** find the caller and check the size before reading a body. Limit every list, file and unpacked archive. Put outside text into other formats only through their encoder (`json.dumps`). A check that a later write depends on needs a lock or a unique rule. Hold no lock while waiting for another service.
 - **Private limits:** an answer never names a limit that protects the server (attempts, rates, sizes). Rules for what a person types may, so that they can fix it.
-- **Logs:** a service logs each change once, with IDs. Never keys, prompts or private text.
+- **Logs:** a service logs once, with IDs, each change that no history table keeps. Always sign-ins, roles, keys and tokens. Never keys, prompts or private text.
 - **Comments:** at most 2 lines, and why, not what. Docstrings are short and list `Raises:`.
 - **Routes** that use the database are `def`, not `async def`.
 

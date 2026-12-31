@@ -1,5 +1,6 @@
 """What a person can do with agent connections, and how an agent proves who it is."""
 
+import logging
 from collections.abc import Sequence
 from datetime import datetime
 from uuid import uuid4
@@ -20,6 +21,8 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.core.tokens import hash_token, new_token
 from research_bridge_server.people.events import AccessReduced
 from research_bridge_server.projects.service import ProjectService
+
+logger = logging.getLogger(__name__)
 
 
 class ConnectionService:
@@ -68,6 +71,10 @@ class ConnectionService:
             created_at=self._now,
         )
         self._connections.add(item, hash_token(token))
+        logger.info(
+            "agent connection created",
+            extra={"connection_id": item.id, "by": self._person.id},
+        )
         return item, token
 
     def test(self, connection_id: str) -> dict[str, object]:
@@ -97,6 +104,10 @@ class ConnectionService:
         """Cancel an agent connection so its token stops working immediately."""
         self._find(connection_id)
         self._connections.revoke(connection_id, self._now)
+        logger.info(
+            "agent connection cancelled",
+            extra={"connection_id": connection_id, "by": self._person.id},
+        )
 
     def _find(self, connection_id: str) -> AgentConnection:
         found = self._connections.find(connection_id)

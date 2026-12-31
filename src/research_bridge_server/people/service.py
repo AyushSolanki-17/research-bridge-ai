@@ -1,5 +1,6 @@
 """What an owner can do with people. Other areas ask it for names."""
 
+import logging
 from collections.abc import Collection, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -16,6 +17,8 @@ from research_bridge_server.database.locks import lock_accounts
 from research_bridge_server.people.events import AccessListener, AccessReduced
 from research_bridge_server.people.models import Member, Role
 from research_bridge_server.people.repository import PeopleRepository
+
+logger = logging.getLogger(__name__)
 
 
 def require_owner(actor: Person) -> None:
@@ -51,6 +54,9 @@ class PeopleService:
         self._people.save_role(actor.organization_id, person_id, role)
         if role != Role.OWNER:
             self._announce(target, is_removed=False)
+        logger.info(
+            "role changed", extra={"person_id": person_id, "role": role.value, "by": actor.id}
+        )
         return replace(target, role=role)
 
     def remove_person(self, actor: Person, person_id: str) -> None:
@@ -59,6 +65,7 @@ class PeopleService:
         self._keep_an_owner(target, "The last owner cannot be removed.")
         self._people.mark_removed(actor.organization_id, person_id, self._now)
         self._announce(target, is_removed=True)
+        logger.info("person removed", extra={"person_id": person_id, "by": actor.id})
 
     def _lock_member(self, actor: Person, person_id: str) -> Member:
         lock_accounts(self._connection)
