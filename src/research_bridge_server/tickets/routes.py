@@ -1,12 +1,14 @@
 """The web addresses of tickets."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from research_bridge_server.accounts.store import AccountsStore
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.projects.routes import Projects
 from research_bridge_server.tickets.board import Board
@@ -89,11 +91,22 @@ def create_ticket(project_id: str, new: NewTicket, tickets: Tickets) -> TicketAn
 
 
 @router.get("/tickets/{ticket_id}")
-def show_ticket(ticket_id: str, tickets: Tickets) -> TicketWithHistory:
+def show_ticket(
+    ticket_id: str,
+    tickets: Tickets,
+    person: CurrentPerson,
+    transaction: RequestTransaction,
+) -> TicketWithHistory:
     """One ticket with its history."""
     answer = _answer(tickets.find(ticket_id))
     history: Sequence[HistoryLine] = tickets.history_of(ticket_id)
-    return TicketWithHistory(**dict(answer), history=list(history))
+    names = AccountsStore(transaction).names_by_ids(
+        person.organization_id, [line.person_id for line in history]
+    )
+    named_history = [
+        replace(line, person_name=names.get(line.person_id, "You")) for line in history
+    ]
+    return TicketWithHistory(**dict(answer), history=named_history)
 
 
 @router.patch("/tickets/{ticket_id}")

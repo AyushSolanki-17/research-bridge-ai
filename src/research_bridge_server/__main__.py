@@ -10,9 +10,10 @@ import uvicorn
 
 from research_bridge_server.database.errors import DatabaseAddressInvalid
 from research_bridge_server.logs import LOG_CONFIG
-from research_bridge_server.settings import SettingsInvalid, read_settings
+from research_bridge_server.settings import AppMode, SettingsInvalid, read_settings
 
 _ONLY_THIS_COMPUTER = "127.0.0.1"
+_ALL_INTERFACES = "0.0.0.0"  # noqa: S104 (server mode listens for other computers behind HTTPS)
 _DEFAULT_PORT = 8000
 
 logger = logging.getLogger("research_bridge_server")
@@ -29,16 +30,23 @@ def main() -> int:
 
     logging.config.dictConfig(LOG_CONFIG)
     try:
-        read_settings(os.environ)
+        settings = read_settings(os.environ)
     except (SettingsInvalid, DatabaseAddressInvalid) as error:
         logger.error("%s", error)  # noqa: TRY400 (the message says what to do)
         return 1
 
-    logger.info("Research Bridge is at http://%s:%s", _ONLY_THIS_COMPUTER, arguments.port)
+    if settings.mode == AppMode.SERVER and settings.public_address is not None:
+        # A localhost address has no HTTPS, so passwords must not cross the network.
+        host = _ALL_INTERFACES if settings.public_address.cookie_secure else _ONLY_THIS_COMPUTER
+        logger.info("Research Bridge is running in server mode at %s", settings.public_address.url)
+    else:
+        host = _ONLY_THIS_COMPUTER
+        logger.info("Research Bridge is at http://%s:%s", host, arguments.port)
+
     uvicorn.run(
         "research_bridge_server.api:create_app",
         factory=True,
-        host=_ONLY_THIS_COMPUTER,
+        host=host,
         port=arguments.port,
         reload=arguments.reload,
         # RequestGate logs each request, without its query.
