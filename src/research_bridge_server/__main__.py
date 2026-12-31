@@ -36,7 +36,8 @@ def main() -> int:
         return 1
 
     if settings.mode == AppMode.SERVER and settings.public_address is not None:
-        host = _ALL_INTERFACES
+        # A localhost address has no HTTPS, so passwords must not cross the network.
+        host = _ALL_INTERFACES if settings.public_address.cookie_secure else _ONLY_THIS_COMPUTER
         logger.info("Research Bridge is running in server mode at %s", settings.public_address.url)
     else:
         host = _ONLY_THIS_COMPUTER

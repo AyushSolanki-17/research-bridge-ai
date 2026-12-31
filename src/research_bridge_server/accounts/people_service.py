@@ -55,6 +55,7 @@ class PeopleService:
 
     def change_role(self, actor: Person, person_id: str, role: Role) -> AccountRecord:
         """Change a person's role. Refuses to demote the last active owner."""
+        self._store.lock_accounts()
         _require_owner(actor)
         target = self._store.find_person_in_organization(actor.organization_id, person_id)
         if target is None:
@@ -66,12 +67,15 @@ class PeopleService:
         ):
             raise RefusedByRule("The last owner cannot become a member.")
         self._store.update_person_role(actor.organization_id, person_id, role.value)
+        if role != Role.OWNER:
+            self._store.cancel_invitations_by(person_id, self._now)
         updated = self._store.find_person_in_organization(actor.organization_id, person_id)
         assert updated is not None  # noqa: S101
         return updated
 
     def remove_person(self, actor: Person, person_id: str) -> None:
         """Soft-remove a person and end all of their sessions immediately."""
+        self._store.lock_accounts()
         _require_owner(actor)
         target = self._store.find_person_in_organization(actor.organization_id, person_id)
         if target is None:
@@ -83,6 +87,8 @@ class PeopleService:
             raise RefusedByRule("The last owner cannot be removed.")
         self._store.mark_person_removed(actor.organization_id, person_id, self._now)
         self._store.delete_all_sessions(person_id)
+        # A link they kept must not let them back in.
+        self._store.cancel_invitations_by(person_id, self._now)
 
     def list_invitations(self, actor: Person) -> Sequence[InvitationRecord]:
         """List open invitations for the actor's organization."""
@@ -111,6 +117,7 @@ class PeopleService:
 
     def cancel_invitation(self, actor: Person, invitation_id: str) -> None:
         """Cancel an invitation so its link can no longer be used."""
+        self._store.lock_accounts()
         _require_owner(actor)
         record = self._store.find_invitation_by_id(actor.organization_id, invitation_id)
         if record is None:
@@ -136,6 +143,7 @@ class PeopleService:
 
     def accept_invitation(self, token: str, *, email: str, password: str) -> SignInResult:
         """Create an account from a valid invitation and issue a session."""
+        self._store.lock_accounts()
         invitation = self.open_invitation(token)
         normalized_email = normalize_email(email)
         if self._store.email_exists(normalized_email):

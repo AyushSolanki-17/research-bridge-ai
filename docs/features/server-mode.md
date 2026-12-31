@@ -8,23 +8,27 @@ Colab and Kaggle notebooks run on Google's computers, not on yours. Inside a not
 
 ## Before you open any tunnel or port
 
-**Always turn on server mode before opening a tunnel or exposing the server.** Never expose `personal` mode (`APP_MODE=personal`), because it has no sign-in.
-
-1. Set the environment variables:
+**Server mode must be on before anything on the internet can reach the app.** Stop a running `make start` (Ctrl+C) first. Never expose `personal` mode (`APP_MODE=personal`), because it has no sign-in.
 
 ```sh
 export APP_MODE=server
 export PUBLIC_URL=https://your-address.example
 export DATABASE_URL=postgresql://research_bridge:local-only@127.0.0.1:5433/research_bridge
-```
-
-2. Run migrations (`python -m research_bridge_server.database`), then start the server:
-
-```sh
+make db-server
+uv run python -m research_bridge_server.database
 uv run python -m research_bridge_server
 ```
 
-3. On the first start, the terminal prints a one-time setup code. Open `/api/setup` (or the setup screen) with your name, email, password (12 to 200 characters) and that code to create the first owner.
+Set `WEB_DIR` to a built web app to open it in a browser. Without it the server answers only `/api`.
+
+On the first start the terminal prints a one-time setup code. Create the owner with it:
+
+```sh
+curl -X POST "$PUBLIC_URL/api/setup" -H 'Content-Type: application/json' \
+  -d '{"name": "Your name", "email": "you@example.org", "password": "at least 12 characters", "setup_code": "the code"}'
+```
+
+The first owner gets the projects and tickets that were made in personal mode in the same database.
 
 ## Three ways to reach your server
 
@@ -32,25 +36,32 @@ Commands below were checked against the official documentation on 2026-12-31.
 
 ### 1. A tunnel from your own computer (simplest)
 
-- **Cloudflare Quick Tunnel** (free, no account needed; gets a **new random address at each start**):
+- **Cloudflare Quick Tunnel** (free, no account; a **new random address at each start**). Open it first, then start the server with the printed `https://….trycloudflare.com` address as `PUBLIC_URL`:
 
   ```sh
-  cloudflared tunnel --url http://127.0.0.1:8000
+  cloudflared tunnel --url http://localhost:8000
   ```
 
-  Start Research Bridge in server mode with the printed `https://*.trycloudflare.com` address as `PUBLIC_URL`. Quick Tunnels are meant for temporary sharing and testing, and support up to 200 in-flight requests.
+  It is meant for testing: no uptime promise, at most 200 requests at once, and no server-sent events. Stop it with Ctrl+C.
 
-- **Tailscale Funnel** (stable address for your Tailscale node; public HTTPS ports are `443`, `8443` or `10000`):
+- **Tailscale Funnel** (the address stays the same; public ports `443`, `8443` or `10000`):
 
   ```sh
   tailscale funnel 8000
   ```
 
-  Stop sharing with `tailscale funnel 8000 off`.
+  Stop it with Ctrl+C. With `--bg` it keeps running; `tailscale funnel reset` then turns it off.
 
 ### 2. A small rented server with Caddy for HTTPS
 
-Run the server profile in [compose.yaml](../../compose.yaml) with `APP_MODE=server` and your domain as `PUBLIC_URL`, and place Caddy in front of `127.0.0.1:8000` so Caddy manages TLS certificates automatically:
+On the server, start the database and the app with the `server` profile of [compose.yaml](../../compose.yaml):
+
+```sh
+PUBLIC_URL=https://lab.example.org docker compose --profile server up --detach
+docker compose --profile server logs server    # shows the setup code
+```
+
+Then let Caddy, on the same machine, get the certificate and pass requests on:
 
 ```caddyfile
 lab.example.org {
@@ -58,9 +69,11 @@ lab.example.org {
 }
 ```
 
+A web app for `WEB_DIR` must be inside this folder, such as `WEB_DIR=/app/web`.
+
 ### 3. No public address at all (run file)
 
-If you cannot or do not want to expose a server on the internet, run the notebook offline and bring the results back with a run file instead of connecting directly.
+Run the notebook on its own and bring the results back in a file, instead of connecting. This app cannot read such a file yet.
 
 ## Check your connection
 
@@ -81,6 +94,13 @@ PUBLIC_URL=https://lab.example.org make check-connection
 - `APP_MODE=server` requires `PUBLIC_URL` using `https` (plain `http` is allowed only for `localhost` and `127.0.0.1`).
 - In server mode, every route requires a session except `GET /api/reachable`, `GET`/`POST`/`DELETE /api/session`, `POST /api/setup`, `POST /api/password-reset`, and `GET`/`POST /api/invitations/open/{token}`.
 - `GET /api/reachable` returns only `{name, version, needs_sign_in}`.
+- The first owner keeps what was made in personal mode.
+- In server mode `/docs` and `/openapi.json` are off.
+- With a `localhost` `PUBLIC_URL` the server listens on this computer only.
+- Invitation and reset links are written to the log as `[hidden]`.
+- Removing an owner, or making them a member, cancels the invitations they made.
+- A removed person's email address cannot be invited again.
+- There are no sign-in screens yet; these are API routes.
 - Passwords are hashed with Argon2id (12 to 200 characters, no special characters required).
 - Sessions are 32 random bytes stored as SHA-256 hashes, with `HttpOnly`, `SameSite=Lax` and `Secure` (except on localhost). They expire after 30 days or 7 days idle.
 - Ten failed sign-in attempts within 15 minutes from one IP address or for one account return 429.
@@ -91,4 +111,4 @@ PUBLIC_URL=https://lab.example.org make check-connection
 
 ## Checks
 
-`tests/test_accounts.py`, `tests/test_people.py`, `tests/test_settings.py` and `tests/test_connection_check.py` cover sign-in, cookies, rate limits, setup, password reset, roles, invitations, history author names, `GET /api/reachable` and every connection-check result.
+`tests/test_accounts.py`, `tests/test_accounts_safety.py`, `tests/test_people.py`, `tests/test_settings.py` and `tests/test_connection_check.py` cover sign-in, cookies, rate limits, setup, password reset, roles, invitations, history author names, `GET /api/reachable` and every connection-check result.

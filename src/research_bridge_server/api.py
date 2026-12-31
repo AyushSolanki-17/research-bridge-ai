@@ -9,6 +9,7 @@ from importlib.metadata import version as package_version
 
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
+from starlette.types import Lifespan
 
 from research_bridge_server.accounts.auth import Accounts, LocalAccounts, PasswordAccounts
 from research_bridge_server.accounts.people_routes import router as people_router
@@ -51,7 +52,8 @@ def create_app(
                 yield
         engine.dispose()
 
-    app = FastAPI(title="Research Bridge", lifespan=lifespan)
+    app = _new_app(settings.mode, lifespan)
+    app.state.public_address = settings.public_address
     app.state.engine = engine
     app.state.accounts = active_accounts
     app.add_middleware(RequestGate, public_address=settings.public_address)
@@ -83,6 +85,18 @@ def create_app(
     if settings.web_folder:
         add_web_app(app, settings.web_folder)
     return app
+
+
+def _new_app(mode: AppMode, lifespan: Lifespan[FastAPI]) -> FastAPI:
+    # The description of the API is for your own computer. A shared server shows nothing unasked.
+    described = mode == AppMode.PERSONAL
+    return FastAPI(
+        title="Research Bridge",
+        lifespan=lifespan,
+        docs_url="/docs" if described else None,
+        redoc_url="/redoc" if described else None,
+        openapi_url="/openapi.json" if described else None,
+    )
 
 
 def _app_version() -> str:

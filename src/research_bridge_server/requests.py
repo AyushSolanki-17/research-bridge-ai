@@ -1,6 +1,7 @@
 """The gate that every request passes: it gives an ID, refuses strangers and logs one line."""
 
 import logging
+import re
 import time
 from ipaddress import ip_address
 from urllib.parse import quote, urlsplit
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 _OWN_NAMES = frozenset({"localhost", "127.0.0.1"})
 _READING_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Whoever has one of these links can use it, so the log must not hold it.
+_SECRET_IN_PATH = re.compile(r"^(/api/invitations/open|/invite|/reset-password)/.+")
 
 
 class RequestGate:
@@ -60,7 +63,7 @@ class RequestGate:
         finally:
             milliseconds = round((time.perf_counter() - started_at) * 1000)
             # Never the query, which can hold private text. Quoted, so it stays on one line.
-            path = quote(scope["path"])
+            path = quote(_SECRET_IN_PATH.sub(r"\1/[hidden]", scope["path"]), safe="/[]")
             logger.info("%s %s %s in %s ms", scope["method"], path, status, milliseconds)
             current_request_id.reset(token)
 

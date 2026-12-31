@@ -12,7 +12,7 @@ from research_bridge_server.accounts.routes import PersonSummary, SessionAnswer
 from research_bridge_server.accounts.store import AccountRecord, InvitationRecord
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.errors import RefusedByRule
-from research_bridge_server.inputs import STRICT, Name
+from research_bridge_server.inputs import STRICT, Name, Secret
 
 router = APIRouter(prefix="/api", tags=["people"])
 
@@ -98,8 +98,8 @@ class AcceptInvitationInput(BaseModel):
 
     model_config = STRICT
 
-    email: str
-    password: str
+    email: Secret
+    password: Secret
 
 
 def _people_service(transaction: RequestTransaction, now: CurrentTime) -> PeopleService:
@@ -178,7 +178,9 @@ def create_invitation(
     """Create a 7-day one-time invitation link. Owner only."""
     _require_server_mode(request)
     created = service.create_invitation(person, name=body.name, role=body.role)
-    base_url = str(request.base_url).rstrip("/")
+    # Behind a proxy the request can show another address, so the configured one is used.
+    public_address = request.app.state.public_address
+    base_url = public_address.url if public_address else str(request.base_url).rstrip("/")
     record = created.invitation
     return CreatedInvitationAnswer(
         id=record.id,

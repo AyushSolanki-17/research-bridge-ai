@@ -38,7 +38,8 @@ Errors return `{detail}` with a plain message: 404 for an unknown paper, 422 for
 ```text
 web app --> workspace/api.py --> paper routes (api.py)
                   |
+                  +--> accounts (who is asking) --> PostgreSQL
                   `--> projects, tickets, sprints, home --> PostgreSQL
 ```
 
-`src/research_bridge_server/` is a second server, installed with the `workspace` extra. It adds projects, tickets and sprints to the paper routes. Each area has `routes.py` and `service.py`. An area calls another area's functions, never its tables. One request is one database transaction. The library never imports this folder. See [the workspace](features/personal-mode.md) and [decision 1](decisions/0001-database-changes.md).
+`src/research_bridge_server/` is a second server, installed with the `workspace` extra. It adds projects, tickets and sprints to the paper routes. `accounts/` says who makes each request: the one local person, or in [server mode](features/server-mode.md) the person signed in. Each area has `routes.py` and `service.py`. An area calls another area's functions, never its tables. One request is one database transaction. The library never imports this folder. See [the workspace](features/personal-mode.md) and [decision 1](decisions/0001-database-changes.md).

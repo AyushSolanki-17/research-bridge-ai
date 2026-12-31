@@ -25,10 +25,21 @@ services:
       - .:/app
     environment:
       APP_MODE: server
-      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL to your https address}
+      PUBLIC_URL: ${PUBLIC_URL:-}
       DATABASE_URL: postgresql://research_bridge:local-only@database:5432/research_bridge
+      # Its own folder, so the .venv of this computer in /app is left alone.
+      UV_PROJECT_ENVIRONMENT: /venv
+      # The port is open to this computer only, so what reaches it comes from your HTTPS proxy.
+      # This makes the sign-in limit count each visitor's address, not the proxy's.
+      FORWARDED_ALLOW_IPS: "*"
       WEB_DIR: ${WEB_DIR:-}
-    command: ["python", "-m", "research_bridge_server", "--port", "8000"]
+    command:
+      - sh
+      - -c
+      - >-
+        pip install --quiet uv
+        && uv run --frozen --no-dev --extra workspace python -m research_bridge_server.database
+        && exec uv run --frozen --no-dev --extra workspace python -m research_bridge_server
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

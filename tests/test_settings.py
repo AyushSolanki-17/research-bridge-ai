@@ -73,7 +73,7 @@ def test_another_mode_is_refused(mode):
 
 
 def test_a_missing_mode_is_refused():
-    with pytest.raises(SettingsInvalid, match="make workspace"):
+    with pytest.raises(SettingsInvalid, match="make start"):
         read_settings({})
 
 

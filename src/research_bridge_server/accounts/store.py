@@ -23,6 +23,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 _metadata = MetaData()
+_ACCOUNTS_LOCK = 0x52420001
+"""Names our PostgreSQL advisory lock. Any number that nothing else in the database uses."""
 
 people_table = Table(
     "people",
@@ -157,6 +159,13 @@ class AccountsStore:
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
+
+    def lock_accounts(self) -> None:
+        """Wait until no other request is changing accounts, until this transaction ends.
+
+        A rule that first counts or reads and then writes must not run twice at the same time.
+        """
+        self._connection.execute(select(func.pg_advisory_xact_lock(_ACCOUNTS_LOCK)))
 
     def count_people(self) -> int:
         """Return how many active people have accounts."""
@@ -501,12 +510,23 @@ class AccountsStore:
             used_at=row.used_at,
         )
 
-    def mark_password_reset_used(self, reset_id: str, now: datetime) -> None:
-        """Mark a password reset link as used."""
+    def end_password_resets(self, person_id: str, now: datetime) -> None:
+        """Mark every open reset link of a person as used."""
         self._connection.execute(
             update(password_resets_table)
-            .where(password_resets_table.c.id == reset_id)
+            .where(password_resets_table.c.person_id == person_id)
+            .where(password_resets_table.c.used_at.is_(None))
             .values(used_at=now)
+        )
+
+    def cancel_invitations_by(self, person_id: str, now: datetime) -> None:
+        """Cancel every unused invitation that this person made."""
+        self._connection.execute(
+            update(invitations_table)
+            .where(invitations_table.c.created_by == person_id)
+            .where(invitations_table.c.used_at.is_(None))
+            .where(invitations_table.c.cancelled_at.is_(None))
+            .values(cancelled_at=now)
         )
 
     def create_invitation(self, invitation: InvitationRecord, token_hash: str) -> InvitationRecord:

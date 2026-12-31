@@ -57,7 +57,7 @@ class PasswordAccounts:
         if found is None:
             return None
         session, account = found
-        if _is_expired(session.expires_at, session.last_seen_at, now):
+        if is_expired(session.expires_at, session.last_seen_at, now):
             store.delete_session_by_token_hash(hash_token(token))
             return None
         if now - session.last_seen_at >= timedelta(seconds=1):
@@ -101,7 +101,8 @@ class PasswordAccounts:
         )
 
 
-def _is_expired(expires_at: datetime, last_seen_at: datetime, now: datetime) -> bool:
+def is_expired(expires_at: datetime, last_seen_at: datetime, now: datetime) -> bool:
+    """Whether a session is too old, or has not been used for too long."""
     return now >= expires_at or now >= last_seen_at + SESSION_IDLE_TIMEOUT
 
 

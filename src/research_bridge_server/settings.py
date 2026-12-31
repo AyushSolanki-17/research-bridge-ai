@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from sqlalchemy import URL
 
@@ -69,7 +69,7 @@ def read_settings(environment: Mapping[str, str]) -> Settings:
             public_address=_read_public_address(environment.get("PUBLIC_URL", "")),
         )
     raise SettingsInvalid(
-        "APP_MODE must be 'personal' or 'server'. Start personal mode with `make workspace`, "
+        "APP_MODE must be 'personal' or 'server'. Start personal mode with `make start`, "
         "or set APP_MODE=server and PUBLIC_URL for a shared server."
     )
 
@@ -98,14 +98,30 @@ def _read_public_address(raw_url: str) -> PublicAddress:
         raise SettingsInvalid(
             "PUBLIC_URL must use https in server mode. Plain http is only allowed for localhost."
         )
-    origin = f"{parsed.scheme}://{parsed.netloc}"
+    host = _host_as_browsers_write_it(parsed, hostname)
+    origin = f"{parsed.scheme}://{host}"
     return PublicAddress(
         url=origin,
         origin=origin,
-        host=parsed.netloc,
+        host=host,
         hostname=hostname,
         cookie_secure=not is_local,
     )
+
+
+def _host_as_browsers_write_it(parsed: SplitResult, hostname: str) -> str:
+    """Return the host in lower case and without the port that the scheme already means.
+
+    A browser sends `Origin` like this, so anything else would refuse every change.
+    """
+    try:
+        port = parsed.port
+    except ValueError:
+        raise SettingsInvalid("PUBLIC_URL has a port that is not a number.") from None
+    name = f"[{hostname}]" if ":" in hostname else hostname
+    if port is None or port == {"http": 80, "https": 443}[parsed.scheme]:
+        return name
+    return f"{name}:{port}"
 
 
 def _read_web_folder(text: str) -> Path | None:

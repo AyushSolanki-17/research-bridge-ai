@@ -3,11 +3,10 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from uuid import uuid4
 
 from sqlalchemy import Connection
 
-from research_bridge_server.accounts.auth import SESSION_MAX_AGE
+from research_bridge_server.accounts.auth import SESSION_MAX_AGE, is_expired
 from research_bridge_server.accounts.passwords import (
     check_password_length,
     hash_password,
@@ -18,7 +17,7 @@ from research_bridge_server.accounts.passwords import (
     verify_dummy_password,
     verify_password,
 )
-from research_bridge_server.accounts.person import Person
+from research_bridge_server.accounts.person import LOCAL_PERSON, Person
 from research_bridge_server.accounts.store import AccountRecord, AccountsStore, SessionRecord
 from research_bridge_server.errors import (
     Forbidden,
@@ -32,6 +31,7 @@ from research_bridge_server.errors import (
 LOGIN_MAX_FAILURES = 10
 LOGIN_WINDOW = timedelta(minutes=15)
 RESET_LIFETIME = timedelta(minutes=30)
+MAX_EMAIL_LENGTH = 254
 
 _WRONG_CREDENTIALS = "That email or password is not right."
 
@@ -47,7 +47,7 @@ class SignInResult:
 def normalize_email(email: str) -> str:
     """Trim and lowercase an email address."""
     cleaned = email.strip().lower()
-    if not cleaned or "@" not in cleaned:
+    if not cleaned or "@" not in cleaned or len(cleaned) > MAX_EMAIL_LENGTH:
         raise InputInvalid("Enter a valid email address.")
     return cleaned
 
@@ -82,6 +82,7 @@ class AccountsService:
         setup_code: str,
     ) -> SignInResult:
         """Create the first owner account using the one-time terminal setup code."""
+        self._store.lock_accounts()
         if self._store.count_people() > 0:
             raise RefusedByRule("Setup has already been completed.")
         state = self._store.get_setup_state()
@@ -92,7 +93,8 @@ class AccountsService:
         normalized_email = normalize_email(email)
         check_password_length(password)
         account = self._store.create_person(
-            organization_id=uuid4().hex,
+            # What was made in personal mode stays with the first owner.
+            organization_id=LOCAL_PERSON.organization_id,
             name=name.strip(),
             email=normalized_email,
             password_hash=hash_password(password),
@@ -115,6 +117,8 @@ class AccountsService:
         normalized_email = email.strip().lower()
         email_key = hash_token(normalized_email)
         since = self._now - LOGIN_WINDOW
+        # Otherwise guesses sent together would all be counted before any of them failed.
+        self._store.lock_accounts()
         ip_failures, email_failures = self._store.count_recent_failures(client_ip, email_key, since)
         if ip_failures >= LOGIN_MAX_FAILURES or email_failures >= LOGIN_MAX_FAILURES:
             raise TooManyAttempts(
@@ -148,19 +152,25 @@ class AccountsService:
         new_password: str,
     ) -> None:
         """Verify the old password, save the new one, and end all other sessions."""
+        self._store.lock_accounts()
         account = self._store.find_person_by_id(person_id)
         if account is None or not verify_password(account.password_hash, old_password):
             raise Unauthorized("That current password is not right.")
         check_password_length(new_password)
         self._store.update_password_hash(account.id, hash_password(new_password))
+        self._store.end_password_resets(account.id, self._now)
         if current_session_id:
             self._store.delete_other_sessions(account.id, current_session_id)
         else:
             self._store.delete_all_sessions(account.id)
 
     def list_sessions(self, person_id: str) -> Sequence[SessionRecord]:
-        """Return all active sessions for a person."""
-        return self._store.list_sessions(person_id)
+        """Return the sessions of a person that still work."""
+        return [
+            session
+            for session in self._store.list_sessions(person_id)
+            if not is_expired(session.expires_at, session.last_seen_at, self._now)
+        ]
 
     def end_other_sessions(self, person_id: str, current_session_id: str | None) -> int:
         """End all sessions for a person except the current one."""
@@ -186,11 +196,12 @@ class AccountsService:
     def reset_password(self, *, token: str, new_password: str) -> None:
         """Set a new password using a valid one-time reset token and end all sessions."""
         check_password_length(new_password)
+        self._store.lock_accounts()
         reset = self._store.find_password_reset(hash_token(token))
         if reset is None or reset.used_at is not None or self._now >= reset.expires_at:
             raise RefusedByRule("That password reset link is invalid or has expired.")
         self._store.update_password_hash(reset.person_id, hash_password(new_password))
-        self._store.mark_password_reset_used(reset.id, self._now)
+        self._store.end_password_resets(reset.person_id, self._now)
         self._store.delete_all_sessions(reset.person_id)
 
     def _issue_session(self, person_id: str) -> str:

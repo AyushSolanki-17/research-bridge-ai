@@ -13,7 +13,7 @@ from research_bridge_server.accounts.store import SessionRecord
 from research_bridge_server.database.connection import transaction
 from research_bridge_server.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.errors import RefusedByRule, Unauthorized
-from research_bridge_server.inputs import STRICT, Name
+from research_bridge_server.inputs import STRICT, Name, Secret
 
 router = APIRouter(prefix="/api", tags=["accounts"])
 
@@ -45,9 +45,9 @@ class SetupInput(BaseModel):
     model_config = STRICT
 
     name: Name
-    email: str
-    password: str
-    setup_code: str
+    email: Secret
+    password: Secret
+    setup_code: Secret
 
 
 class SignInInput(BaseModel):
@@ -55,8 +55,8 @@ class SignInInput(BaseModel):
 
     model_config = STRICT
 
-    email: str
-    password: str
+    email: Secret
+    password: Secret
 
 
 class PasswordChangeInput(BaseModel):
@@ -64,8 +64,8 @@ class PasswordChangeInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    old: str
-    new: str
+    old: Secret
+    new: Secret
 
 
 class PasswordResetInput(BaseModel):
@@ -73,8 +73,8 @@ class PasswordResetInput(BaseModel):
 
     model_config = STRICT
 
-    token: str
-    password: str
+    token: Secret
+    password: Secret
 
 
 class SessionItemAnswer(BaseModel):

@@ -6,6 +6,7 @@ import ssl
 import sys
 from dataclasses import dataclass
 from enum import StrEnum
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -41,6 +42,12 @@ def check_connection(
             "PUBLIC_URL is not set. Set PUBLIC_URL to your server address, such as "
             "https://lab.example.org.",
         )
+    if not _is_address(cleaned):
+        return ConnectionReport(
+            ConnectionStatus.NO_ANSWER,
+            f"PUBLIC_URL is {cleaned}, which is not an address. Set it like "
+            "https://lab.example.org.",
+        )
     target = f"{cleaned}/api/reachable"
     owns_client = client is None
     active = client or httpx.Client(timeout=10.0, follow_redirects=False)
@@ -69,20 +76,44 @@ def check_connection(
     return _classify_response(cleaned, response)
 
 
+def _classify_refusal(cleaned: str, detail: str) -> ConnectionReport:
+    if any(sign in detail for sign in _PERSONAL_MODE_REFUSALS):
+        return _personal_mode(cleaned)
+    message = (
+        f"The server at {cleaned} refused this host name. "
+        "Set PUBLIC_URL to match the exact address people open."
+        if "Open Research Bridge at" in detail
+        else f"The server at {cleaned} returned 403. Check Host and PUBLIC_URL."
+    )
+    return ConnectionReport(ConnectionStatus.WRONG_HOST, message)
+
+
+def _is_address(text: str) -> bool:
+    try:
+        parts = urlsplit(text)
+        parts.port  # noqa: B018 (reading it raises when the port is not a number)
+    except ValueError:
+        return False
+    return parts.scheme in {"http", "https"} and bool(parts.hostname)
+
+
+def _personal_mode(cleaned: str) -> ConnectionReport:
+    return ConnectionReport(
+        ConnectionStatus.PERSONAL_MODE,
+        f"{cleaned} is running in personal mode without sign-in. "
+        "Stop any tunnel and restart with APP_MODE=server and PUBLIC_URL.",
+    )
+
+
+# Personal mode refuses other names and computers before it says anything else.
+_PERSONAL_MODE_REFUSALS = ("at http://127.0.0.1:", "Only the computer that runs")
 _HTTP_OK = 200
 _HTTP_FORBIDDEN = 403
 
 
 def _classify_response(cleaned: str, response: httpx.Response) -> ConnectionReport:
     if response.status_code == _HTTP_FORBIDDEN:
-        detail = _safe_detail(response)
-        message = (
-            f"The server at {cleaned} refused this host name. "
-            "Set PUBLIC_URL to match the exact address people open."
-            if "Open Research Bridge at" in detail
-            else f"The server at {cleaned} returned 403. Check Host and PUBLIC_URL."
-        )
-        return ConnectionReport(ConnectionStatus.WRONG_HOST, message)
+        return _classify_refusal(cleaned, _safe_detail(response))
     if response.status_code != _HTTP_OK:
         return ConnectionReport(
             ConnectionStatus.NO_ANSWER,
@@ -101,11 +132,7 @@ def _classify_response(cleaned: str, response: httpx.Response) -> ConnectionRepo
             f"{cleaned}/api/reachable did not return the expected status fields.",
         )
     if data["needs_sign_in"] is False:
-        return ConnectionReport(
-            ConnectionStatus.PERSONAL_MODE,
-            f"{cleaned} is running in personal mode without sign-in. "
-            "Stop any tunnel and restart with APP_MODE=server and PUBLIC_URL.",
-        )
+        return _personal_mode(cleaned)
     return ConnectionReport(
         ConnectionStatus.ALL_GOOD,
         f"All good: {cleaned} answered over server mode and requires sign-in.",
