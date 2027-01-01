@@ -36,6 +36,7 @@ def create_app(
     app = _new_app(settings, engine)
     app.state.mode = settings.mode
     app.state.public_address = settings.public_address
+    app.state.artifacts_url = settings.artifacts_url
     app.state.engine = engine
     app.state.accounts = accounts or _default_accounts(settings)
     app.state.clock = system_time

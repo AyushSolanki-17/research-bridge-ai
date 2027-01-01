@@ -45,11 +45,14 @@ class Settings:
     """The built web app. Without it, the server answers only `/api`."""
     public_address: PublicAddress | None = None
     """Set only when mode is 'server'."""
+    artifacts_url: str | None = None
+    """Separate origin for safely rendering agent-made pages."""
 
 
 def read_settings(environment: Mapping[str, str]) -> Settings:
     """Check the environment. Raises SettingsInvalid or DatabaseAddressInvalid."""
     raw_mode = environment.get("APP_MODE", "")
+    artifacts_url = _read_artifacts_url(environment.get("ARTIFACTS_URL", ""))
     if raw_mode == AppMode.PERSONAL:
         if environment.get("K_SERVICE"):
             raise SettingsInvalid(
@@ -60,6 +63,7 @@ def read_settings(environment: Mapping[str, str]) -> Settings:
             mode=AppMode.PERSONAL,
             database=parse_address(environment.get("DATABASE_URL", "")),
             web_folder=_read_web_folder(environment.get("WEB_DIR", "")),
+            artifacts_url=artifacts_url,
         )
     if raw_mode == AppMode.SERVER:
         return Settings(
@@ -67,6 +71,7 @@ def read_settings(environment: Mapping[str, str]) -> Settings:
             database=parse_address(environment.get("DATABASE_URL", "")),
             web_folder=_read_web_folder(environment.get("WEB_DIR", "")),
             public_address=_read_public_address(environment.get("PUBLIC_URL", "")),
+            artifacts_url=artifacts_url,
         )
     raise SettingsInvalid(
         "APP_MODE must be 'personal' or 'server'. Start personal mode with `make start`, "
@@ -122,6 +127,19 @@ def _host_as_browsers_write_it(parsed: SplitResult, hostname: str) -> str:
     if port is None or port == {"http": 80, "https": 443}[parsed.scheme]:
         return name
     return f"{name}:{port}"
+
+
+def _read_artifacts_url(raw_url: str) -> str | None:
+    cleaned = raw_url.strip().rstrip("/")
+    if not cleaned:
+        return None
+    parsed = urlsplit(cleaned)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise SettingsInvalid(
+            "ARTIFACTS_URL must be a full http or https origin such as "
+            "https://artifacts.example.org."
+        )
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def _read_web_folder(text: str) -> Path | None:

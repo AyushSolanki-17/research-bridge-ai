@@ -9,6 +9,8 @@ People and agents store reports, specs, diagrams, guides and links in one place 
 | `POST /api/artifacts/{id}/versions` | Save a new version |
 | `GET /api/artifacts/{id}/versions/{number}/content` | Download one version's content |
 | `POST /api/artifacts/{id}/accept`, `/refuse` | Accept or refuse a proposed artifact |
+| `POST /api/artifacts/{id}/versions/{number}/view` | Return a 5-minute sandboxed view address (or download-only in server mode without `ARTIFACTS_URL`) |
+| `GET /view/{token}` | Serve one version under strict sandbox CSP headers with no app cookies |
 
 ## How it works
 

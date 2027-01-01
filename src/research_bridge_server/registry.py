@@ -11,6 +11,7 @@ from research_bridge_server.agent_tasks.listeners import (
 )
 from research_bridge_server.agent_tasks.router import router as agent_tasks
 from research_bridge_server.agent_tasks.tools import register_task_tools
+from research_bridge_server.artifacts.display_router import router as artifact_display
 from research_bridge_server.artifacts.router import router as artifacts
 from research_bridge_server.artifacts.tools import register_artifact_tools
 from research_bridge_server.authentication.dependencies import (
@@ -54,7 +55,13 @@ from research_bridge_server.traceability.router import router as links
 from research_bridge_server.work_summary.router import router as work_summary
 
 # These decide for themselves who may enter.
-OPEN_ROUTERS: tuple[APIRouter, ...] = (status, authentication, invitations, run_receive)
+OPEN_ROUTERS: tuple[APIRouter, ...] = (
+    status,
+    authentication,
+    invitations,
+    run_receive,
+    artifact_display,
+)
 
 # Only for servers where people sign in with a password.
 PASSWORD_ROUTERS: tuple[APIRouter, ...] = (people,)

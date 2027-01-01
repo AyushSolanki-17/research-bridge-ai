@@ -1,0 +1,112 @@
+from datetime import timedelta
+
+import pytest
+from work import Work
+
+from research_bridge_server.core.config import AppMode
+from research_bridge_server.files.store import FileStore
+
+
+@pytest.fixture
+def work(client) -> Work:
+    return Work(client)
+
+
+@pytest.fixture
+def store(app, tmp_path) -> FileStore:
+    file_store = FileStore(tmp_path / "files")
+    app.state.file_store = file_store
+    return file_store
+
+
+def test_view_token_serves_strict_sandbox_headers_and_expires_after_5_minutes(
+    work, client, clock, store
+):
+    html = "<script>fetch('/api/projects'); document.cookie;</script><h1>Hi</h1>"
+    art = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "Report", "kind": "report", "content_type": "text/html", "content": html},
+    ).json()
+
+    resp = client.post(f"/api/artifacts/{art['id']}/versions/1/view")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["download_only"] is False
+    assert body["expires_in_seconds"] == 300
+    token = body["address"].rsplit("/", 1)[-1]
+
+    viewed = client.get(f"/view/{token}")
+    assert viewed.status_code == 200
+    assert viewed.text == html
+    csp = viewed.headers["content-security-policy"]
+    assert "sandbox allow-scripts" in csp
+    assert "default-src 'none'" in csp
+    assert "connect-src 'none'" in csp
+    assert "form-action 'none'" in csp
+    assert "frame-ancestors" in csp
+    assert viewed.headers["x-content-type-options"] == "nosniff"
+    assert viewed.headers["referrer-policy"] == "no-referrer"
+    assert "set-cookie" not in viewed.headers
+
+    # After 5 minutes + 1 second the token stops working.
+    clock.now += timedelta(minutes=5, seconds=1)
+    assert client.get(f"/view/{token}").status_code == 404
+    assert client.get("/view/not-a-real-token").status_code == 404
+
+
+def test_markdown_sent_as_plain_text_and_svg_sandboxed(work, client, store):
+    md = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "Notes", "kind": "spec", "content_type": "text/markdown", "content": "# Hi"},
+    ).json()
+    md_token = (
+        client.post(f"/api/artifacts/{md['id']}/versions/1/view")
+        .json()["address"]
+        .rsplit("/", 1)[1]
+    )
+    md_resp = client.get(f"/view/{md_token}")
+    assert md_resp.headers["content-type"].startswith("text/plain")
+
+    svg = client.post(
+        f"{work.path}/artifacts",
+        json={
+            "name": "Diagram",
+            "kind": "diagram",
+            "content_type": "image/svg+xml",
+            "content": "<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+        },
+    ).json()
+    svg_token = (
+        client.post(f"/api/artifacts/{svg['id']}/versions/1/view")
+        .json()["address"]
+        .rsplit("/", 1)[1]
+    )
+    svg_resp = client.get(f"/view/{svg_token}")
+    assert svg_resp.status_code == 200
+    assert "sandbox allow-scripts" in svg_resp.headers["content-security-policy"]
+
+
+def test_server_mode_without_artifacts_url_is_download_only(work, client, app, store):
+    art = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "Page", "kind": "report", "content_type": "text/html", "content": "<p>x</p>"},
+    ).json()
+    app.state.mode = AppMode.SERVER
+    app.state.artifacts_url = None
+    resp = client.post(f"/api/artifacts/{art['id']}/versions/1/view").json()
+    assert resp["download_only"] is True
+    assert resp["address"] is None
+    assert "ARTIFACTS_URL" in resp["reason"]
+
+    app.state.artifacts_url = "https://artifacts.example.org"
+    with_url = client.post(f"/api/artifacts/{art['id']}/versions/1/view").json()
+    assert with_url["download_only"] is False
+    assert with_url["address"].startswith("https://artifacts.example.org/view/")
+
+
+def test_another_organization_cannot_create_view_link(work, client, stranger, store):
+    art = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "Private", "kind": "report", "content": "secret"},
+    ).json()
+    assert stranger.post(f"/api/artifacts/{art['id']}/versions/1/view").status_code == 404
