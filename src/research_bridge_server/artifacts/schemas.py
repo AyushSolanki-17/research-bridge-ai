@@ -166,3 +166,18 @@ class ArtifactResponse(BaseModel):
             replaces_id=artifact.replaces_id,
             review_comment=artifact.review_comment,
         )
+
+
+class AcceptDecisionRecordResponse(BaseModel):
+    """Result of accepting a decision record."""
+
+    record: ArtifactResponse
+    needs_manual_copy: bool
+    copy_text: str | None
+
+
+class ReplaceDecisionRecordResponse(BaseModel):
+    """Both records naming each other after replacement."""
+
+    replaced: ArtifactResponse
+    replacement: ArtifactResponse

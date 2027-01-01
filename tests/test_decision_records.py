@@ -1,0 +1,123 @@
+import pytest
+from work import Work
+
+from research_bridge_server.artifacts.decision_records import (
+    DecisionRecordService,
+    detect_duplicate_adr_numbers,
+    parse_adr_number,
+)
+from research_bridge_server.artifacts.dependencies import build_artifact_service
+from research_bridge_server.artifacts.models import ArtifactKind, ArtifactState
+from research_bridge_server.database.engine import transaction
+from research_bridge_server.files.store import FileStore
+from research_bridge_server.projects.service import ProjectService
+
+
+@pytest.fixture
+def work(client) -> Work:
+    return Work(client, kind="engineering")
+
+
+@pytest.fixture
+def store(app, tmp_path) -> FileStore:
+    file_store = FileStore(tmp_path / "files")
+    app.state.file_store = file_store
+    return file_store
+
+
+def test_duplicate_adr_numbers_are_detected():
+    assert parse_adr_number("docs/decisions/0003-use-postgres.md") == 3
+    dups = detect_duplicate_adr_numbers(
+        [
+            "docs/decisions/0001-first.md",
+            "docs/decisions/0002-second.md",
+            "docs/decisions/0002-clash.md",
+        ]
+    )
+    assert dups == {2: ["docs/decisions/0002-second.md", "docs/decisions/0002-clash.md"]}
+
+
+def test_accept_without_write_returns_copy_text_and_replace_links_both(
+    work, client, stranger, app, clock, store
+):
+    ticket = work.add("Pick database")
+    with transaction(app.state.engine) as db:
+        person = app.state.accounts.person
+        from research_bridge_server.files.service import FileService
+
+        svc = build_artifact_service(db, person, clock.now, FileService(store))
+        rec = svc.create(
+            work.id,
+            {
+                "name": "Use PostgreSQL",
+                "kind": ArtifactKind.DECISION_RECORD,
+                "address": "docs/decisions/0001-postgres.md",
+                "content": "# Use PostgreSQL",
+                "described_paths": ["src/database"],
+                "links": {"tickets": [ticket["id"]], "decisions": ["res-dec-1"]},
+            },
+            made_by="agent",
+            state=ArtifactState.PROPOSED,
+        )
+
+    # Without write right, changed text is returned for manual copy.
+    accepted = client.post(
+        f"/api/decision-records/{rec.id}/accept",
+        json={"text": "# Use PostgreSQL 17", "can_write": False},
+    )
+    assert accepted.status_code == 200
+    body = accepted.json()
+    assert body["record"]["state"] == "accepted"
+    assert body["needs_manual_copy"] is True
+    assert body["copy_text"] == "# Use PostgreSQL 17"
+
+    # Accepted record cannot be edited directly.
+    edit = client.post(f"/api/artifacts/{rec.id}/versions", json={"content": "hack"})
+    assert edit.status_code == 409
+
+    # Replace links both records to each other.
+    replaced = client.post(
+        f"/api/decision-records/{rec.id}/replace",
+        json={"name": "Use SQLite", "content": "# Use SQLite"},
+    )
+    assert replaced.status_code == 200
+    pair = replaced.json()
+    assert pair["replaced"]["state"] == "replaced"
+    assert pair["replaced"]["replaced_by_id"] == pair["replacement"]["id"]
+    assert pair["replacement"]["replaces_id"] == rec.id
+    assert pair["replacement"]["state"] == "proposed"
+
+    # Another org gets 404.
+    assert stranger.get(f"{work.path}/decision-records").status_code == 404
+    assert (
+        stranger.post(
+            f"/api/decision-records/{rec.id}/send-back", json={"comment": "x"}
+        ).status_code
+        == 404
+    )
+
+
+def test_accepted_for_ticket_returns_at_most_five(work, app, clock, store):
+    ticket = work.add("Big change")
+    with transaction(app.state.engine) as db:
+        person = app.state.accounts.person
+        from research_bridge_server.files.service import FileService
+
+        art_svc = build_artifact_service(db, person, clock.now, FileService(store))
+        dr_svc = DecisionRecordService(
+            db, person, clock.now, ProjectService(db, person, clock.now), art_svc
+        )
+        for i in range(7):
+            rec = art_svc.create(
+                work.id,
+                {
+                    "name": f"ADR {i}",
+                    "kind": ArtifactKind.DECISION_RECORD,
+                    "content": f"# ADR {i}",
+                    "links": {"tickets": [ticket["id"]]},
+                },
+                state=ArtifactState.ACCEPTED,
+            )
+            assert rec.state is ArtifactState.ACCEPTED
+        found = dr_svc.accepted_for_ticket(work.id, ticket["id"])
+        assert len(found) == 5

@@ -32,6 +32,7 @@ Start here to find how anything works.
 | [Tickets and sprints](features/tickets.md) | Working |
 | [GitHub repositories and pull requests](features/github.md) | Working |
 | [Artifacts with versions](features/artifacts.md) | Working |
+| [Decision records in the repository](features/decision-records.md) | Working |
 | [Home page](features/home.md) | Working |
 | [Agent queue](features/agent-queue.md) | Working |
 | [Connect an agent](features/connect-an-agent.md) | Working |
