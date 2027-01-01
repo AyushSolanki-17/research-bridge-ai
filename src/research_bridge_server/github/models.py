@@ -15,6 +15,7 @@ READ_PERMISSIONS: tuple[str, ...] = (
     "pull_requests:read",
     "issues:read",
     "commit_statuses:read",
+    "actions:read",
 )
 WRITE_PERMISSIONS: tuple[str, ...] = (*READ_PERMISSIONS, "contents:write")
 

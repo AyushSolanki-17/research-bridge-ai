@@ -9,6 +9,7 @@ from uuid import uuid4
 from sqlalchemy import Connection
 
 from research_bridge_server.core.identity import Person
+from research_bridge_server.github.builders import apply_snapshot, derive_part_number, new_pr
 from research_bridge_server.github.exceptions import (
     GitHubError,
     PullRequestAlreadyLinked,
@@ -18,12 +19,10 @@ from research_bridge_server.github.exceptions import (
 )
 from research_bridge_server.github.github_client import GitHubClient
 from research_bridge_server.github.models import (
-    ChecksState,
     CommitLookup,
     CommitRun,
     GitHubIssue,
     PullRequest,
-    PullRequestState,
     RepoAccess,
     Repository,
     parse_pr_url,
@@ -37,7 +36,6 @@ from research_bridge_server.github.schemas import (
 )
 from research_bridge_server.github.secrets import decrypt_token, encrypt_token
 from research_bridge_server.projects.service import ProjectService
-from research_bridge_server.sprints.models import part_of_ticket
 from research_bridge_server.tickets.service import TicketService
 
 logger = logging.getLogger(__name__)
@@ -133,10 +131,9 @@ class GitHubService:
         return [self._sync_if_stale(pr) for pr in prs]
 
     def link_pull_request(self, ticket_id: str, request: LinkPullRequestRequest) -> PullRequest:
-        """Link a pull request to a ticket. Derives sprint part and prevents parallel duplicates."""
+        """Link a pull request to a ticket. Fetches from GitHub before locking the project."""
         found = self._tickets.find(ticket_id)
         ticket = found.ticket
-        self._projects.lock(ticket.project_id)
         owner, name, number = parse_pr_url(request["url"])
         repo = self._repo.find_repository_by_slug(ticket.project_id, owner, name)
         if repo is None:
@@ -147,28 +144,49 @@ class GitHubService:
         for existing in self._repo.list_pull_requests_for_ticket(ticket.id):
             if existing.repository_id == repo.id and existing.number == number:
                 return existing
-        part_number = _derive_part_number(found, ticket.id, ticket.sprint_id)
+        part_number = derive_part_number(found, ticket.id, ticket.sprint_id)
+        slot = (repo.id, ticket.sprint_id or "", part_number, number)
         if ticket.sprint_id is not None:
-            self._check_part_slot(
-                repo.id, ticket.sprint_id, part_number, number, request.get("replace")
-            )
-        pr = _new_pr(
+            self._check_part_slot(slot, request.get("replace"), delete=False)
+        # Fetch from GitHub BEFORE acquiring the project row lock.
+        token = decrypt_token(repo.encrypted_token, self._secrets_key)
+        snap, last_error = self._try_fetch(repo, number, token)
+        self._projects.lock(ticket.project_id)
+        for existing in self._repo.list_pull_requests_for_ticket(ticket.id):
+            if existing.repository_id == repo.id and existing.number == number:
+                return existing
+        if ticket.sprint_id is not None:
+            self._check_part_slot(slot, request.get("replace"), delete=True)
+        pr = new_pr(
             (ticket.project_id, repo.id, ticket.id),
             (ticket.sprint_id, part_number, number),
             (owner, name),
             self._now,
         )
+        pr = (
+            apply_snapshot(pr, snap, self._now)
+            if snap is not None
+            else replace(pr, last_error=last_error)
+        )
         self._repo.add_pull_request(pr, created_by=self._person.id)
-        return self._refresh_with_repo(pr, repo)
+        return pr
+
+    def _try_fetch(
+        self, repo: Repository, number: int, token: str | None
+    ) -> tuple[object | None, str | None]:
+        try:
+            return self._client.fetch_pull_request(repo.owner, repo.name, number, token), None
+        except GitHubError as error:
+            return None, error.message
 
     def _check_part_slot(
         self,
-        repository_id: str,
-        sprint_id: str,
-        part_number: int | None,
-        pr_number: int,
+        slot: tuple[str, str, int | None, int],
         allow_replace: bool | None,
+        *,
+        delete: bool = True,
     ) -> None:
+        repository_id, sprint_id, part_number, pr_number = slot
         existing_list = self._repo.list_for_part(repository_id, sprint_id, part_number)
         conflicting = [item for item in existing_list if item.number != pr_number]
         if not conflicting:
@@ -178,8 +196,9 @@ class GitHubService:
                 "This sprint part and repository already have a different pull request. "
                 "Pass replace=true to replace it."
             )
-        for item in conflicting:
-            self._repo.delete_pull_request(item.id)
+        if delete:
+            for item in conflicting:
+                self._repo.delete_pull_request(item.id)
 
     def refresh_pull_request(self, pull_request_id: str) -> PullRequest:
         """Fetch latest state from GitHub. Keeps last state if GitHub fails."""
@@ -239,44 +258,3 @@ class GitHubService:
         )
         self._repo.save_pull_request(updated)
         return updated
-
-
-def _derive_part_number(found: object, ticket_id: str, sprint_id: str | None) -> int | None:
-    if sprint_id is None:
-        return None
-    graph = getattr(found, "graph", None)
-    sprint = graph.sprints.get(sprint_id) if graph is not None else None
-    if sprint is None or not sprint.parts:
-        return 1
-    return part_of_ticket(sprint.parts, ticket_id) or 1
-
-
-def _new_pr(
-    ids: tuple[str, str, str],
-    slot: tuple[str | None, int | None, int],
-    repo_slug: tuple[str, str],
-    now: datetime,
-) -> PullRequest:
-    project_id, repository_id, ticket_id = ids
-    sprint_id, part_number, number = slot
-    owner, name = repo_slug
-    return PullRequest(
-        id=str(uuid4()),
-        project_id=project_id,
-        repository_id=repository_id,
-        ticket_id=ticket_id,
-        sprint_id=sprint_id,
-        part_number=part_number,
-        number=number,
-        url=f"https://github.com/{owner}/{name}/pull/{number}",
-        title="",
-        branch="",
-        state=PullRequestState.NOT_KNOWN,
-        checks_state=ChecksState.NOT_KNOWN,
-        checks_detail=(),
-        head_sha=None,
-        commits=(),
-        last_error=None,
-        checked_at=None,
-        created_at=now,
-    )

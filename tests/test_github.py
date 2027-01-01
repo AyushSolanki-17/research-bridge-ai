@@ -169,6 +169,42 @@ def test_commit_statuses_non_json_and_403_on_checks_are_handled():
     assert snap.commits == ()
 
 
+def test_actions_workflow_runs_show_checks_when_check_runs_return_403():
+    import httpx
+
+    from research_bridge_server.github.github_client import HttpGitHubClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/repos/o/priv/pulls/1":
+            return httpx.Response(
+                200,
+                json={"title": "Private PR", "state": "open", "head": {"ref": "b", "sha": "s1"}},
+            )
+        if path.endswith("/check-runs"):
+            return httpx.Response(403, json={"message": "Resource not accessible"})
+        if path.endswith("/status"):
+            return httpx.Response(200, json={"statuses": [], "total_count": 0})
+        if path.endswith("/actions/runs"):
+            return httpx.Response(
+                200,
+                json={
+                    "workflow_runs": [
+                        {"name": "CI", "status": "completed", "conclusion": "success"}
+                    ]
+                },
+            )
+        if path.endswith("/commits"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    gh = HttpGitHubClient(transport=httpx.MockTransport(handler))
+    snap = gh.fetch_pull_request("o", "priv", 1, token="ghp_" + "test")
+    assert snap.title == "Private PR"
+    assert snap.checks_state is ChecksState.PASSED
+    assert snap.checks_detail[0].name == "CI"
+
+
 def test_pr_states_refresh_failure_keeps_last_state_and_merged_is_not_done(
     work, client, clock, fake_gh
 ):

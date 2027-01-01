@@ -160,14 +160,31 @@ def _fetch_checks(
 ) -> tuple[ChecksState, tuple[CheckItem, ...]]:
     if not sha:
         return ChecksState.NOT_KNOWN, ()
-    items, runs_complete = _fetch_check_runs(client, owner, name, sha, headers)
+    run_items, runs_ok = _fetch_check_runs(client, owner, name, sha, headers)
     status_items, status_ok = _fetch_commit_statuses(client, owner, name, sha, headers)
-    combined = items + status_items
+    action_items, actions_ok = _fetch_workflow_runs(client, owner, name, sha, headers)
+    combined = run_items + status_items + action_items
     state = summarize_checks(combined)
-    # If either endpoint could not be read fully, only a failure can be trusted.
-    if (not runs_complete or not status_ok) and state is ChecksState.PASSED:
+    # On private repos fine-grained tokens get 403 on check-runs; Actions runs fill the gap.
+    has_runs_source = runs_ok or actions_ok
+    if (not has_runs_source or not status_ok) and state is ChecksState.PASSED:
         state = ChecksState.NOT_KNOWN
     return state, tuple(combined)
+
+
+def _fetch_workflow_runs(
+    client: httpx.Client, owner: str, name: str, sha: str, headers: dict[str, str]
+) -> tuple[list[CheckItem], bool]:
+    path = f"/repos/{owner}/{name}/actions/runs?head_sha={sha}&per_page={_PAGE_SIZE}"
+    try:
+        data = get_json(client, path, headers)
+    except GitHubError:
+        return [], False
+    raw = data.get("workflow_runs")
+    if not isinstance(raw, list):
+        return [], False
+    items = [_to_check_item(entry) for entry in raw if isinstance(entry, dict)]
+    return items, True
 
 
 def _fetch_check_runs(
