@@ -1,0 +1,96 @@
+"""Parsers for Markdown ticket tables and CSV backlog files."""
+
+import csv
+import io
+
+from research_bridge_server.imports.models import ImportProblem, ImportRow
+
+_TITLE_KEYS = ("title", "ticket", "name")
+_ID_KEYS = ("id", "key", "number")
+
+
+def parse_markdown_tickets(content: str) -> tuple[list[ImportRow], list[ImportProblem]]:
+    """Parse Markdown tables into ImportRows, reporting broken rows with line numbers."""
+    rows: list[ImportRow] = []
+    problems: list[ImportProblem] = []
+    headers: list[str] | None = None
+    for line_no, raw in enumerate(content.splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped.startswith("|") or not stripped.endswith("|"):
+            headers = None
+            continue
+        cells = [cell.strip() for cell in stripped[1:-1].split("|")]
+        if all(set(cell) <= {"-", ":", " "} and cell for cell in cells):
+            continue
+        if headers is None:
+            headers = [cell.lower() for cell in cells]
+            continue
+        if len(cells) != len(headers):
+            problems.append(
+                ImportProblem(
+                    line=line_no,
+                    message=f"Expected {len(headers)} columns, got {len(cells)}.",
+                )
+            )
+            continue
+        row, problem = _to_import_row(dict(zip(headers, cells, strict=True)), line_no)
+        if problem is not None:
+            problems.append(problem)
+        elif row is not None:
+            rows.append(row)
+    return rows, problems
+
+
+def parse_csv_tickets(content: str) -> tuple[list[ImportRow], list[ImportProblem]]:
+    """Parse CSV backlog content into ImportRows, reporting broken rows with line numbers."""
+    rows: list[ImportRow] = []
+    problems: list[ImportProblem] = []
+    reader = csv.reader(io.StringIO(content))
+    headers: list[str] | None = None
+    for line_no, raw_cells in enumerate(reader, start=1):
+        if not any(cell.strip() for cell in raw_cells):
+            continue
+        if headers is None:
+            headers = [cell.strip().lower() for cell in raw_cells]
+            continue
+        if len(raw_cells) != len(headers):
+            problems.append(
+                ImportProblem(
+                    line=line_no,
+                    message=f"Expected {len(headers)} columns, got {len(raw_cells)}.",
+                )
+            )
+            continue
+        mapping = {h: c.strip() for h, c in zip(headers, raw_cells, strict=True)}
+        row, problem = _to_import_row(mapping, line_no)
+        if problem is not None:
+            problems.append(problem)
+        elif row is not None:
+            rows.append(row)
+    return rows, problems
+
+
+def _to_import_row(
+    mapping: dict[str, str], line_no: int
+) -> tuple[ImportRow | None, ImportProblem | None]:
+    title = next((mapping[k] for k in _TITLE_KEYS if mapping.get(k)), "")
+    if not title:
+        return None, ImportProblem(line=line_no, message="Missing ticket title.")
+    source_key = next((mapping[k] for k in _ID_KEYS if mapping.get(k)), "") or f"row-{line_no}"
+    raw_side = mapping.get("side", "engineering").strip().lower()
+    side = raw_side if raw_side in {"engineering", "research", "shared"} else "engineering"
+    raw_checks = mapping.get("checks", "") or mapping.get("done when", "")
+    checks = tuple(c.strip() for c in raw_checks.split(";") if c.strip()) or ("Imported check",)
+    milestone = mapping.get("milestone", "").strip() or None
+    return (
+        ImportRow(
+            source_key=source_key,
+            title=title,
+            description=mapping.get("description", ""),
+            side=side,
+            checks=checks,
+            milestone=milestone,
+            line=line_no,
+        ),
+        None,
+    )

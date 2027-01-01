@@ -30,6 +30,7 @@ from research_bridge_server.epics.router import router as epics
 from research_bridge_server.experiments.router import router as experiments
 from research_bridge_server.github.router import router as github
 from research_bridge_server.hypotheses.router import router as hypotheses
+from research_bridge_server.imports.router import router as imports
 from research_bridge_server.invitations.router import router as invitations
 from research_bridge_server.invitations.service import cancel_links_of
 from research_bridge_server.manuscripts.router import router as manuscripts
@@ -99,6 +100,7 @@ SIGNED_IN_ROUTERS: tuple[APIRouter, ...] = (
     decision_records,
     templates,
     usage,
+    imports,
 )
 
 AGENT_TOOLS = (
