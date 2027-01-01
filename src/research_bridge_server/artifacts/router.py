@@ -60,7 +60,8 @@ def get_version_content(artifact_id: str, number: int, artifacts: Artifacts) -> 
     return Response(
         content=data,
         media_type=version.content_type,
-        headers={"X-Content-Type-Options": "nosniff"},
+        # A page opened here would run with the person's session, so it only downloads.
+        headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "attachment"},
     )
 
 

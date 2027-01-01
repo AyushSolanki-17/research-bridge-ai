@@ -10,6 +10,8 @@ from research_bridge_server.github.exceptions import GitHubError
 from research_bridge_server.github.models import CheckItem, ChecksState, PullRequestState
 
 _API_BASE = "https://api.github.com"
+_PAGE_SIZE = 100
+_MAX_CHECK_PAGES = 10
 _FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "action_required"})
 _PASSED_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
@@ -41,9 +43,15 @@ class GitHubClient(Protocol):
 class HttpGitHubClient:
     """Adapter talking to GitHub's REST API over HTTPS."""
 
-    def __init__(self, timeout: float = 10.0, base_url: str = _API_BASE) -> None:
+    def __init__(
+        self,
+        timeout: float = 10.0,
+        base_url: str = _API_BASE,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
         self._timeout = timeout
         self._base_url = base_url.rstrip("/")
+        self._transport = transport
 
     def fetch_pull_request(
         self, owner: str, name: str, number: int, token: str | None
@@ -51,7 +59,9 @@ class HttpGitHubClient:
         """Fetch a pull request, its check runs and its commit SHAs."""
         headers = _headers(token)
         try:
-            with httpx.Client(base_url=self._base_url, timeout=self._timeout) as client:
+            with httpx.Client(
+                base_url=self._base_url, timeout=self._timeout, transport=self._transport
+            ) as client:
                 pr_data = _get_json(client, f"/repos/{owner}/{name}/pulls/{number}", headers)
                 head = pr_data.get("head") or {}
                 head_sha = str(head["sha"]) if head.get("sha") else None
@@ -137,12 +147,23 @@ def _fetch_checks(
 ) -> tuple[ChecksState, tuple[CheckItem, ...]]:
     if not sha:
         return ChecksState.NOT_KNOWN, ()
-    data = _get_json(client, f"/repos/{owner}/{name}/commits/{sha}/check-runs", headers)
-    raw_runs = data.get("check_runs")
-    if not isinstance(raw_runs, list):
-        return ChecksState.NOT_KNOWN, ()
-    items = [_to_check_item(entry) for entry in raw_runs if isinstance(entry, dict)]
-    return summarize_checks(items), tuple(items)
+    path = f"/repos/{owner}/{name}/commits/{sha}/check-runs"
+    items: list[CheckItem] = []
+    for page in range(1, _MAX_CHECK_PAGES + 1):
+        data = _get_json(client, f"{path}?per_page={_PAGE_SIZE}&page={page}", headers)
+        raw_runs = data.get("check_runs")
+        total = data.get("total_count")
+        if not isinstance(raw_runs, list) or not isinstance(total, int):
+            return ChecksState.NOT_KNOWN, tuple(items)
+        items += [_to_check_item(entry) for entry in raw_runs if isinstance(entry, dict)]
+        if len(items) >= total:
+            return summarize_checks(items), tuple(items)
+        if not raw_runs:
+            break
+    # Some checks were not read, so only a failure can be trusted.
+    state = summarize_checks(items)
+    unread = ChecksState.NOT_KNOWN if state is ChecksState.PASSED else state
+    return unread, tuple(items)
 
 
 def _to_check_item(entry: dict[str, Any]) -> CheckItem:

@@ -1,13 +1,18 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import httpx
 import pytest
 from work import Work
 
 from research_bridge_server.database.engine import transaction
 from research_bridge_server.database.tables.runs import runs_table
 from research_bridge_server.github.exceptions import GitHubError
-from research_bridge_server.github.github_client import PullRequestSnapshot, summarize_checks
+from research_bridge_server.github.github_client import (
+    HttpGitHubClient,
+    PullRequestSnapshot,
+    summarize_checks,
+)
 from research_bridge_server.github.models import CheckItem, ChecksState, PullRequestState
 
 
@@ -205,3 +210,26 @@ def test_deleted_repository_and_commit_with_two_runs_and_org_isolation(
     assert client.delete(f"/api/repositories/{repo['id']}").status_code == 204
     assert client.get(f"/api/tickets/{ticket['id']}/pull-requests").json() == []
     assert client.post(f"/api/pull-requests/{pr['id']}/refresh").status_code == 404
+
+
+def _github_with_check_pages(pages: list[list[dict]]) -> httpx.MockTransport:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/check-runs"):
+            page = int(request.url.params.get("page", "1"))
+            total = sum(len(entries) for entries in pages)
+            return httpx.Response(200, json={"total_count": total, "check_runs": pages[page - 1]})
+        if request.url.path.endswith("/commits"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"state": "open", "head": {"sha": "abc", "ref": "b"}})
+
+    return httpx.MockTransport(answer)
+
+
+def test_a_failed_check_on_a_later_page_is_not_reported_as_passed():
+    passed = {"name": "ok", "status": "completed", "conclusion": "success"}
+    failed = {"name": "bad", "status": "completed", "conclusion": "failure"}
+    transport = _github_with_check_pages([[passed] * 100, [failed]])
+
+    snapshot = HttpGitHubClient(transport=transport).fetch_pull_request("o", "n", 1, None)
+
+    assert snapshot.checks_state is ChecksState.FAILED

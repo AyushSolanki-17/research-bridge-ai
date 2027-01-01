@@ -50,7 +50,7 @@ Nobody sets the status. It is worked out each time, so finishing one sprint free
 - Several sprints can be `active` at once. An agent that takes a ticket in a `planned` sprint starts it automatically.
 - Each sprint reports `counts` for `todo`, `in_progress`, `review` and `done`.
 - When a sprint starts, its pull-request `parts` are fixed. Up to 8 tickets form 1 part. Above 8 tickets, they split into nearly equal parts of at most 8 (e.g. 9 -> 5, 4; 17 -> 6, 6, 5).
-- Finishing a sprint requires `move_unfinished_to` (another sprint ID in the same project, or `"backlog"`). Unfinished tickets move there; Done tickets stay in the finished sprint. Finishing is refused with 409 while an agent actively works on a ticket in that sprint.
+- Finishing a sprint requires `move_unfinished_to` (another sprint ID in the same project, or `"backlog"`). Unfinished tickets move there; Done tickets stay in the finished sprint. A finished sprint cannot be the destination. Finishing is refused with 409 while an agent actively works on a ticket in that sprint.
 - `GET /api/projects/{id}/timeline` returns dated sprints, milestones and paper deadlines ordered by date.
 
 ## A part that is turned off

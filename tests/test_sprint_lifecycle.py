@@ -151,3 +151,22 @@ def test_another_organization_cannot_start_finish_or_read_timeline(work, client,
         == 404
     )
     assert stranger.get(f"{work.path}/timeline").status_code == 404
+
+
+def test_unfinished_tickets_cannot_move_into_a_finished_sprint(work, client):
+    old = work.add_sprint("Old")
+    assert (
+        client.post(
+            f"/api/sprints/{old['id']}/finish", json={"move_unfinished_to": "backlog"}
+        ).status_code
+        == 200
+    )
+    current = work.add_sprint("Current")
+    ticket = work.add("Open one", sprint_id=current["id"])
+
+    refused = client.post(
+        f"/api/sprints/{current['id']}/finish", json={"move_unfinished_to": old["id"]}
+    )
+
+    assert refused.status_code == 409
+    assert client.get(f"/api/tickets/{ticket['id']}").json()["sprint"]["id"] == current["id"]

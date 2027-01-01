@@ -7,7 +7,7 @@ People and agents store reports, specs, diagrams, guides and links in one place 
 | `GET`, `POST /api/projects/{id}/artifacts` | List artifacts (optional `?kind=`), or create one |
 | `GET`, `PATCH /api/artifacts/{id}` | Show with versions, links and `may_be_outdated`, or update metadata |
 | `POST /api/artifacts/{id}/versions` | Save a new version |
-| `GET /api/artifacts/{id}/versions/{number}/content` | Download one version's content |
+| `GET /api/artifacts/{id}/versions/{number}/content` | Download one version's content. Always an attachment, so a page never opens with the person's session |
 | `POST /api/artifacts/{id}/accept`, `/refuse` | Accept or refuse a proposed artifact |
 | `POST /api/artifacts/{id}/versions/{number}/view` | Return a 5-minute sandboxed view address (or download-only in server mode without `ARTIFACTS_URL`) |
 | `GET /view/{token}` | Serve one version under strict sandbox CSP headers with no app cookies |

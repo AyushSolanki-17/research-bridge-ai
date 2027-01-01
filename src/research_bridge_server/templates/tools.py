@@ -2,7 +2,8 @@
 
 from mcp.server import MCPServer
 
-from research_bridge_server.mcp.tool_calls import OpenCall
+from research_bridge_server.agent_tasks.exceptions import AgentForbidden
+from research_bridge_server.mcp.tool_calls import OpenCall, ToolCall
 from research_bridge_server.templates.dependencies import build_template_service
 
 
@@ -13,6 +14,7 @@ def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
     def get_template(project_id: str, kind: str) -> dict[str, object] | None:
         """Return the template for an artifact kind in this project."""
         with open_call() as call:
+            _require_project(call, project_id)
             items = build_template_service(
                 call.connection, call.caller.person, call.now
             ).list_templates(project_id, kind=kind)
@@ -32,6 +34,7 @@ def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
     def get_guidelines(project_id: str, kind: str) -> dict[str, object]:
         """Return guidelines matching this kind of work, capped at 300 words together."""
         with open_call() as call:
+            _require_project(call, project_id)
             items, truncated = build_template_service(
                 call.connection, call.caller.person, call.now
             ).guidelines_for_work(project_id, kind)
@@ -42,3 +45,8 @@ def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
                 ],
                 "truncated": truncated,
             }
+
+
+def _require_project(call: ToolCall, project_id: str) -> None:
+    if not call.caller.can_see_project(project_id):
+        raise AgentForbidden("Your agent token does not allow access to this project.")

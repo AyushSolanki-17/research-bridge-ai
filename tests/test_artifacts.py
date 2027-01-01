@@ -175,3 +175,19 @@ def test_agent_cannot_read_other_tickets_artifact_and_org_isolation(work, client
     assert stranger.get(f"/api/artifacts/{art['id']}").status_code == 404
     assert stranger.get(f"/api/artifacts/{art['id']}/versions/1/content").status_code == 404
     assert stranger.post(f"/api/artifacts/{art['id']}/accept").status_code == 404
+
+
+def test_stored_content_is_downloaded_and_never_shown_on_the_app_address(work, client, store):
+    created = client.post(
+        f"{work.path}/artifacts",
+        json={
+            "name": "Page",
+            "kind": "report",
+            "content": "<script>alert(1)</script>",
+            "content_type": "text/html",
+        },
+    ).json()
+
+    answer = client.get(f"/api/artifacts/{created['id']}/versions/1/content")
+
+    assert answer.headers["content-disposition"] == "attachment"

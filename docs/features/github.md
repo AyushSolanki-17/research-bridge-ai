@@ -20,7 +20,7 @@ A person connects GitHub repositories to a project, links pull requests to ticke
 ## Rules and limits
 
 - Recommended token: a fine-grained GitHub token scoped to chosen repositories with read-only permissions (`contents:read`, `metadata:read`, `pull_requests:read`, `checks:read`). Write access adds `contents:write`.
-- Checks are `passed`, `failed`, `running`, or `not_known`. Missing or failed responses are never reported as `passed`.
+- Checks are `passed`, `failed`, `running`, or `not_known`. Missing or failed responses are never reported as `passed`. Up to 1000 check runs are read; with more, the state is `failed` or `not_known`.
 - When a pull request is opened and its saved state is older than one minute, it refreshes from GitHub. If GitHub fails (refused token, rate limit, or outage), the last known state is kept along with `last_error` and `age_seconds`.
 - A merged pull request never moves its ticket to Done automatically.
 

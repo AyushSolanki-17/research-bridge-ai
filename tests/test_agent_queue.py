@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import httpx2
+import pytest
 from conftest import THIS_COMPUTER
 from fastapi import FastAPI
 from mcp.client.session import ClientSession
@@ -309,6 +310,11 @@ async def test_forbidden_actions_are_not_exposed_as_mcp_tools(app, client, clock
         "suggest_decision",
         "suggest_paper",
         "suggest_claim",
+        "list_artifacts",
+        "read_artifact",
+        "save_artifact",
+        "get_template",
+        "get_guidelines",
     }
     async with (
         app.state.mcp.mcp.session_manager.run(),
@@ -370,3 +376,18 @@ def test_another_organization_sees_and_changes_nothing(client, stranger, clock):
     assert stranger.post(f"/api/tasks/{task['id']}/take-back").status_code == 404
     assert stranger.get("/api/agents/connections").json() == []
     assert stranger.delete(f"/api/agents/connections/{conn['id']}").status_code == 404
+
+
+@pytest.mark.parametrize("tool", ["get_template", "get_guidelines"])
+async def test_template_tools_refuse_a_project_outside_the_token(app, client, clock, tool):
+    work_allowed = Work(client, kind="engineering")
+    work_hidden = Work(client, kind="engineering")
+    conn = _create_connection(client, [work_allowed.id], clock)
+
+    async with (
+        app.state.mcp.mcp.session_manager.run(),
+        mcp_session(app, token=conn["token"]) as session,
+    ):
+        refused = await session.call_tool(tool, {"project_id": work_hidden.id, "kind": "report"})
+        assert refused.is_error
+        assert "does not allow access" in refused.content[0].text.lower()

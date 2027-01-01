@@ -220,9 +220,14 @@ class SprintService:
             return None
         if cleaned == sprint_id:
             raise InvalidInputError("Unfinished tickets cannot stay in the sprint you finish.")
-        target_ids = {entry.id for entry in self._sprints.list_all(project_id)}
-        if cleaned not in target_ids:
+        targets = {entry.id: entry for entry in self._sprints.list_all(project_id)}
+        target = targets.get(cleaned)
+        if target is None:
             raise SprintNotFound("There is no such destination sprint in this project.")
+        if target.plan_state is SprintPlanState.FINISHED:
+            raise SprintTransitionRefused(
+                "That sprint is finished. Choose an unfinished sprint or 'backlog'."
+            )
         return cleaned
 
     def _get(self, project_id: str, sprint_id: str) -> Sprint:

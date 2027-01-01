@@ -16,6 +16,8 @@ Projects start with six Markdown templates and let people define short guideline
 - Templates living in the repository store their `docs/templates/...` path in `lives_in`.
 - When an artifact is saved, its Markdown headings are compared against the template's `must_have` list and missing headings are returned in `missing_parts` without modifying the content.
 
+The MCP tools `get_template` and `get_guidelines` refuse a project that the agent's token does not allow.
+
 ## Checks
 
 `tests/test_templates.py` covers the 6 defaults, missing headings on artifact save, the 300-word guideline budget, repository-hosted templates, CRUD, and organization isolation.
