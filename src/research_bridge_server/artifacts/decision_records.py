@@ -221,3 +221,16 @@ def read_accepted_decision_records(
             }
         )
     return entries
+
+
+def records_linked_to_decision(
+    connection: Connection, organization_id: str, decision_id: str
+) -> list[dict[str, str]]:
+    """Return engineering decision records that link back to a research decision."""
+    from research_bridge_server.artifacts.repository import ArtifactRepository
+
+    rows = ArtifactRepository(connection, organization_id).list_linked_to_decision(decision_id)
+    return [
+        {"id": item.id, "name": item.name, "address": item.address, "state": item.state.value}
+        for item in rows
+    ]

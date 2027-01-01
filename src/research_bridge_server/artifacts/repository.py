@@ -131,6 +131,20 @@ class ArtifactRepository:
         ).all()
         return set(rows)
 
+    def list_linked_to_decision(self, decision_id: str) -> list[Artifact]:
+        """Return decision record artifacts linked to the given research decision ID."""
+        rows = self._conn.execute(
+            select(artifacts_table)
+            .where(artifacts_table.c.organization_id == self._org)
+            .where(artifacts_table.c.kind == ArtifactKind.DECISION_RECORD.value)
+            .order_by(artifacts_table.c.updated_at.desc())
+        ).all()
+        return [
+            _to_artifact(row, ())
+            for row in rows
+            if decision_id in ((row.links or {}).get("decisions") or ())
+        ]
+
     def _versions_for(self, artifact_ids: Sequence[str]) -> dict[str, list[ArtifactVersion]]:
         grouped: dict[str, list[ArtifactVersion]] = defaultdict(list)
         if not artifact_ids:

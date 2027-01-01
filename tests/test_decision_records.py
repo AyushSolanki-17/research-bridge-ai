@@ -165,6 +165,54 @@ def test_accepted_for_ticket_returns_at_most_five(work, app, clock, store):
         assert briefing[0]["content"].startswith("# ADR ")
 
 
+def test_sync_reads_repo_decisions_flags_duplicates_and_links_research_decision(client, app, store):
+    from research_bridge_server.github.contents_client import RepoFile
+
+    class _FakeContents:
+        def __init__(self) -> None:
+            self.files = {
+                "docs/decisions/0003-one.md": RepoFile(
+                    "docs/decisions/0003-one.md", "# One", "sha1"
+                ),
+                "docs/decisions/0003-two.md": RepoFile(
+                    "docs/decisions/0003-two.md", "# Two", "sha2"
+                ),
+            }
+
+        def list_dir(self, owner, name, path, *, ref="", token=None):
+            return list(self.files)
+
+        def read_file(self, owner, name, path, *, ref="", token=None):
+            return self.files[path]
+
+    app.state.contents_client = _FakeContents()
+    proj = client.post(
+        "/api/projects",
+        json={"name": "Both", "short_name": "DRB", "goal": "g", "kind": "both"},
+    ).json()
+    repo = client.post(
+        f"/api/projects/{proj['id']}/repositories",
+        json={"address": "octo/adr", "access": "read"},
+    ).json()
+    synced = client.post(
+        f"/api/projects/{proj['id']}/decision-records/sync?repository_id={repo['id']}"
+    )
+    assert synced.status_code == 200
+    body = synced.json()
+    assert body["created"] == 2
+    assert "3" in body["duplicate_numbers"]
+
+    # Link a decision record to a research decision and verify both sides show the link.
+    rdec = client.post(
+        f"/api/projects/{proj['id']}/decisions",
+        json={"text": "Use Postgres", "reason": "ACID guarantees"},
+    ).json()
+    rec = client.get(f"/api/projects/{proj['id']}/decision-records").json()[0]
+    client.patch(f"/api/artifacts/{rec['id']}", json={"links": {"decisions": [rdec["id"]]}})
+    shown = client.get(f"/api/decisions/{rdec['id']}").json()
+    assert [entry["id"] for entry in shown["decision_records"]] == [rec["id"]]
+
+
 def test_a_record_has_one_replacement_waiting_at_a_time(work, client, store):
     old = client.post(
         f"{work.path}/artifacts",

@@ -2,10 +2,11 @@
 
 from typing import Annotated, NotRequired, TypedDict
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import with_config
 
 from research_bridge_server.artifacts.decision_records import DecisionRecordService
+from research_bridge_server.artifacts.decision_records_sync import sync_project_decision_records
 from research_bridge_server.artifacts.dependencies import Artifacts
 from research_bridge_server.artifacts.schemas import (
     AcceptDecisionRecordResponse,
@@ -14,6 +15,7 @@ from research_bridge_server.artifacts.schemas import (
 )
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.core.schemas import STRICT
+from research_bridge_server.github.dependencies import GitHub
 from research_bridge_server.projects.dependencies import Projects
 
 router = APIRouter(prefix="/api", tags=["artifacts"])
@@ -67,18 +69,22 @@ def list_decision_records(project_id: str, records: DecisionRecords) -> list[Art
 @router.post("/projects/{project_id}/decision-records/sync")
 def sync_decision_records(
     project_id: str,
+    request: Request,
     records: DecisionRecords,
     artifacts: Artifacts,
+    github: GitHub,
+    repository_id: str | None = None,
 ) -> dict[str, object]:
-    """Check existing decision records in the project for duplicate MADR numbers."""
-    items = records.list_for_project(project_id)
-    from research_bridge_server.artifacts.decision_records import detect_duplicate_adr_numbers
+    """Read docs/decisions/*.md from GitHub (if given) and report duplicate MADR numbers."""
+    import os
 
-    dups = detect_duplicate_adr_numbers([item.address for item in items if item.address])
-    return {
-        "count": len(items),
-        "duplicate_numbers": {str(num): paths for num, paths in dups.items()},
-    }
+    secrets_key: str = getattr(request.app.state, "secrets_key", None) or os.environ.get(
+        "SECRETS_KEY", ""
+    )
+    injected = getattr(request.app.state, "contents_client", None)
+    return sync_project_decision_records(
+        project_id, repository_id, (records, artifacts, github), (secrets_key, injected)
+    )
 
 
 @router.post("/decision-records/{record_id}/accept")
