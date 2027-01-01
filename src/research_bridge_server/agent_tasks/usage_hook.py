@@ -44,8 +44,11 @@ def save_reported_usage(
         return
     records = TaskRecords.of(call.connection, call.caller.person.organization_id)
     row = records.tasks.find(task_id)
-    attempt = records.attempts.find(attempt_id)
-    if row is None or attempt is None:
+    if row is None:
+        return
+    attempts = records.attempts.list_for_tasks([row.id])
+    attempt = next((a for a in attempts if a.id == attempt_id), None)
+    if attempt is None:
         return
     try:
         billing = BillingKind(usage.billing_kind)

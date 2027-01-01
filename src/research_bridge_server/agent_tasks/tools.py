@@ -125,6 +125,7 @@ def _register_finishing(mcp: MCPServer, open_call: OpenCall) -> None:
                 save_reported_usage(call, task_id, attempt_id, _parse_usage(usage))
             return result
 
+
 def _register_give_back(mcp: MCPServer, open_call: OpenCall) -> None:
     @mcp.tool()
     def give_back_task(task_id: str, attempt_id: str, reason: str = "") -> dict[str, object]:

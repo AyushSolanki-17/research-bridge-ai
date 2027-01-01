@@ -1,16 +1,20 @@
 """Parsers for Markdown ticket tables and CSV backlog files."""
 
 import csv
+import hashlib
 import io
+import re
 
 from research_bridge_server.imports.models import ImportProblem, ImportRow
 
 _TITLE_KEYS = ("title", "ticket", "name")
 _ID_KEYS = ("id", "key", "number")
+_MAX_TITLE_LENGTH = 200
+_UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 
 
 def parse_markdown_tickets(content: str) -> tuple[list[ImportRow], list[ImportProblem]]:
-    """Parse Markdown tables into ImportRows, reporting broken rows with line numbers."""
+    """Parse Markdown tables into ImportRows, handling escaped pipes and line-numbered errors."""
     rows: list[ImportRow] = []
     problems: list[ImportProblem] = []
     headers: list[str] | None = None
@@ -19,7 +23,7 @@ def parse_markdown_tickets(content: str) -> tuple[list[ImportRow], list[ImportPr
         if not stripped.startswith("|") or not stripped.endswith("|"):
             headers = None
             continue
-        cells = [cell.strip() for cell in stripped[1:-1].split("|")]
+        cells = [cell.strip().replace(r"\|", "|") for cell in _UNESCAPED_PIPE.split(stripped[1:-1])]
         if all(set(cell) <= {"-", ":", " "} and cell for cell in cells):
             continue
         if headers is None:
@@ -70,13 +74,25 @@ def parse_csv_tickets(content: str) -> tuple[list[ImportRow], list[ImportProblem
     return rows, problems
 
 
+def _stable_title_key(title: str) -> str:
+    digest = hashlib.sha256(title.strip().lower().encode("utf-8")).hexdigest()[:12]
+    return f"title:{digest}"
+
+
 def _to_import_row(
     mapping: dict[str, str], line_no: int
 ) -> tuple[ImportRow | None, ImportProblem | None]:
     title = next((mapping[k] for k in _TITLE_KEYS if mapping.get(k)), "")
     if not title:
         return None, ImportProblem(line=line_no, message="Missing ticket title.")
-    source_key = next((mapping[k] for k in _ID_KEYS if mapping.get(k)), "") or f"row-{line_no}"
+    if len(title) > _MAX_TITLE_LENGTH:
+        return None, ImportProblem(
+            line=line_no,
+            message=f"Title is {len(title)} characters; maximum is {_MAX_TITLE_LENGTH}.",
+        )
+    source_key = next((mapping[k] for k in _ID_KEYS if mapping.get(k)), "") or _stable_title_key(
+        title
+    )
     raw_side = mapping.get("side", "engineering").strip().lower()
     side = raw_side if raw_side in {"engineering", "research", "shared"} else "engineering"
     raw_checks = mapping.get("checks", "") or mapping.get("done when", "")

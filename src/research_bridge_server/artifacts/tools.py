@@ -95,12 +95,9 @@ def _held_task_scope(call: ToolCall, task_id: str, *, attempt_id: str | None) ->
     if call.caller.connection_id is not None and row.connection_id != call.caller.connection_id:
         raise ArtifactAccessDenied("This agent does not hold that task.")
     if attempt_id is not None:
-        attempt = records.attempts.find(attempt_id)
-        if (
-            attempt is None
-            or attempt.task_id != row.id
-            or attempt.status is not AttemptStatus.ACTIVE
-        ):
+        attempts = records.attempts.list_for_tasks([row.id])
+        attempt = next((a for a in attempts if a.id == attempt_id), None)
+        if attempt is None or attempt.status is not AttemptStatus.ACTIVE:
             raise ArtifactAccessDenied("Pass the active attempt_id for this held task.")
     return row.ticket_id, row.project_id
 

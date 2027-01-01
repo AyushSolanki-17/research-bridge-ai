@@ -76,3 +76,58 @@ def test_csv_import_duplicate_stale_preview_and_org_isolation(work, client, stra
     # Project changes after preview -> confirm refused with 409.
     work.add("Sneaky ticket")
     assert client.post(f"/api/imports/{prev['id']}/confirm", json={}).status_code == 409
+
+
+def test_idless_rows_escaped_pipe_title_limit_and_github_epic_import(work, client, app):
+    from research_bridge_server.github.models import GitHubIssue
+
+    # Escaped pipe inside Markdown cell parses cleanly; 500-char title flagged.
+    md = (
+        "| Title | Description |\n"
+        "|---|---|\n"
+        r"| A \| B | Pipe ok |" + "\n"
+        f"| {'X' * 500} | Too long |\n"
+    )
+    prev = client.post(
+        f"{work.path}/imports/preview", json={"format": "markdown", "content": md}
+    ).json()
+    assert [r["title"] for r in prev["new"]] == ["A | B"]
+    assert prev["problems"][0]["line"] == 4
+
+    # Rows without IDs keep stable identity when a new row is inserted above.
+    c1 = client.post(
+        f"{work.path}/imports/preview", json={"format": "csv", "content": "title\nGamma\n"}
+    ).json()
+    client.post(f"/api/imports/{c1['id']}/confirm", json={})
+    c2 = client.post(
+        f"{work.path}/imports/preview", json={"format": "csv", "content": "title\nZeta\nGamma\n"}
+    ).json()
+    assert [r["title"] for r in c2["new"]] == ["Zeta"]
+    assert [r["title"] for r in c2["already_here"]] == ["Gamma"]
+    assert c2["changed"] == []
+
+    # Editing a ticket after preview causes confirm to return 409.
+    gamma = next(t for t in client.get(f"{work.path}/tickets").json() if t["title"] == "Gamma")
+    work.change(gamma, title="Gamma edited")
+    assert client.post(f"/api/imports/{c2['id']}/confirm", json={}).status_code == 409
+
+    # GitHub Issues import creates epics when milestone_mode='epic'.
+    class _FakeIssuesGH:
+        def fetch_pull_request(self, owner, name, number, token):
+            raise NotImplementedError
+
+        def fetch_open_issues(self, owner, name, token):
+            return [GitHubIssue(number=12, title="GH issue", body="Details", milestone="Phase 1")]
+
+    app.state.github_client = _FakeIssuesGH()
+    repo = client.post(
+        f"{work.path}/repositories", json={"address": "octo/plan", "access": "read"}
+    ).json()
+    gp = client.post(
+        f"{work.path}/imports/preview",
+        json={"repository_id": repo["id"], "milestone_mode": "epic"},
+    ).json()
+    assert [r["source_key"] for r in gp["new"]] == ["github:octo/plan#12"]
+    assert client.post(f"/api/imports/{gp['id']}/confirm", json={}).json()["created"] == 1
+    epics = client.get(f"{work.path}/epics").json()
+    assert any(e["title"] == "Phase 1" for e in epics)

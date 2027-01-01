@@ -1,5 +1,8 @@
 """Preview and confirm backlog imports all-or-nothing."""
 
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
@@ -7,6 +10,8 @@ from sqlalchemy import Connection
 
 from research_bridge_server.core.exceptions import ConflictError, InvalidInputError, NotFoundError
 from research_bridge_server.core.identity import Person
+from research_bridge_server.epics.service import EpicService
+from research_bridge_server.github.service import GitHubService
 from research_bridge_server.imports.models import (
     ImportPreview,
     ImportProblem,
@@ -18,8 +23,11 @@ from research_bridge_server.imports.repository import ImportRepository
 from research_bridge_server.imports.schemas import ConfirmImportRequest, PreviewImportRequest
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.sprints.service import SprintService
+from research_bridge_server.tickets.editor import TicketInProject
 from research_bridge_server.tickets.models import Side
 from research_bridge_server.tickets.service import TicketFilter, TicketService
+
+_MAX_TITLE_LENGTH = 200
 
 
 class ImportNotFound(NotFoundError):
@@ -28,6 +36,15 @@ class ImportNotFound(NotFoundError):
 
 class ImportConflict(ConflictError):
     """The project changed after the preview or the preview was already confirmed."""
+
+
+@dataclass(frozen=True, slots=True)
+class ImportHooks:
+    """Optional integrations for sprints, epics and GitHub issues."""
+
+    sprints: SprintService | None = None
+    epics: EpicService | None = None
+    github: GitHubService | None = None
 
 
 class ImportService:
@@ -40,19 +57,21 @@ class ImportService:
         now: datetime,
         projects: ProjectService,
         tickets: TicketService,
-        sprints: SprintService,
+        hooks: ImportHooks = ImportHooks(),
     ) -> None:
         self._person = person
         self._now = now
         self._projects = projects
         self._tickets = tickets
-        self._sprints = sprints
+        self._sprints = hooks.sprints
+        self._epics = hooks.epics
+        self._github = hooks.github
         self._repo = ImportRepository(connection, person.organization_id)
 
     def preview(self, project_id: str, request: PreviewImportRequest) -> ImportPreview:
         """Parse and classify rows against the current project without saving tickets."""
         self._projects.find(project_id)
-        rows, problems, source = _parse_source(request)
+        rows, problems, source = self._load_rows(project_id, request)
         current_tickets = list(self._tickets.find_all(project_id, TicketFilter()))
         existing_titles = {entry.ticket.title.strip().lower() for entry in current_tickets}
         known = self._repo.existing_source_hashes(project_id)
@@ -67,7 +86,7 @@ class ImportService:
             already_here=tuple(already_here),
             possible_duplicates=tuple(duplicates),
             problems=tuple(problems),
-            snapshot_ticket_count=len(current_tickets),
+            snapshot_ticket_count=_ticket_snapshot(current_tickets),
             status="pending",
         )
         self._repo.save_preview(preview, created_by=self._person.id, now=self._now)
@@ -81,13 +100,14 @@ class ImportService:
         if preview.status != "pending":
             raise ImportConflict("This import preview was already confirmed.")
         self._projects.lock(preview.project_id)
-        current_count = len(list(self._tickets.find_all(preview.project_id, TicketFilter())))
-        if current_count != preview.snapshot_ticket_count:
+        current_tickets = list(self._tickets.find_all(preview.project_id, TicketFilter()))
+        if _ticket_snapshot(current_tickets) != preview.snapshot_ticket_count:
             raise ImportConflict(
                 "The project changed after this preview was created. Run a new preview first."
             )
         sprint_ids = self._ensure_sprints(preview)
-        created = self._create_new(preview, sprint_ids)
+        epic_ids = self._ensure_epics(preview)
+        created = self._create_new(preview, sprint_ids, epic_ids)
         updated = 0
         if request.get("overwrite_changed", False):
             updated = self._update_changed(preview)
@@ -95,8 +115,49 @@ class ImportService:
         skipped = len(preview.already_here) + (len(preview.changed) - updated)
         return created, updated, skipped
 
+    def _load_rows(
+        self, project_id: str, request: PreviewImportRequest
+    ) -> tuple[list[ImportRow], list[ImportProblem], str]:
+        repo_id = (request.get("repository_id") or "").strip()
+        if repo_id:
+            if self._github is None:
+                raise InvalidInputError("GitHub integration is not configured.")
+            return self._load_github_issues(project_id, repo_id, self._github)
+        return _parse_source(request)
+
+    def _load_github_issues(
+        self, project_id: str, repository_id: str, github: GitHubService
+    ) -> tuple[list[ImportRow], list[ImportProblem], str]:
+        repo = github.get_repository(project_id, repository_id)
+        issues = github.list_open_issues(repo)
+        rows: list[ImportRow] = []
+        problems: list[ImportProblem] = []
+        for idx, issue in enumerate(issues, start=1):
+            if len(issue.title) > _MAX_TITLE_LENGTH:
+                problems.append(
+                    ImportProblem(
+                        line=idx,
+                        message=(
+                            f"Issue #{issue.number} title is over {_MAX_TITLE_LENGTH} characters."
+                        ),
+                    )
+                )
+                continue
+            rows.append(
+                ImportRow(
+                    source_key=f"github:{repo.owner}/{repo.name}#{issue.number}",
+                    title=issue.title,
+                    description=issue.body,
+                    side="engineering",
+                    checks=("Imported from GitHub issue",),
+                    milestone=issue.milestone,
+                    line=idx,
+                )
+            )
+        return rows, problems, f"github:{repo.owner}/{repo.name}"
+
     def _ensure_sprints(self, preview: ImportPreview) -> dict[str, str]:
-        if preview.milestone_mode is not MilestoneMode.SPRINT:
+        if preview.milestone_mode is not MilestoneMode.SPRINT or self._sprints is None:
             return {}
         existing = {s.sprint.title: s.sprint.id for s in self._sprints.find_all(preview.project_id)}
         for row in (*preview.new, *preview.changed):
@@ -105,9 +166,21 @@ class ImportService:
                 existing[created.sprint.title] = created.sprint.id
         return existing
 
-    def _create_new(self, preview: ImportPreview, sprint_ids: dict[str, str]) -> int:
+    def _ensure_epics(self, preview: ImportPreview) -> dict[str, str]:
+        if preview.milestone_mode is not MilestoneMode.EPIC or self._epics is None:
+            return {}
+        existing = {e.title: e.id for e in self._epics.list_all(preview.project_id)}
+        for row in (*preview.new, *preview.changed):
+            if row.milestone and row.milestone not in existing:
+                created = self._epics.create(preview.project_id, {"title": row.milestone})
+                existing[created.title] = created.id
+        return existing
+
+    def _create_new(
+        self, preview: ImportPreview, sprint_ids: dict[str, str], epic_ids: dict[str, str]
+    ) -> int:
         for row in preview.new:
-            ticket = self._tickets.create(
+            created = self._tickets.create(
                 preview.project_id,
                 {
                     "title": row.title,
@@ -117,11 +190,16 @@ class ImportService:
                     "sprint_id": sprint_ids.get(row.milestone or "") if row.milestone else None,
                 },
             ).ticket
+            if row.milestone and row.milestone in epic_ids:
+                self._tickets.change(
+                    created.id,
+                    {"version": created.version, "epic_id": epic_ids[row.milestone]},
+                )
             self._repo.record_source(
                 str(uuid4()),
                 preview.project_id,
                 row.source_key,
-                ticket.id,
+                created.id,
                 row.content_hash(),
                 self._now,
             )
@@ -154,6 +232,13 @@ class ImportService:
             )
             count += 1
         return count
+
+
+def _ticket_snapshot(tickets: Sequence[TicketInProject]) -> int:
+    """Stable integer fingerprint over all (ticket_id, version) pairs in the project."""
+    pairs = sorted(f"{entry.ticket.id}:{entry.ticket.version}" for entry in tickets)
+    digest = hashlib.sha256("|".join(pairs).encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big") & 0x7FFFFFFF
 
 
 def _parse_source(

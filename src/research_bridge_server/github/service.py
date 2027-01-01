@@ -21,6 +21,7 @@ from research_bridge_server.github.models import (
     ChecksState,
     CommitLookup,
     CommitRun,
+    GitHubIssue,
     PullRequest,
     PullRequestState,
     RepoAccess,
@@ -103,6 +104,21 @@ class GitHubService:
             raise RepositoryAlreadyAdded(f"{owner}/{name} is already connected to this project.")
         logger.info("repository added", extra={"repository_id": repo.id, "project_id": project_id})
         return repo
+
+    def get_repository(self, project_id: str, repository_id: str) -> Repository:
+        """Return one repository belonging to this project."""
+        repo = self._repo.find_repository(repository_id)
+        if repo is None or repo.project_id != project_id:
+            raise RepositoryNotFound("There is no such repository in this project.")
+        return repo
+
+    def list_open_issues(self, repo: Repository) -> list[GitHubIssue]:
+        """Fetch all open issues (excluding pull requests) for a repository."""
+        token = decrypt_token(repo.encrypted_token, self._secrets_key)
+        fetcher = getattr(self._client, "fetch_open_issues", None)
+        if fetcher is None:
+            return []
+        return list(fetcher(repo.owner, repo.name, token))
 
     def delete_repository(self, repository_id: str) -> None:
         """Remove a repository and its linked pull requests."""
