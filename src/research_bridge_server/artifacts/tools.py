@@ -3,6 +3,7 @@
 from mcp.server import MCPServer
 
 from research_bridge_server.agent_tasks.access import TaskRecords
+from research_bridge_server.agent_tasks.models import AttemptStatus
 from research_bridge_server.artifacts.dependencies import build_artifact_service
 from research_bridge_server.artifacts.exceptions import ArtifactAccessDenied
 from research_bridge_server.artifacts.models import (
@@ -11,6 +12,7 @@ from research_bridge_server.artifacts.models import (
     ArtifactLocation,
     ArtifactState,
 )
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.mcp.tool_calls import OpenCall, ToolCall
 
 
@@ -23,9 +25,9 @@ def register_artifact_tools(mcp: MCPServer, open_call: OpenCall) -> None:
 def _register_read_tools(mcp: MCPServer, open_call: OpenCall) -> None:
     @mcp.tool()
     def list_artifacts(task_id: str) -> list[dict[str, object]]:
-        """List artifacts linked to this task's ticket."""
+        """List artifacts linked to this task's ticket (must be held by this caller)."""
         with open_call() as call:
-            ticket_id, project_id = _task_scope(call, task_id)
+            ticket_id, project_id = _held_task_scope(call, task_id, attempt_id=None)
             service = build_artifact_service(call.connection, call.caller.person, call.now)
             return [
                 _summary(item)
@@ -35,9 +37,9 @@ def _register_read_tools(mcp: MCPServer, open_call: OpenCall) -> None:
 
     @mcp.tool()
     def read_artifact(task_id: str, artifact_id: str) -> dict[str, object]:
-        """Read an artifact only if it is linked to this task's ticket."""
+        """Read an artifact only if it is linked to this caller's held task ticket."""
         with open_call() as call:
-            ticket_id, _ = _task_scope(call, task_id)
+            ticket_id, _ = _held_task_scope(call, task_id, attempt_id=None)
             service = build_artifact_service(call.connection, call.caller.person, call.now)
             item = service.get(artifact_id)
             if ticket_id not in item.links.tickets:
@@ -52,26 +54,31 @@ def _register_write_tools(mcp: MCPServer, open_call: OpenCall) -> None:
     @mcp.tool()
     def save_artifact(
         task_id: str,
+        attempt_id: str,
         name: str,
         kind: str,
         content: str,
-        note: str = "",
-        address: str = "",
+        content_type: str = "text/markdown",
     ) -> dict[str, object]:
         """Save a new artifact as a proposed suggestion for a person to accept or refuse."""
         with open_call() as call:
-            ticket_id, project_id = _task_scope(call, task_id)
+            ticket_id, project_id = _held_task_scope(call, task_id, attempt_id=attempt_id)
+            try:
+                parsed_kind = ArtifactKind(kind)
+            except ValueError as error:
+                allowed = ", ".join(k.value for k in ArtifactKind)
+                raise InvalidInputError(
+                    f"Unknown artifact kind '{kind}'. Use one of: {allowed}."
+                ) from error
             service = build_artifact_service(call.connection, call.caller.person, call.now)
-            location = ArtifactLocation.GITHUB if address and not content else ArtifactLocation.HERE
             created = service.create(
                 project_id,
                 {
                     "name": name,
-                    "kind": ArtifactKind(kind),
-                    "lives_in": location,
-                    "address": address,
+                    "kind": parsed_kind,
+                    "lives_in": ArtifactLocation.HERE,
                     "content": content,
-                    "note": note,
+                    "content_type": content_type,
                     "links": {"tickets": [ticket_id]},
                 },
                 made_by="agent",
@@ -80,11 +87,21 @@ def _register_write_tools(mcp: MCPServer, open_call: OpenCall) -> None:
             return _summary(created)
 
 
-def _task_scope(call: ToolCall, task_id: str) -> tuple[str, str]:
+def _held_task_scope(call: ToolCall, task_id: str, *, attempt_id: str | None) -> tuple[str, str]:
     records = TaskRecords.of(call.connection, call.caller.person.organization_id)
     row = records.tasks.find(task_id)
     if row is None or not call.caller.can_see_project(row.project_id):
         raise ArtifactAccessDenied("Task not found or not accessible to this agent.")
+    if call.caller.connection_id is not None and row.connection_id != call.caller.connection_id:
+        raise ArtifactAccessDenied("This agent does not hold that task.")
+    if attempt_id is not None:
+        attempt = records.attempts.find(attempt_id)
+        if (
+            attempt is None
+            or attempt.task_id != row.id
+            or attempt.status is not AttemptStatus.ACTIVE
+        ):
+            raise ArtifactAccessDenied("Pass the active attempt_id for this held task.")
     return row.ticket_id, row.project_id
 
 

@@ -107,6 +107,20 @@ class ArtifactRepository:
         ).first()
         return _to_version(row) if row is not None else None
 
+    def existing_ticket_ids(self, project_id: str, ticket_ids: Sequence[str]) -> set[str]:
+        """Return which of the given ticket IDs exist in this project and organization."""
+        if not ticket_ids:
+            return set()
+        from research_bridge_server.database.tables.tickets import tickets_table
+
+        rows = self._conn.scalars(
+            select(tickets_table.c.id)
+            .where(tickets_table.c.organization_id == self._org)
+            .where(tickets_table.c.project_id == project_id)
+            .where(tickets_table.c.id.in_(ticket_ids))
+        ).all()
+        return set(rows)
+
     def _versions_for(self, artifact_ids: Sequence[str]) -> dict[str, list[ArtifactVersion]]:
         grouped: dict[str, list[ArtifactVersion]] = defaultdict(list)
         if not artifact_ids:

@@ -23,6 +23,7 @@ class ContentInput:
     filename: str
     commit_sha: str | None
     note: str
+    content_base64: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

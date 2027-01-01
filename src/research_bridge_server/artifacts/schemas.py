@@ -35,6 +35,7 @@ class CreateArtifactRequest(TypedDict):
     lives_in: NotRequired[ArtifactLocation]
     address: NotRequired[str]
     content: NotRequired[str]
+    content_base64: NotRequired[str]
     content_type: NotRequired[str]
     filename: NotRequired[str]
     last_seen_commit: NotRequired[str | None]
@@ -60,6 +61,7 @@ class AddVersionRequest(TypedDict):
     """Save a new version of an artifact."""
 
     content: NotRequired[str]
+    content_base64: NotRequired[str]
     content_type: NotRequired[str]
     filename: NotRequired[str]
     commit_sha: NotRequired[str | None]

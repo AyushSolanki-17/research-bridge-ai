@@ -17,7 +17,7 @@ try: db-server ## Start an isolated copy using a work-folder database on port 81
 	@DATABASE_URL="$(TRY_DATABASE_URL)" uv run python -m research_bridge_server.database
 	@port=$$(python3 -c "import socket; ports = range(8100, 8200); print(next(p for p in ports if socket.socket().connect_ex(('127.0.0.1', p)) != 0))"); \
 	echo "Starting try server on http://127.0.0.1:$$port with database $(TRY_DB)"; \
-	DATABASE_URL="$(TRY_DATABASE_URL)" APP_MODE=personal uv run python -m research_bridge_server --reload --port "$$port"
+	FILES_DIR="$$HOME/.research-bridge/$(TRY_DB)_files" DATABASE_URL="$(TRY_DATABASE_URL)" APP_MODE=personal uv run python -m research_bridge_server --reload --port "$$port"
 
 try-clean: db-server ## Remove only this work folder's try database
 	@uv run python -c "import psycopg; conn = psycopg.connect('postgresql://research_bridge:local-only@127.0.0.1:5433/postgres', autocommit=True); conn.execute('DROP DATABASE IF EXISTS $(TRY_DB) WITH (FORCE)'); conn.close()"

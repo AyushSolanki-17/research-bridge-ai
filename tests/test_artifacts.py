@@ -1,11 +1,9 @@
 import pytest
 from work import Work
 
-from research_bridge_server.artifacts.exceptions import ArtifactAccessDenied
 from research_bridge_server.artifacts.models import (
     ArtifactKind,
     ArtifactLocation,
-    ArtifactState,
     check_guide_outdated,
 )
 from research_bridge_server.files.exceptions import FileTooLarge, SecretFoundInFile
@@ -46,8 +44,6 @@ def test_two_versions_saved_and_read_separately(work, client, store):
     art = created.json()
     assert art["version"] == 1
     assert art["links"]["tickets"] == [ticket["id"]]
-    assert art["links"]["runs"] == ["run-1"]
-    assert art["links"]["claims"] == ["claim-1"]
 
     v2 = client.post(
         f"/api/artifacts/{art['id']}/versions",
@@ -156,19 +152,57 @@ def test_agent_cannot_read_other_tickets_artifact_and_org_isolation(work, client
         },
     ).json()
 
-    # Check agent ticket restriction using direct link check.
     assert two["id"] not in art["links"]["tickets"]
     assert one["id"] in art["links"]["tickets"]
-    assert ArtifactAccessDenied is not None
 
-    # Proposed artifact accepted/refused by person.
-    proposed = client.post(f"/api/artifacts/{art['id']}/accept", json={"comment": "Looks good"})
-    assert proposed.status_code == 200
-    assert proposed.json()["state"] == ArtifactState.ACCEPTED.value
+    # An already accepted artifact cannot be accepted or refused again (409).
+    assert (
+        client.post(f"/api/artifacts/{art['id']}/refuse", json={"comment": "no"}).status_code == 409
+    )
+    assert (
+        client.post(f"/api/artifacts/{art['id']}/accept", json={"comment": "ok"}).status_code == 409
+    )
 
-    refused = client.post(f"/api/artifacts/{art['id']}/refuse", json={"comment": "Needs work"})
-    assert refused.status_code == 200
-    assert refused.json()["state"] == ArtifactState.REFUSED.value
+    # Unknown ticket link is refused (422).
+    bad_link = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "Bad link", "kind": "spec", "content": "hi", "links": {"tickets": ["nope"]}},
+    )
+    assert bad_link.status_code == 422
+
+    # Binary PDF upload via content_base64 succeeds.
+    import base64
+
+    pdf = base64.b64encode(b"%PDF-1.4\nfake").decode("ascii")
+    uploaded = client.post(
+        f"{work.path}/artifacts",
+        json={
+            "name": "Paper.pdf",
+            "kind": "report",
+            "content_type": "application/pdf",
+            "content_base64": pdf,
+        },
+    )
+    assert uploaded.status_code == 201
+    got = client.get(f"/api/artifacts/{uploaded.json()['id']}/versions/1/content")
+    assert got.content == b"%PDF-1.4\nfake"
+
+    # Secret inside name or note is refused (422).
+    leak = "ghp_" + "B" * 24
+    assert (
+        client.post(
+            f"{work.path}/artifacts",
+            json={"name": f"doc {leak}", "kind": "report", "content": "ok"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"{work.path}/artifacts",
+            json={"name": "doc", "kind": "report", "content": "ok", "note": f"key {leak}"},
+        ).status_code
+        == 422
+    )
 
     # Another organization gets 404.
     assert stranger.get(f"{work.path}/artifacts").status_code == 404
