@@ -141,6 +141,21 @@ class TaskRepository:
         )
         return found is not None
 
+    def changed_files_for_tickets(self, ticket_ids: Sequence[str]) -> set[str]:
+        """Return union of changed_files reported on tasks for the given ticket IDs."""
+        if not ticket_ids:
+            return set()
+        rows = self._conn.scalars(
+            select(agent_tasks_table.c.changed_files)
+            .where(agent_tasks_table.c.organization_id == self._org)
+            .where(agent_tasks_table.c.ticket_id.in_(ticket_ids))
+        ).all()
+        files: set[str] = set()
+        for entry in rows:
+            if isinstance(entry, list):
+                files.update(str(path) for path in entry if path)
+        return files
+
 
 def _to_task(row: RowMapping) -> AgentTaskRow:
     return AgentTaskRow(

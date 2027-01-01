@@ -171,6 +171,40 @@ def test_guide_outdated_and_link_only_and_backup_restore(work, client, store, tm
     assert FileStore(restored).get(digest) == b"important artifact bytes"
 
 
+def test_guide_reports_may_be_outdated_when_linked_task_changes_described_code(
+    work, client, app, store
+):
+    from sqlalchemy import update
+
+    from research_bridge_server.database.engine import transaction
+    from research_bridge_server.database.tables.agent_tasks import agent_tasks_table
+
+    ticket = work.add("Refactor auth")
+    task = client.post(f"{work.path}/tasks", json={"ticket_id": ticket["id"]}).json()[0]
+    guide = client.post(
+        f"{work.path}/artifacts",
+        json={
+            "name": "Auth guide",
+            "kind": "guide",
+            "lives_in": "github",
+            "address": "docs/auth.md",
+            "described_paths": ["src/auth"],
+            "links": {"tickets": [ticket["id"]]},
+        },
+    ).json()
+    assert guide["may_be_outdated"] is False
+
+    with transaction(app.state.engine) as db:
+        db.execute(
+            update(agent_tasks_table)
+            .where(agent_tasks_table.c.id == task["id"])
+            .values(changed_files=["src/auth/login.py"])
+        )
+
+    after = client.get(f"/api/artifacts/{guide['id']}").json()
+    assert after["may_be_outdated"] is True
+
+
 def test_agent_cannot_read_other_tickets_artifact_and_org_isolation(work, client, stranger, store):
     one = work.add("Ticket one")
     two = work.add("Ticket two")

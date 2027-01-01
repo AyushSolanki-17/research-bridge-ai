@@ -40,3 +40,10 @@ def refuse_finish_with_open_work(
             "Cannot finish this sprint while an agent is actively working on a ticket in it. "
             "Wait for the agent to finish or take the task back first."
         )
+
+
+def guide_changed_files(
+    connection: Connection, organization_id: str, ticket_ids: tuple[str, ...]
+) -> set[str]:
+    """Return changed file paths reported on agent tasks linked to this guide's tickets."""
+    return TaskRecords.of(connection, organization_id).tasks.changed_files_for_tickets(ticket_ids)

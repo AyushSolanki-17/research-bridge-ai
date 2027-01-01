@@ -6,6 +6,7 @@ from research_bridge_server.agent_connections.router import router as agent_conn
 from research_bridge_server.agent_connections.service import revoke_tokens_of
 from research_bridge_server.agent_tasks.listeners import (
     follow_board_move,
+    guide_changed_files,
     list_run_under_task,
     refuse_finish_with_open_work,
 )
@@ -135,4 +136,5 @@ def connect_areas(app: FastAPI) -> None:
     app.state.timeline_sources = (paper_deadlines,)
     app.state.runs_by_commit = runs_for_commit
     app.state.missing_parts_checker = check_missing_parts
+    app.state.guide_changed_files = guide_changed_files
     set_decision_record_reader(read_accepted_decision_records)

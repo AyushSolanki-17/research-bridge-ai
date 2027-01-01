@@ -36,7 +36,7 @@ from research_bridge_server.files.service import FileService
 from research_bridge_server.projects.service import ProjectService
 
 MissingPartsChecker = Callable[[Connection, str, str, ArtifactKind, str], Sequence[str]]
-ChangedFilesProvider = Callable[[Connection, str, str], set[str]]
+ChangedFilesProvider = Callable[[Connection, str, tuple[str, ...]], set[str]]
 
 _LINK_KINDS = {"tickets": "ticket", "runs": "run", "claims": "claim", "decisions": "decision"}
 
@@ -273,6 +273,6 @@ class ArtifactService:
             return artifact
         if self._hooks.changed_files_provider is None:
             return artifact
-        changed = self._hooks.changed_files_provider(self._conn, self._org, artifact.id)
+        changed = self._hooks.changed_files_provider(self._conn, self._org, artifact.links.tickets)
         outdated = check_guide_outdated(artifact.described_paths, artifact.address, changed)
         return replace(artifact, may_be_outdated=outdated)
