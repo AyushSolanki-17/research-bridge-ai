@@ -11,6 +11,8 @@ from research_bridge_server.artifacts.models import ArtifactKind, ArtifactState
 from research_bridge_server.database.engine import transaction
 from research_bridge_server.files.service import FileService
 from research_bridge_server.files.store import FileStore
+from research_bridge_server.github.contents_client import RepoFile
+from research_bridge_server.github.exceptions import GitHubError
 from research_bridge_server.projects.service import ProjectService
 
 
@@ -166,8 +168,6 @@ def test_accepted_for_ticket_returns_at_most_five(work, app, clock, store):
 
 
 def test_sync_reads_repo_decisions_flags_duplicates_and_links_research_decision(client, app, store):
-    from research_bridge_server.github.contents_client import RepoFile
-
     class _FakeContents:
         def __init__(self) -> None:
             self.files = {
@@ -222,3 +222,82 @@ def test_a_record_has_one_replacement_waiting_at_a_time(work, client, store):
     assert client.post(replace_it, json={"name": "new", "content": "# b"}).status_code == 200
 
     assert client.post(replace_it, json={"name": "other", "content": "# c"}).status_code == 409
+
+
+class _Folder:
+    """Stands for the repositories: the text of each file, by repository name."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, dict[str, str]] = {}
+
+    def list_dir(self, owner, name, path, *, ref="", token=None):
+        found = [file for file in self.files[name] if file.startswith(f"{path}/")]
+        if path and not found:
+            raise GitHubError("not_found", "GitHub did not find it.")
+        return found
+
+    def read_file(self, owner, name, path, *, ref="", token=None):
+        text = self.files[name][path]
+        return RepoFile(path=path, content=text, sha=str(hash(text)))
+
+
+@pytest.fixture
+def folder(app, store) -> _Folder:
+    app.state.contents_client = _Folder()
+    return app.state.contents_client
+
+
+def _sync(client, work, folder, name="a", **files):
+    folder.files[name] = {f"docs/decisions/{file}.md": text for file, text in files.items()}
+    known = client.get(f"{work.path}/repositories").json()
+    repo = next((item for item in known if item["name"] == name), None)
+    if repo is None:
+        repo = client.post(f"{work.path}/repositories", json={"address": f"o/{name}"}).json()
+    answer = client.post(f"{work.path}/decision-records/sync?repository_id={repo['id']}")
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def _records(client, work) -> list[tuple[str, str, int]]:
+    listed = client.get(f"{work.path}/decision-records").json()
+    return sorted((item["name"], item["state"], item["version"]) for item in listed)
+
+
+def test_only_numbered_files_are_read_and_a_missing_folder_is_empty(work, client, folder):
+    assert _sync(client, work, folder, README="# About")["count"] == 0
+    assert _sync(client, work, folder)["count"] == 0
+
+
+def test_an_accepted_record_with_the_same_text_is_not_reported_as_changed(work, client, folder):
+    new = {"name": "own", "kind": "decision_record", "content": "# O"}
+    client.post(f"{work.path}/artifacts", json={**new, "address": "docs/decisions/0009-o.md"})
+
+    assert _sync(client, work, folder, **{"0009-o": "# O"})["changed_on_github"] == []
+
+
+def test_a_record_sent_back_waits_for_review_again_once_its_file_changes(work, client, folder):
+    _sync(client, work, folder, **{"0001-a": "# First"})
+    record = client.get(f"{work.path}/decision-records").json()[0]
+    client.post(f"/api/decision-records/{record['id']}/send-back", json={"comment": "no"})
+
+    _sync(client, work, folder, **{"0001-a": "# Second"})
+
+    assert _records(client, work) == [("0001-a", "proposed", 2)]
+
+
+def test_two_repositories_keep_their_own_record_of_the_same_name(work, client, folder):
+    _sync(client, work, folder, "a", **{"0001-a": "# Server"})
+    _sync(client, work, folder, "b", **{"0001-a": "# Web app"})
+    _sync(client, work, folder, "a", **{"0001-a": "# Server"})
+
+    assert _records(client, work) == [("0001-a", "proposed", 1), ("0001-a", "proposed", 1)]
+
+
+def test_a_file_that_cannot_be_kept_is_named_and_the_others_are_read(work, client, folder):
+    key = "ghp_" + "A" * 30
+
+    answer = _sync(client, work, folder, **{"0004-key": key, "0005-ok": "# ok"})
+
+    assert answer["count"] == 1
+    assert answer["not_read"][0].startswith("docs/decisions/0004-key.md: ")
+    assert key not in str(answer)

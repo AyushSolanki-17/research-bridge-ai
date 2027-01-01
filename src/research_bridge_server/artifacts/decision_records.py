@@ -159,6 +159,12 @@ class DecisionRecordService:
                 "A replacement already waits for review. Accept it or send it back first."
             )
 
+    def propose_again(self, record_id: str) -> None:
+        """Put a record that was sent back up for review again, once it has new text."""
+        current = self._require_record(record_id)
+        if current.state is ArtifactState.REFUSED:
+            self._repo.save(replace(current, state=ArtifactState.PROPOSED), self._now)
+
     def accepted_for_ticket(
         self, project_id: str, ticket_id: str, changed_files: set[str] | None = None
     ) -> list[Artifact]:

@@ -14,7 +14,8 @@ Engineering decision records follow MADR in `docs/decisions/NNNN-title.md` and s
 - States: `proposed`, `accepted`, `replaced` (sent back records use `refused`).
 - Accepted decision records are immutable; create a replacement instead. One replacement can wait for review at a time.
 - Task briefings carry the text of each accepted record.
-- Known limits: files in `docs/decisions/` are not read or written on GitHub, `can_write` is what the caller says, and a research decision does not list its record. `POST /api/projects/{id}/decision-records/sync` only reports numbers used twice among the records saved here.
+- `POST /api/projects/{id}/decision-records/sync?repository_id=` reads the numbered files in `docs/decisions/`. New files become proposed records, a changed file adds a version, a sent back record waits for review again, and an accepted record is never overwritten: it is listed in `changed_on_github`. A file that cannot be kept is listed in `not_read`. Two repositories keep their own records.
+- Known limits: sync runs only on request, another folder is not read, nothing is written to GitHub, and `can_write` is what the caller says.
 - Duplicate MADR numbers in `docs/decisions/` are detected by `detect_duplicate_adr_numbers`.
 - At most 5 accepted records matching a ticket or its changed files are returned for an agent task.
 - Decision records can link to research decisions in both directions via `links.decisions`.
