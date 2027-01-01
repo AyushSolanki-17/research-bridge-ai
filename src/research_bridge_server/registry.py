@@ -11,6 +11,8 @@ from research_bridge_server.agent_tasks.listeners import (
 )
 from research_bridge_server.agent_tasks.router import router as agent_tasks
 from research_bridge_server.agent_tasks.tools import register_task_tools
+from research_bridge_server.artifacts.router import router as artifacts
+from research_bridge_server.artifacts.tools import register_artifact_tools
 from research_bridge_server.authentication.dependencies import (
     password_accounts,
 )
@@ -81,9 +83,10 @@ SIGNED_IN_ROUTERS: tuple[APIRouter, ...] = (
     agent_tasks,
     suggestions,
     github,
+    artifacts,
 )
 
-AGENT_TOOLS = (register_task_tools, register_research_tools)
+AGENT_TOOLS = (register_task_tools, register_research_tools, register_artifact_tools)
 
 
 def add_routes(app: FastAPI) -> None:
