@@ -7,7 +7,12 @@ from typing import Any, Protocol
 import httpx
 
 from research_bridge_server.github.exceptions import GitHubError
-from research_bridge_server.github.models import CheckItem, ChecksState, PullRequestState
+from research_bridge_server.github.models import (
+    CheckItem,
+    ChecksState,
+    GitHubIssue,
+    PullRequestState,
+)
 
 _API_BASE = "https://api.github.com"
 _PAGE_SIZE = 100
@@ -31,7 +36,7 @@ class PullRequestSnapshot:
 
 
 class GitHubClient(Protocol):
-    """Port for reading pull requests from GitHub."""
+    """Port for reading pull requests and issues from GitHub."""
 
     def fetch_pull_request(
         self, owner: str, name: str, number: int, token: str | None
@@ -80,6 +85,40 @@ class HttpGitHubClient:
             commits=commits,
         )
 
+    def fetch_open_issues(self, owner: str, name: str, token: str | None) -> list[GitHubIssue]:
+        """Fetch all open issues across all pages, excluding pull requests."""
+        headers = _headers(token)
+        issues: list[GitHubIssue] = []
+        try:
+            with httpx.Client(
+                base_url=self._base_url, timeout=self._timeout, transport=self._transport
+            ) as client:
+                for page in range(1, _MAX_CHECK_PAGES + 1):
+                    path = (
+                        f"/repos/{owner}/{name}/issues?state=open&per_page={_PAGE_SIZE}&page={page}"
+                    )
+                    batch = _get_json_list(client, path, headers)
+                    if not batch:
+                        break
+                    for item in batch:
+                        if not isinstance(item, dict) or "pull_request" in item:
+                            continue
+                        raw_ms = item.get("milestone")
+                        ms = str(raw_ms.get("title") or "") if isinstance(raw_ms, dict) else ""
+                        issues.append(
+                            GitHubIssue(
+                                int(item.get("number") or 0),
+                                str(item.get("title") or ""),
+                                str(item.get("body") or ""),
+                                ms or None,
+                            )
+                        )
+                    if len(batch) < _PAGE_SIZE:
+                        break
+        except httpx.HTTPError as error:
+            raise GitHubError("unavailable", "Could not reach GitHub.") from error
+        return issues
+
 
 def summarize_checks(items: list[CheckItem]) -> ChecksState:
     """Roll individual check runs into one state. Missing answer is never passed."""
@@ -108,8 +147,23 @@ def _headers(token: str | None) -> dict[str, str]:
 def _get_json(client: httpx.Client, path: str, headers: dict[str, str]) -> dict[str, Any]:
     response = client.get(path, headers=headers)
     _raise_for_status(response)
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError as error:
+        raise GitHubError("unavailable", "GitHub returned an invalid JSON response.") from error
     if not isinstance(data, dict):
+        raise GitHubError("unavailable", "GitHub returned an unexpected response.")
+    return data
+
+
+def _get_json_list(client: httpx.Client, path: str, headers: dict[str, str]) -> list[Any]:
+    response = client.get(path, headers=headers)
+    _raise_for_status(response)
+    try:
+        data = response.json()
+    except ValueError as error:
+        raise GitHubError("unavailable", "GitHub returned an invalid JSON response.") from error
+    if not isinstance(data, list):
         raise GitHubError("unavailable", "GitHub returned an unexpected response.")
     return data
 
@@ -147,23 +201,65 @@ def _fetch_checks(
 ) -> tuple[ChecksState, tuple[CheckItem, ...]]:
     if not sha:
         return ChecksState.NOT_KNOWN, ()
+    items, runs_complete = _fetch_check_runs(client, owner, name, sha, headers)
+    status_items, status_ok = _fetch_commit_statuses(client, owner, name, sha, headers)
+    combined = items + status_items
+    state = summarize_checks(combined)
+    # If either endpoint could not be read fully, only a failure can be trusted.
+    if (not runs_complete or not status_ok) and state is ChecksState.PASSED:
+        state = ChecksState.NOT_KNOWN
+    return state, tuple(combined)
+
+
+def _fetch_check_runs(
+    client: httpx.Client, owner: str, name: str, sha: str, headers: dict[str, str]
+) -> tuple[list[CheckItem], bool]:
     path = f"/repos/{owner}/{name}/commits/{sha}/check-runs"
     items: list[CheckItem] = []
     for page in range(1, _MAX_CHECK_PAGES + 1):
-        data = _get_json(client, f"{path}?per_page={_PAGE_SIZE}&page={page}", headers)
+        try:
+            data = _get_json(client, f"{path}?per_page={_PAGE_SIZE}&page={page}", headers)
+        except GitHubError:
+            return items, False
         raw_runs = data.get("check_runs")
         total = data.get("total_count")
         if not isinstance(raw_runs, list) or not isinstance(total, int):
-            return ChecksState.NOT_KNOWN, tuple(items)
+            return items, False
         items += [_to_check_item(entry) for entry in raw_runs if isinstance(entry, dict)]
         if len(items) >= total:
-            return summarize_checks(items), tuple(items)
+            return items, True
         if not raw_runs:
             break
-    # Some checks were not read, so only a failure can be trusted.
-    state = summarize_checks(items)
-    unread = ChecksState.NOT_KNOWN if state is ChecksState.PASSED else state
-    return unread, tuple(items)
+    return items, False
+
+
+_STATUS_MAP = {
+    "success": ChecksState.PASSED,
+    "failure": ChecksState.FAILED,
+    "error": ChecksState.FAILED,
+    "pending": ChecksState.RUNNING,
+}
+
+
+def _fetch_commit_statuses(
+    client: httpx.Client, owner: str, name: str, sha: str, headers: dict[str, str]
+) -> tuple[list[CheckItem], bool]:
+    try:
+        data = _get_json(client, f"/repos/{owner}/{name}/commits/{sha}/status", headers)
+    except GitHubError:
+        return [], False
+    raw = data.get("statuses")
+    if not isinstance(raw, list):
+        return [], False
+    items = [
+        CheckItem(
+            name=str(entry.get("context") or "status"),
+            state=_STATUS_MAP.get(str(entry.get("state") or "").lower(), ChecksState.NOT_KNOWN),
+        )
+        for entry in raw
+        if isinstance(entry, dict)
+    ]
+    return items, True
 
 
 def _to_check_item(entry: dict[str, Any]) -> CheckItem:
@@ -184,12 +280,18 @@ def _to_check_item(entry: dict[str, Any]) -> CheckItem:
 def _fetch_commits(
     client: httpx.Client, owner: str, name: str, number: int, headers: dict[str, str]
 ) -> tuple[str, ...]:
-    response = client.get(f"/repos/{owner}/{name}/pulls/{number}/commits", headers=headers)
-    if response.status_code >= HTTPStatus.BAD_REQUEST:
-        return ()
-    data = response.json()
-    if not isinstance(data, list):
-        return ()
-    return tuple(
-        str(entry["sha"]) for entry in data if isinstance(entry, dict) and entry.get("sha")
-    )
+    shas: list[str] = []
+    for page in range(1, _MAX_CHECK_PAGES + 1):
+        path = f"/repos/{owner}/{name}/pulls/{number}/commits?per_page={_PAGE_SIZE}&page={page}"
+        try:
+            data = _get_json_list(client, path, headers)
+        except GitHubError:
+            break
+        if not data:
+            break
+        shas.extend(
+            str(entry["sha"]) for entry in data if isinstance(entry, dict) and entry.get("sha")
+        )
+        if len(data) < _PAGE_SIZE:
+            break
+    return tuple(shas)

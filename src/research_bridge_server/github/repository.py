@@ -115,10 +115,10 @@ class GitHubRepository:
         ).first()
         return _to_pr(row) if row is not None else None
 
-    def find_for_part(
+    def list_for_part(
         self, repository_id: str, sprint_id: str, part_number: int | None
-    ) -> PullRequest | None:
-        """Return an existing PR for this repository, sprint and part."""
+    ) -> list[PullRequest]:
+        """Return existing PR links for this repository, sprint and part."""
         query = (
             select(pull_requests_table)
             .where(pull_requests_table.c.organization_id == self._org)
@@ -129,8 +129,8 @@ class GitHubRepository:
             query = query.where(pull_requests_table.c.part_number.is_(None))
         else:
             query = query.where(pull_requests_table.c.part_number == part_number)
-        row = self._conn.execute(query).first()
-        return _to_pr(row) if row is not None else None
+        rows = self._conn.execute(query).all()
+        return [_to_pr(row) for row in rows]
 
     def add_pull_request(self, pr: PullRequest, created_by: str) -> None:
         """Insert a linked pull request."""

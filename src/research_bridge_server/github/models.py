@@ -13,7 +13,7 @@ READ_PERMISSIONS: tuple[str, ...] = (
     "contents:read",
     "metadata:read",
     "pull_requests:read",
-    "checks:read",
+    "commit_statuses:read",
 )
 WRITE_PERMISSIONS: tuple[str, ...] = (*READ_PERMISSIONS, "contents:write")
 
@@ -112,6 +112,16 @@ class PullRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class GitHubIssue:
+    """An open issue fetched from GitHub (pull requests excluded)."""
+
+    number: int
+    title: str
+    body: str
+    milestone: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class CommitRun:
     """A script run linked to a commit SHA."""
 
@@ -140,14 +150,14 @@ def permissions_for(access: RepoAccess) -> tuple[str, ...]:
 
 
 def parse_repo_address(address: str) -> tuple[str, str]:
-    """Parse 'owner/repo' or 'https://github.com/owner/repo' into (owner, name)."""
+    """Parse 'owner/repo' or 'https://github.com/owner/repo' into lowercase (owner, name)."""
     cleaned = address.strip()
     url_match = _GITHUB_REPO_URL_RE.match(cleaned)
     if url_match:
-        return url_match.group(1), url_match.group(2)
+        return url_match.group(1).lower(), url_match.group(2).lower()
     if _REPO_PATH_RE.match(cleaned):
         owner, name = cleaned.split("/", 1)
-        return owner, name.removesuffix(".git")
+        return owner.lower(), name.removesuffix(".git").lower()
     raise InvalidRepositoryAddress(
         "Use 'owner/repo' or 'https://github.com/owner/repo' as the repository address."
     )
@@ -160,4 +170,4 @@ def parse_pr_url(url: str) -> tuple[str, str, int]:
         raise InvalidRepositoryAddress(
             "Use a GitHub pull request URL like 'https://github.com/owner/repo/pull/12'."
         )
-    return match.group(1), match.group(2), int(match.group(3))
+    return match.group(1).lower(), match.group(2).lower(), int(match.group(3))

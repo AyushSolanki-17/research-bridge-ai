@@ -97,13 +97,76 @@ def test_repository_encrypts_token_and_never_returns_it(work, client, app, fake_
     assert repo["has_token"] is True
     assert "token" not in repo
     assert "ghp_secret" not in created.text
-    assert "checks:read" in repo["required_permissions"]
+    assert "commit_statuses:read" in repo["required_permissions"]
     assert "contents:write" not in repo["required_permissions"]
 
     listed = client.get(f"{work.path}/repositories").json()
     assert len(listed) == 1
     assert listed[0]["owner"] == "octo"
     assert listed[0]["name"] == "demo"
+    # Different letter case is the same repository -> 409.
+    dup = client.post(f"{work.path}/repositories", json={"address": "Octo/Demo", "access": "read"})
+    assert dup.status_code == 409
+
+
+def test_two_tickets_in_same_sprint_part_share_one_pr_and_caller_cannot_pick_part(
+    work, client, fake_gh
+):
+    client.post(f"{work.path}/repositories", json={"address": "octo/demo", "access": "read"})
+    sprint = work.add_sprint("Shared")
+    t1 = work.add("First", sprint_id=sprint["id"])
+    t2 = work.add("Second", sprint_id=sprint["id"])
+    client.post(f"/api/sprints/{sprint['id']}/start")
+    fake_gh.snapshots[("octo", "demo", 7)] = _snap(number=7)
+    fake_gh.snapshots[("octo", "demo", 8)] = _snap(number=8)
+
+    r1 = client.post(
+        f"/api/tickets/{t1['id']}/pull-requests",
+        json={"url": "https://github.com/octo/demo/pull/7"},
+    )
+    r2 = client.post(
+        f"/api/tickets/{t2['id']}/pull-requests",
+        json={"url": "https://github.com/octo/demo/pull/7"},
+    )
+    assert r1.status_code == 201
+    assert r2.status_code == 201
+    assert r1.json()["part_number"] == 1
+    assert r2.json()["part_number"] == 1
+
+    # Linking a second PR with caller-supplied part_number=7 is still refused.
+    clash = client.post(
+        f"/api/tickets/{t2['id']}/pull-requests",
+        json={"url": "https://github.com/octo/demo/pull/8", "part_number": 7},
+    )
+    assert clash.status_code == 409
+
+
+def test_commit_statuses_non_json_and_403_on_checks_are_handled():
+    import httpx
+
+    from research_bridge_server.github.github_client import HttpGitHubClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/repos/o/r/pulls/1":
+            return httpx.Response(
+                200,
+                json={"title": "Keep me", "state": "open", "head": {"ref": "b", "sha": "abc"}},
+            )
+        if path.endswith("/check-runs"):
+            return httpx.Response(403, json={"message": "Forbidden"})
+        if path.endswith("/status"):
+            return httpx.Response(200, json={"statuses": [{"context": "ci", "state": "failure"}]})
+        if path.endswith("/commits"):
+            return httpx.Response(200, text="<html>not json</html>")
+        return httpx.Response(404)
+
+    gh = HttpGitHubClient(transport=httpx.MockTransport(handler))
+    snap = gh.fetch_pull_request("o", "r", 1, token=None)
+    assert snap.title == "Keep me"
+    assert snap.state is PullRequestState.OPEN
+    assert snap.checks_state is ChecksState.FAILED
+    assert snap.commits == ()
 
 
 def test_pr_states_refresh_failure_keeps_last_state_and_merged_is_not_done(
