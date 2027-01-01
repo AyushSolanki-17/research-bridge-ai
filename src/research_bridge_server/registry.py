@@ -56,6 +56,7 @@ from research_bridge_server.tickets.router import router as tickets
 from research_bridge_server.tickets.sprint_progress import TicketSprintProgress
 from research_bridge_server.traceability.listeners import refuse_linked_paper
 from research_bridge_server.traceability.router import router as links
+from research_bridge_server.usage.router import router as usage
 from research_bridge_server.work_summary.router import router as work_summary
 
 # These decide for themselves who may enter.
@@ -97,6 +98,7 @@ SIGNED_IN_ROUTERS: tuple[APIRouter, ...] = (
     artifacts,
     decision_records,
     templates,
+    usage,
 )
 
 AGENT_TOOLS = (
