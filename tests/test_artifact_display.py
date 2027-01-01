@@ -37,7 +37,7 @@ def test_view_token_serves_strict_sandbox_headers_and_expires_after_5_minutes(
 
     viewed = client.get(f"/view/{token}")
     assert viewed.status_code == 200
-    assert viewed.text == html
+    assert 'srcdoc="&lt;script&gt;fetch(' in viewed.text
     csp = viewed.headers["content-security-policy"]
     assert "sandbox allow-scripts" in csp
     assert "default-src 'none'" in csp
@@ -162,7 +162,36 @@ def test_server_mode_allows_view_on_artifacts_host(product_database, tmp_path):
     art_client = TestClient(server_app, base_url="https://artifacts.example.org")
     resp = art_client.get(f"/view/{token}")
     assert resp.status_code == 200
-    assert resp.text == "<p>ok</p>"
+    assert 'srcdoc="&lt;p&gt;ok&lt;/p&gt;"' in resp.text
     assert "frame-ancestors https://lab.example.org" in resp.headers["content-security-policy"]
     # Non-/view paths remain blocked on the artifacts host.
     assert art_client.get("/api/projects").status_code == 403
+
+
+def test_a_page_sits_in_an_inner_frame_so_it_cannot_walk_to_another_site(work, client, store):
+    html = '<script>location="https://example.org/?q=1"</script>'
+    art = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "Walk", "kind": "report", "content_type": "text/html", "content": html},
+    ).json()
+    address = client.post(f"/api/artifacts/{art['id']}/versions/1/view").json()["address"]
+
+    viewed = client.get(f"/view/{address.rsplit('/', 1)[1]}")
+
+    assert '<iframe sandbox="allow-scripts" srcdoc="&lt;script&gt;location=' in viewed.text
+    assert "<script>" not in viewed.text
+    assert "default-src 'none'" in viewed.headers["content-security-policy"]
+
+
+def test_server_mode_refuses_artifacts_on_the_apps_host_with_another_port():
+    from research_bridge_server.core.config import SettingsInvalid, read_settings
+
+    with pytest.raises(SettingsInvalid):
+        read_settings(
+            {
+                "APP_MODE": "server",
+                "DATABASE_URL": "postgresql://u:p@127.0.0.1:5433/db",
+                "PUBLIC_URL": "https://lab.example.org",
+                "ARTIFACTS_URL": "https://lab.example.org:8443",
+            }
+        )

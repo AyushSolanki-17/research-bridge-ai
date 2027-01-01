@@ -126,6 +126,7 @@ class DecisionRecordService:
         self._projects.lock(old.project_id)
         if old.state is not ArtifactState.ACCEPTED:
             raise ArtifactStateRefused("Only an accepted decision record can be replaced.")
+        self._refuse_second_replacement(old)
         new_record = self._artifacts.create(
             old.project_id,
             {
@@ -148,6 +149,15 @@ class DecisionRecordService:
         self._repo.save(replace(new_record, replaces_id=old.id), self._now)
         # Old record stays accepted until the replacement itself is accepted.
         return self._require_record(old.id), self._require_record(new_record.id)
+
+    def _refuse_second_replacement(self, old: Artifact) -> None:
+        if any(
+            item.replaces_id == old.id and item.state is ArtifactState.PROPOSED
+            for item in self.list_for_project(old.project_id)
+        ):
+            raise ArtifactStateRefused(
+                "A replacement already waits for review. Accept it or send it back first."
+            )
 
     def accepted_for_ticket(
         self, project_id: str, ticket_id: str, changed_files: set[str] | None = None

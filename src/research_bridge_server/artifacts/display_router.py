@@ -8,7 +8,7 @@ from research_bridge_server.artifacts.dependencies import Artifacts, get_file_se
 from research_bridge_server.artifacts.display import (
     VIEW_TOKEN_TTL,
     ViewTokenStore,
-    content_type_for_display,
+    page_for_display,
     safe_display_headers,
 )
 from research_bridge_server.artifacts.repository import ArtifactRepository
@@ -84,8 +84,9 @@ def serve_view_token(token: str, request: Request) -> Response:
         str(public.origin) if public is not None else "'self' http://127.0.0.1:* http://localhost:*"
     )
     headers = safe_display_headers(app_origin)
+    body, media_type = page_for_display(data, version.content_type)
     return Response(
-        content=data,
-        media_type=content_type_for_display(version.content_type),
+        content=body,
+        media_type=media_type,
         headers=headers,
     )

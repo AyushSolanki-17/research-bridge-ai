@@ -1,4 +1,8 @@
+from datetime import UTC, datetime
+from uuid import uuid4
+
 import pytest
+from sqlalchemy import select
 from work import Work
 
 from research_bridge_server.artifacts.models import (
@@ -6,13 +10,15 @@ from research_bridge_server.artifacts.models import (
     ArtifactLocation,
     check_guide_outdated,
 )
+from research_bridge_server.database.engine import transaction
+from research_bridge_server.database.files_backup import backup_files, restore_files
+from research_bridge_server.database.tables.projects import projects_table
+from research_bridge_server.database.tables.runs import runs_table
 from research_bridge_server.files.exceptions import FileTooLarge, SecretFoundInFile
 from research_bridge_server.files.secrets_scan import scan_for_secrets
 from research_bridge_server.files.store import (
     MAX_FILE_BYTES,
     FileStore,
-    backup_files,
-    restore_files,
 )
 
 
@@ -28,8 +34,34 @@ def store(app, tmp_path) -> FileStore:
     return file_store
 
 
-def test_two_versions_saved_and_read_separately(work, client, store):
+def _add_run(app, work, ticket_id: str) -> str:
+    run_id, now = str(uuid4()), datetime.now(UTC)
+    with transaction(app.state.engine) as db:
+        org = db.scalar(
+            select(projects_table.c.organization_id).where(projects_table.c.id == work.id)
+        )
+        db.execute(
+            runs_table.insert().values(
+                id=run_id,
+                organization_id=org,
+                project_id=work.id,
+                number=1,
+                state="finished",
+                ticket_id=ticket_id,
+                sent_by="sent_by_script",
+                started_at=now,
+                last_signal_at=now,
+                created_by="person",
+                created_at=now,
+            )
+        )
+    return run_id
+
+
+def test_two_versions_saved_and_read_separately(work, client, app, store):
     ticket = work.add("Write spec")
+    claim = client.post(f"{work.path}/claims", json={"text": "It is faster"}).json()["id"]
+    run = _add_run(app, work, ticket["id"])
     created = client.post(
         f"{work.path}/artifacts",
         json={
@@ -37,7 +69,7 @@ def test_two_versions_saved_and_read_separately(work, client, store):
             "kind": "spec",
             "lives_in": "here",
             "content": "# Version 1\nHello",
-            "links": {"tickets": [ticket["id"]], "runs": ["run-1"], "claims": ["claim-1"]},
+            "links": {"tickets": [ticket["id"]], "runs": [run], "claims": [claim]},
         },
     )
     assert created.status_code == 201
@@ -225,3 +257,36 @@ def test_stored_content_is_downloaded_and_never_shown_on_the_app_address(work, c
     answer = client.get(f"/api/artifacts/{created['id']}/versions/1/content")
 
     assert answer.headers["content-disposition"] == "attachment"
+
+
+@pytest.mark.parametrize("kind_of_link", ["runs", "claims", "decisions"])
+def test_a_link_to_a_record_that_does_not_exist_is_refused(work, client, store, kind_of_link):
+    new = {"name": "a", "kind": "spec", "content": "x", "links": {kind_of_link: ["nope"]}}
+
+    assert client.post(f"{work.path}/artifacts", json=new).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"name": "a", "kind": "spec", "content": "x", "filename": "\\ud800.md"}',
+        b'{"name": "' + b"n" * 201 + b'", "kind": "spec", "content": "x"}',
+    ],
+)
+def test_a_filename_or_name_that_cannot_be_kept_is_refused(work, client, store, body):
+    answer = client.post(
+        f"{work.path}/artifacts", content=body, headers={"content-type": "application/json"}
+    )
+
+    assert answer.status_code == 422
+
+
+def test_a_backup_and_restore_keeps_files_that_are_already_there(tmp_path):
+    folder = tmp_path / "files"
+    digest, _ = FileStore(folder).put(b"kept")
+    archive = backup_files(folder, tmp_path / "files.tar.gz")
+    (folder / digest[:2] / digest).chmod(0o400)
+
+    restore_files(archive, folder)
+
+    assert FileStore(folder).get(digest) == b"kept"

@@ -1,3 +1,6 @@
+import importlib
+from datetime import timedelta
+
 import pytest
 from work import Work
 
@@ -118,3 +121,37 @@ def test_overlong_guideline_and_invalid_template_refused_and_delete_all_stays_em
     for tpl in defaults:
         assert client.delete(f"/api/templates/{tpl['id']}").status_code == 204
     assert client.get(f"{work.path}/templates").json() == []
+
+
+def test_deleted_defaults_stay_deleted_after_a_restart(work, client):
+    for item in client.get(f"{work.path}/templates").json():
+        client.delete(f"/api/templates/{item['id']}")
+    service_module = importlib.import_module("research_bridge_server.templates.service")
+    importlib.reload(service_module)
+
+    assert client.get(f"{work.path}/templates").json() == []
+
+
+def test_the_defaults_are_there_when_the_first_template_is_the_persons_own(work, client, store):
+    own = {"name": "Zed spec", "kind": "spec", "text": "# Z", "must_have": ["Scope", " "]}
+    assert client.post(f"{work.path}/templates", json=own).json()["must_have"] == ["Scope"]
+
+    assert len(client.get(f"{work.path}/templates").json()) == 7
+
+
+def test_a_missing_part_is_shown_before_anyone_listed_the_templates(work, client, store):
+    new = {"name": "s", "kind": "spec", "content": "# Title\n\n## Goal\n"}
+
+    answer = client.post(f"{work.path}/artifacts", json=new).json()
+
+    assert answer["missing_parts"] == ["Design", "Risks"]
+
+
+def test_the_persons_newer_template_is_used_before_the_built_in_one(work, client, clock, store):
+    client.get(f"{work.path}/templates")
+    clock.now += timedelta(minutes=1)
+    own = {"name": "Zed spec", "kind": "spec", "text": "# Z", "must_have": ["Scope"]}
+    client.post(f"{work.path}/templates", json=own)
+    new = {"name": "s", "kind": "spec", "content": "# Title\n"}
+
+    assert client.post(f"{work.path}/artifacts", json=new).json()["missing_parts"] == ["Scope"]

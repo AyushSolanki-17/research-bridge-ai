@@ -38,6 +38,7 @@ EX-1,Add login,engineering,Users can sign in,Sprint 1
 - Confirming is refused with 409 if the project's tickets changed after the preview was created, or if the preview was already confirmed.
 - Source keys are stored per project, so repeating an import reports items as `already_here` with no duplicates.
 - Changed items are never overwritten unless `overwrite_changed: true` is passed.
+- A CSV field larger than 128 KB refuses the whole preview and names the line.
 
 ## Checks
 

@@ -58,6 +58,10 @@ class UsageService:
         if billing is BillingKind.SUBSCRIPTION:
             cost_amount = None
             cost_currency = None
+        if cost_currency is not None and not (
+            len(cost_currency.strip()) == _CURRENCY_LETTERS and cost_currency.strip().isalpha()
+        ):
+            raise InvalidInputError("cost_currency is a code of three letters, such as USD.")
         report = UsageReport(
             id=str(uuid4()),
             project_id=ticket.project_id,
@@ -112,6 +116,7 @@ def _group_key(entry: UsageReport, by: str) -> str:
 
 
 _MAX_REASONABLE_VALUE = 1e12
+_CURRENCY_LETTERS = 3
 
 
 def _check_non_negative(value: float | None, name: str) -> None:

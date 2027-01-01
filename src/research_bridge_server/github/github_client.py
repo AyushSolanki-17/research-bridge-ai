@@ -1,12 +1,12 @@
 """All GitHub API knowledge lives here."""
 
 from dataclasses import dataclass
-from http import HTTPStatus
 from typing import Any, Protocol
 
 import httpx
 
 from research_bridge_server.github.exceptions import GitHubError
+from research_bridge_server.github.github_responses import get_json, get_json_list
 from research_bridge_server.github.models import (
     CheckItem,
     ChecksState,
@@ -67,7 +67,7 @@ class HttpGitHubClient:
             with httpx.Client(
                 base_url=self._base_url, timeout=self._timeout, transport=self._transport
             ) as client:
-                pr_data = _get_json(client, f"/repos/{owner}/{name}/pulls/{number}", headers)
+                pr_data = get_json(client, f"/repos/{owner}/{name}/pulls/{number}", headers)
                 head = pr_data.get("head") or {}
                 head_sha = str(head["sha"]) if head.get("sha") else None
                 checks_state, checks_detail = _fetch_checks(client, owner, name, head_sha, headers)
@@ -97,7 +97,7 @@ class HttpGitHubClient:
                     path = (
                         f"/repos/{owner}/{name}/issues?state=open&per_page={_PAGE_SIZE}&page={page}"
                     )
-                    batch = _get_json_list(client, path, headers)
+                    batch = get_json_list(client, path, headers)
                     if not batch:
                         break
                     for item in batch:
@@ -144,47 +144,6 @@ def _headers(token: str | None) -> dict[str, str]:
     return headers
 
 
-def _get_json(client: httpx.Client, path: str, headers: dict[str, str]) -> dict[str, Any]:
-    response = client.get(path, headers=headers)
-    _raise_for_status(response)
-    try:
-        data = response.json()
-    except ValueError as error:
-        raise GitHubError("unavailable", "GitHub returned an invalid JSON response.") from error
-    if not isinstance(data, dict):
-        raise GitHubError("unavailable", "GitHub returned an unexpected response.")
-    return data
-
-
-def _get_json_list(client: httpx.Client, path: str, headers: dict[str, str]) -> list[Any]:
-    response = client.get(path, headers=headers)
-    _raise_for_status(response)
-    try:
-        data = response.json()
-    except ValueError as error:
-        raise GitHubError("unavailable", "GitHub returned an invalid JSON response.") from error
-    if not isinstance(data, list):
-        raise GitHubError("unavailable", "GitHub returned an unexpected response.")
-    return data
-
-
-def _raise_for_status(response: httpx.Response) -> None:
-    code = response.status_code
-    if code == HTTPStatus.UNAUTHORIZED:
-        raise GitHubError("auth_refused", "GitHub refused the token. Check that it is valid.")
-    if code == HTTPStatus.FORBIDDEN:
-        remaining = response.headers.get("X-RateLimit-Remaining", "")
-        if remaining == "0":
-            raise GitHubError("rate_limited", "GitHub rate limit reached. Try again later.")
-        raise GitHubError("auth_refused", "GitHub refused access. Check the token permissions.")
-    if code == HTTPStatus.TOO_MANY_REQUESTS:
-        raise GitHubError("rate_limited", "GitHub rate limit reached. Try again later.")
-    if code == HTTPStatus.NOT_FOUND:
-        raise GitHubError("not_found", "GitHub did not find this repository or pull request.")
-    if code >= HTTPStatus.BAD_REQUEST:
-        raise GitHubError("unavailable", f"GitHub returned HTTP {code}.")
-
-
 def _pr_state(pr_data: dict[str, Any]) -> PullRequestState:
     if pr_data.get("merged_at") or pr_data.get("merged"):
         return PullRequestState.MERGED
@@ -218,7 +177,7 @@ def _fetch_check_runs(
     items: list[CheckItem] = []
     for page in range(1, _MAX_CHECK_PAGES + 1):
         try:
-            data = _get_json(client, f"{path}?per_page={_PAGE_SIZE}&page={page}", headers)
+            data = get_json(client, f"{path}?per_page={_PAGE_SIZE}&page={page}", headers)
         except GitHubError:
             return items, False
         raw_runs = data.get("check_runs")
@@ -244,22 +203,30 @@ _STATUS_MAP = {
 def _fetch_commit_statuses(
     client: httpx.Client, owner: str, name: str, sha: str, headers: dict[str, str]
 ) -> tuple[list[CheckItem], bool]:
-    try:
-        data = _get_json(client, f"/repos/{owner}/{name}/commits/{sha}/status", headers)
-    except GitHubError:
-        return [], False
-    raw = data.get("statuses")
-    if not isinstance(raw, list):
-        return [], False
-    items = [
-        CheckItem(
-            name=str(entry.get("context") or "status"),
-            state=_STATUS_MAP.get(str(entry.get("state") or "").lower(), ChecksState.NOT_KNOWN),
-        )
-        for entry in raw
-        if isinstance(entry, dict)
-    ]
-    return items, True
+    path = f"/repos/{owner}/{name}/commits/{sha}/status"
+    items: list[CheckItem] = []
+    for page in range(1, _MAX_CHECK_PAGES + 1):
+        try:
+            data = get_json(client, f"{path}?per_page={_PAGE_SIZE}&page={page}", headers)
+        except GitHubError:
+            return items, False
+        raw = data.get("statuses")
+        if not isinstance(raw, list):
+            return items, False
+        items += [_to_status_item(entry) for entry in raw if isinstance(entry, dict)]
+        total = data.get("total_count")
+        if not isinstance(total, int) or len(items) >= total:
+            return items, True
+        if not raw:
+            break
+    return items, False
+
+
+def _to_status_item(entry: dict[str, Any]) -> CheckItem:
+    return CheckItem(
+        name=str(entry.get("context") or "status"),
+        state=_STATUS_MAP.get(str(entry.get("state") or "").lower(), ChecksState.NOT_KNOWN),
+    )
 
 
 def _to_check_item(entry: dict[str, Any]) -> CheckItem:
@@ -284,7 +251,7 @@ def _fetch_commits(
     for page in range(1, _MAX_CHECK_PAGES + 1):
         path = f"/repos/{owner}/{name}/pulls/{number}/commits?per_page={_PAGE_SIZE}&page={page}"
         try:
-            data = _get_json_list(client, path, headers)
+            data = get_json_list(client, path, headers)
         except GitHubError:
             break
         if not data:

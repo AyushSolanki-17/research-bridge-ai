@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
+from research_bridge_server.core.files_dir import default_files_dir
 from research_bridge_server.files.secrets_scan import scan_for_secrets
-from research_bridge_server.files.store import FileStore, check_file_type, default_files_dir
+from research_bridge_server.files.store import FileStore, check_file_type
 
 
 class FileService:

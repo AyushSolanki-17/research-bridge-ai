@@ -12,7 +12,8 @@ Engineering decision records follow MADR in `docs/decisions/NNNN-title.md` and s
 ## Rules and limits
 
 - States: `proposed`, `accepted`, `replaced` (sent back records use `refused`).
-- Accepted decision records are immutable; create a replacement instead.
+- Accepted decision records are immutable; create a replacement instead. One replacement can wait for review at a time.
+- Known limits: files in `docs/decisions/` are not read or written on GitHub, and `can_write` is what the caller says.
 - Duplicate MADR numbers in `docs/decisions/` are detected by `detect_duplicate_adr_numbers`.
 - At most 5 accepted records matching a ticket or its changed files are returned for an agent task.
 - Decision records can link to research decisions in both directions via `links.decisions`.

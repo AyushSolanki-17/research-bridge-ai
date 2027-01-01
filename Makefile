@@ -21,6 +21,7 @@ try: db-server ## Start an isolated copy using a work-folder database on port 81
 
 try-clean: db-server ## Remove only this work folder's try database
 	@uv run python -c "import psycopg; conn = psycopg.connect('postgresql://research_bridge:local-only@127.0.0.1:5433/postgres', autocommit=True); conn.execute('DROP DATABASE IF EXISTS $(TRY_DB) WITH (FORCE)'); conn.close()"
+	@rm -rf "$$HOME/.research-bridge/$(TRY_DB)_files"
 	@echo "Removed database $(TRY_DB)"
 
 db: db-server ## Build the local database, or upgrade it

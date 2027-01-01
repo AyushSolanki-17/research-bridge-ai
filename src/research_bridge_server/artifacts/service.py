@@ -1,7 +1,5 @@
 """Business rules for versioned artifacts."""
 
-import base64
-import binascii
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -17,6 +15,7 @@ from research_bridge_server.artifacts.builder import (
     to_links,
 )
 from research_bridge_server.artifacts.exceptions import ArtifactNotFound, ArtifactStateRefused
+from research_bridge_server.artifacts.input_rules import check_name, check_text, decode_content
 from research_bridge_server.artifacts.models import (
     Artifact,
     ArtifactKind,
@@ -33,12 +32,13 @@ from research_bridge_server.artifacts.schemas import (
 )
 from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.core.identity import Person
-from research_bridge_server.files.secrets_scan import scan_for_secrets
 from research_bridge_server.files.service import FileService
 from research_bridge_server.projects.service import ProjectService
 
 MissingPartsChecker = Callable[[Connection, str, str, ArtifactKind, str], Sequence[str]]
 ChangedFilesProvider = Callable[[Connection, str, str], set[str]]
+
+_LINK_KINDS = {"tickets": "ticket", "runs": "run", "claims": "claim", "decisions": "decision"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +101,8 @@ class ArtifactService:
         lives_in = new.get("lives_in", ArtifactLocation.HERE)
         if lives_in is ArtifactLocation.LINK and not new.get("address", "").strip():
             raise InvalidInputError("A linked artifact requires an address.")
-        _scan_text_field(name)
-        _scan_text_field(new.get("note", ""))
+        check_name(name)
+        check_text(new.get("note", ""))
         self._check_links(project_id, new.get("links"))
         stored = self._store_content(
             project_id,
@@ -139,7 +139,7 @@ class ArtifactService:
                 "An accepted decision record cannot change kind. Replace it instead."
             )
         if "name" in changes:
-            _scan_text_field(changes["name"])
+            check_name(changes["name"])
         if "links" in changes:
             self._check_links(current.project_id, changes["links"])
         updated = replace(
@@ -168,7 +168,7 @@ class ArtifactService:
             raise ArtifactStateRefused(
                 "An accepted decision record cannot be edited. Replace it with a new one."
             )
-        _scan_text_field(request.get("note", ""))
+        check_text(request.get("note", ""))
         next_number = current.version + 1
         stored = self._store_content(
             current.project_id,
@@ -236,12 +236,12 @@ class ArtifactService:
     def _check_links(self, project_id: str, links: object) -> None:
         if not isinstance(links, dict):
             return
-        ticket_ids = [str(tid) for tid in (links.get("tickets") or ())]
-        if ticket_ids:
-            found = self._repo.existing_ticket_ids(project_id, ticket_ids)
-            missing = [tid for tid in ticket_ids if tid not in found]
+        for kind, label in _LINK_KINDS.items():
+            wanted = [str(item) for item in (links.get(kind) or ())]
+            found = self._repo.existing_link_ids(project_id, kind, wanted)
+            missing = [item for item in wanted if item not in found]
             if missing:
-                raise InvalidInputError(f"Unknown ticket link(s) in this project: {missing}.")
+                raise InvalidInputError(f"Unknown {label} link(s) in this project: {missing}.")
 
     def _store_content(
         self,
@@ -254,7 +254,8 @@ class ArtifactService:
             return StoredContent(
                 None, 0, (), data.content_type, data.filename, data.commit_sha, data.note
             )
-        raw = _decode_content_bytes(data)
+        check_text(data.filename)
+        raw = decode_content(data)
         digest, size = self._files.save(data.filename, data.content_type, raw)
         missing: tuple[str, ...] = ()
         if self._hooks.missing_parts_checker is not None and not data.content_base64:
@@ -275,25 +276,3 @@ class ArtifactService:
         changed = self._hooks.changed_files_provider(self._conn, self._org, artifact.id)
         outdated = check_guide_outdated(artifact.described_paths, artifact.address, changed)
         return replace(artifact, may_be_outdated=outdated)
-
-
-def _scan_text_field(value: str) -> None:
-    if not value:
-        return
-    try:
-        encoded = value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as error:
-        raise InvalidInputError("Text contains invalid Unicode characters.") from error
-    scan_for_secrets(encoded)
-
-
-def _decode_content_bytes(data: ContentInput) -> bytes:
-    if data.content_base64 is not None:
-        try:
-            return base64.b64decode(data.content_base64, validate=True)
-        except (binascii.Error, ValueError) as error:
-            raise InvalidInputError("content_base64 is not valid base64 data.") from error
-    try:
-        return data.content.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as error:
-        raise InvalidInputError("Content contains invalid Unicode characters.") from error

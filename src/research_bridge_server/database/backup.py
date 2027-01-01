@@ -5,9 +5,7 @@ they always have the same version as the server and nothing else must be install
 """
 
 import logging
-import os
 import subprocess
-import tarfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -17,6 +15,7 @@ from typing import BinaryIO
 from sqlalchemy import URL, Connection, NullPool, create_engine
 from sqlalchemy.exc import DBAPIError, OperationalError
 
+from research_bridge_server.core.files_dir import default_files_dir
 from research_bridge_server.database.exceptions import (
     BackupFailed,
     DatabaseError,
@@ -25,6 +24,7 @@ from research_bridge_server.database.exceptions import (
     RestoreFailed,
     short_reason,
 )
+from research_bridge_server.database.files_backup import backup_files, restore_files
 from research_bridge_server.database.in_use import restore_runs
 from research_bridge_server.database.system_catalog import database_exists, is_connected
 from research_bridge_server.database.upgrade import upgrade_database
@@ -63,7 +63,8 @@ def back_up(address: URL, folder: Path) -> Path:
         # Also after Ctrl+C: half a backup must never look like a whole one.
         file.unlink()
         raise
-    _backup_files_dir(_files_dir(), file.with_suffix(".files.tar.gz"))
+    if default_files_dir().is_dir():
+        backup_files(default_files_dir(), file.with_suffix(".files.tar.gz"))
     logger.info("backup written to %s", file)
     return file
 
@@ -94,7 +95,7 @@ def restore(address: URL, file: Path) -> None:
 
     files_archive = file.with_suffix(".files.tar.gz")
     if files_archive.is_file():
-        _restore_files_dir(files_archive, _files_dir())
+        restore_files(files_archive, default_files_dir())
     logger.info("restored %s into database %s", file, address.database)
     if kept_old:
         logger.info(
@@ -102,36 +103,6 @@ def restore(address: URL, file: Path) -> None:
             "docker compose exec database dropdb -U %s %s",
             old_name, address.username, old_name,
         )  # fmt: skip
-
-
-def _files_dir() -> Path:
-    raw = os.environ.get("FILES_DIR", "").strip()
-    return Path(raw).resolve() if raw else Path.home() / ".research-bridge" / "files"
-
-
-def _backup_files_dir(files_dir: Path, archive_path: Path) -> None:
-    if not files_dir.exists():
-        return
-    with tarfile.open(archive_path, "w:gz") as tar:
-        for entry in sorted(files_dir.rglob("*")):
-            if entry.is_file():
-                tar.add(entry, arcname=str(entry.relative_to(files_dir)))
-
-
-def _restore_files_dir(archive_path: Path, files_dir: Path) -> None:
-    files_dir.mkdir(parents=True, exist_ok=True)
-    root = files_dir.resolve()
-    with tarfile.open(archive_path, "r:gz") as tar:
-        for member in tar.getmembers():
-            if not member.isfile():
-                continue
-            target = (root / member.name).resolve()
-            if not target.is_relative_to(root):
-                raise RestoreFailed(f"Refusing unsafe path in files backup: {member.name}")
-            extracted = tar.extractfile(member)
-            if extracted is not None:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(extracted.read())
 
 
 @contextmanager

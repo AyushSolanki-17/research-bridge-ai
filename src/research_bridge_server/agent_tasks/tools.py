@@ -13,7 +13,7 @@ from research_bridge_server.agent_tasks.models import (
     TaskState,
     WorkReport,
 )
-from research_bridge_server.agent_tasks.usage_hook import ReportedUsage, save_reported_usage
+from research_bridge_server.agent_tasks.usage_hook import parse_reported_usage, save_reported_usage
 from research_bridge_server.agent_tasks.work_service import AgentWorkService
 from research_bridge_server.mcp.tool_calls import OpenCall, ToolCall
 
@@ -105,7 +105,7 @@ def _register_finishing(mcp: MCPServer, open_call: OpenCall) -> None:
         changed_files: list[str] | None = None,
         usage: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Report your work and move the ticket to Review. Only a person can mark it Done."""
+        """Report work. usage: minutes, tokens_in/out, cost_amount/currency, billing_kind."""
         report = WorkReport(
             summary=summary,
             checks=_parse_checks(checks or ()),
@@ -121,8 +121,7 @@ def _register_finishing(mcp: MCPServer, open_call: OpenCall) -> None:
             result = _work(call).report(
                 task_id, attempt_id, report, changed_files=changed_files or ()
             )
-            if usage:
-                save_reported_usage(call, task_id, attempt_id, _parse_usage(usage))
+            save_reported_usage(call, task_id, attempt_id, parse_reported_usage(usage or {}))
             return result
 
 
@@ -132,22 +131,6 @@ def _register_give_back(mcp: MCPServer, open_call: OpenCall) -> None:
         """Return a task you hold back to the queue."""
         with open_call() as call:
             return _work(call).give_back(task_id, attempt_id, reason)
-
-
-def _parse_usage(raw: dict[str, object]) -> ReportedUsage:
-    minutes = raw.get("minutes")
-    tokens_in = raw.get("tokens_in")
-    tokens_out = raw.get("tokens_out")
-    cost_amount = raw.get("cost_amount")
-    cost_currency = raw.get("cost_currency")
-    return ReportedUsage(
-        minutes=float(minutes) if isinstance(minutes, (int, float)) else None,
-        tokens_in=int(tokens_in) if isinstance(tokens_in, int) else None,
-        tokens_out=int(tokens_out) if isinstance(tokens_out, int) else None,
-        cost_amount=float(cost_amount) if isinstance(cost_amount, (int, float)) else None,
-        cost_currency=str(cost_currency) if cost_currency is not None else None,
-        billing_kind=str(raw.get("billing_kind") or "unknown"),
-    )
 
 
 def _task_entry(task: AgentTask) -> dict[str, object]:

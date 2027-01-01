@@ -1,6 +1,9 @@
 import pytest
 from work import Work
 
+from research_bridge_server.agent_tasks.usage_hook import parse_reported_usage
+from research_bridge_server.core.exceptions import InvalidInputError
+
 
 @pytest.fixture
 def work(client) -> Work:
@@ -101,3 +104,26 @@ def test_another_organization_cannot_read_or_record_usage(work, client, stranger
         stranger.post(f"/api/tickets/{ticket['id']}/usage", json={"minutes": 1}).status_code == 404
     )
     assert stranger.get(f"{work.path}/usage").status_code == 404
+
+
+def test_a_date_as_end_includes_that_whole_day(work, client, clock):
+    ticket = work.add("Today")
+    client.post(f"/api/tickets/{ticket['id']}/usage", json={"minutes": 1})
+    today = clock.now.date().isoformat()
+
+    answer = client.get(f"{work.path}/usage", params={"from": today, "to": today}).json()
+
+    assert answer["summary"]["report_count"] == 1
+
+
+def test_a_currency_that_is_not_three_letters_is_refused(work, client):
+    ticket = work.add("Money")
+    body = {"billing_kind": "own_key", "cost_amount": 1, "cost_currency": "dollars"}
+
+    assert client.post(f"/api/tickets/{ticket['id']}/usage", json=body).status_code == 422
+
+
+@pytest.mark.parametrize("wrong", [{"tokens_in": "5"}, {"minutes": True}, {"input_tokens": 7}])
+def test_an_agent_is_told_about_a_usage_value_that_would_be_lost(wrong):
+    with pytest.raises(InvalidInputError):
+        parse_reported_usage(wrong)

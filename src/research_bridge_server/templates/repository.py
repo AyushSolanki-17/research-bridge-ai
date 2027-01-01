@@ -4,8 +4,13 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Connection, Row, delete, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as insert_if_new
 
-from research_bridge_server.database.tables.templates import guidelines_table, templates_table
+from research_bridge_server.database.tables.templates import (
+    guidelines_table,
+    template_seeds_table,
+    templates_table,
+)
 from research_bridge_server.templates.models import Guideline, Template
 
 
@@ -15,6 +20,28 @@ class TemplateRepository:
     def __init__(self, connection: Connection, organization_id: str) -> None:
         self._conn = connection
         self._org = organization_id
+
+    def claim_seeding(self, project_id: str) -> bool:
+        """Return True once for each project: when its default templates must be added."""
+        claimed = self._conn.execute(
+            insert_if_new(template_seeds_table)
+            .values(organization_id=self._org, project_id=project_id)
+            .on_conflict_do_nothing()
+            .returning(template_seeds_table.c.project_id)
+        ).first()
+        return claimed is not None
+
+    def find_for_kind(self, project_id: str, kind: str) -> Template | None:
+        """Return the newest template of a kind, so a person's own comes before a default."""
+        query = (
+            select(templates_table)
+            .where(templates_table.c.organization_id == self._org)
+            .where(templates_table.c.project_id == project_id)
+            .where(templates_table.c.kind == kind)
+            .order_by(templates_table.c.created_at.desc(), templates_table.c.name)
+        )
+        row = self._conn.execute(query.limit(1)).first()
+        return _to_template(row) if row is not None else None
 
     def list_templates(self, project_id: str, *, kind: str | None = None) -> list[Template]:
         """Return templates of a project, optionally filtered by kind."""

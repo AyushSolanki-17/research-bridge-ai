@@ -1,12 +1,14 @@
 """Safe sandboxed display tokens and headers for agent-made pages."""
 
+import html
 import secrets
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 VIEW_TOKEN_TTL = timedelta(minutes=5)
-DEFAULT_PERSONAL_ARTIFACTS_URL = "http://127.0.0.1:8001"
+_PAGE_TYPES = ("text/html", "image/svg+xml")
+_FRAME_STYLE = "html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,3 +94,20 @@ def content_type_for_display(media_type: str) -> str:
     if base == "text/markdown":
         return "text/plain; charset=utf-8"
     return base or "text/plain; charset=utf-8"
+
+
+def page_for_display(content: bytes, media_type: str) -> tuple[bytes, str]:
+    """Return what to send and its type. A page that can run goes inside an inner frame.
+
+    A sandboxed page may still send itself to another site. Inside an inner frame the outer
+    page's policy refuses that, so nothing the page holds leaves this computer.
+    """
+    shown_as = content_type_for_display(media_type)
+    if shown_as not in _PAGE_TYPES:
+        return content, shown_as
+    inner = html.escape(content.decode("utf-8", errors="replace"))
+    outer = (
+        f'<!doctype html><meta charset="utf-8"><style>{_FRAME_STYLE}</style>'
+        f'<iframe sandbox="allow-scripts" srcdoc="{inner}"></iframe>'
+    )
+    return outer.encode(), "text/html; charset=utf-8"

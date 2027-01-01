@@ -9,6 +9,7 @@ from research_bridge_server.artifacts.decision_records import (
 from research_bridge_server.artifacts.dependencies import build_artifact_service
 from research_bridge_server.artifacts.models import ArtifactKind, ArtifactState
 from research_bridge_server.database.engine import transaction
+from research_bridge_server.files.service import FileService
 from research_bridge_server.files.store import FileStore
 from research_bridge_server.projects.service import ProjectService
 
@@ -37,15 +38,22 @@ def test_duplicate_adr_numbers_are_detected():
     assert dups == {2: ["docs/decisions/0002-second.md", "docs/decisions/0002-clash.md"]}
 
 
+def _research_decision(client, work) -> str:
+    client.patch(work.path, json={"kind": "research"})
+    answer = client.post(
+        f"{work.path}/decisions", json={"text": "Use SQL", "reason": "It is known"}
+    )
+    assert answer.status_code == 201, answer.text
+    return answer.json()["id"]
+
+
 def test_accept_without_write_returns_copy_text_and_replace_links_both(
     work, client, stranger, app, clock, store
 ):
     ticket = work.add("Pick database")
+    research = _research_decision(client, work)
     with transaction(app.state.engine) as db:
-        person = app.state.accounts.person
-        from research_bridge_server.files.service import FileService
-
-        svc = build_artifact_service(db, person, clock.now, FileService(store))
+        svc = build_artifact_service(db, app.state.accounts.person, clock.now, FileService(store))
         rec = svc.create(
             work.id,
             {
@@ -54,7 +62,7 @@ def test_accept_without_write_returns_copy_text_and_replace_links_both(
                 "address": "docs/decisions/0001-postgres.md",
                 "content": "# Use PostgreSQL",
                 "described_paths": ["src/database"],
-                "links": {"tickets": [ticket["id"]], "decisions": ["res-dec-1"]},
+                "links": {"tickets": [ticket["id"]], "decisions": [research]},
             },
             made_by="agent",
             state=ArtifactState.PROPOSED,
@@ -135,3 +143,14 @@ def test_accepted_for_ticket_returns_at_most_five(work, app, clock, store):
             assert rec.state is ArtifactState.ACCEPTED
         found = dr_svc.accepted_for_ticket(work.id, ticket["id"])
         assert len(found) == 5
+
+
+def test_a_record_has_one_replacement_waiting_at_a_time(work, client, store):
+    old = client.post(
+        f"{work.path}/artifacts",
+        json={"name": "old", "kind": "decision_record", "content": "# a"},
+    ).json()
+    replace_it = f"/api/decision-records/{old['id']}/replace"
+    assert client.post(replace_it, json={"name": "new", "content": "# b"}).status_code == 200
+
+    assert client.post(replace_it, json={"name": "other", "content": "# c"}).status_code == 409

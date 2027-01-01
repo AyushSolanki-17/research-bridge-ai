@@ -217,3 +217,15 @@ def test_unfinished_tickets_cannot_move_into_a_finished_sprint(work, client):
 
     assert refused.status_code == 409
     assert client.get(f"/api/tickets/{ticket['id']}").json()["sprint"]["id"] == current["id"]
+
+
+def test_tickets_moved_into_an_active_sprint_get_a_part(work, client):
+    old = work.add_sprint("Old")
+    current = work.add_sprint("Current")
+    ticket = work.add("Carried over", sprint_id=old["id"])
+    client.post(f"/api/sprints/{current['id']}/start")
+
+    client.post(f"/api/sprints/{old['id']}/finish", json={"move_unfinished_to": current["id"]})
+
+    parts = client.get(f"/api/sprints/{current['id']}").json()["parts"]
+    assert [part["ticket_ids"] for part in parts] == [[ticket["id"]]]

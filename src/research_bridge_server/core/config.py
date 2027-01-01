@@ -49,6 +49,10 @@ class Settings:
     """Separate origin for safely rendering agent-made pages."""
 
 
+def _host_of(address: str) -> str:
+    return urlsplit(address).hostname or ""
+
+
 def read_settings(environment: Mapping[str, str]) -> Settings:
     """Check the environment. Raises SettingsInvalid or DatabaseAddressInvalid."""
     raw_mode = environment.get("APP_MODE", "")
@@ -67,10 +71,10 @@ def read_settings(environment: Mapping[str, str]) -> Settings:
         )
     if raw_mode == AppMode.SERVER:
         public_address = _read_public_address(environment.get("PUBLIC_URL", ""))
-        if artifacts_url and artifacts_url.lower() == public_address.origin.lower():
+        if artifacts_url and _host_of(artifacts_url) == _host_of(public_address.origin):
             raise SettingsInvalid(
-                "ARTIFACTS_URL must be a different origin from PUBLIC_URL so agent-made pages "
-                "cannot share the app's cookies or session."
+                "ARTIFACTS_URL must have another host name than PUBLIC_URL, because a browser "
+                "sends cookies to every port of a host."
             )
         return Settings(
             mode=AppMode.SERVER,

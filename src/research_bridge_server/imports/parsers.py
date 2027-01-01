@@ -4,7 +4,9 @@ import csv
 import hashlib
 import io
 import re
+from collections.abc import Iterator
 
+from research_bridge_server.core.exceptions import InvalidInputError
 from research_bridge_server.imports.models import ImportProblem, ImportRow
 
 _TITLE_KEYS = ("title", "ticket", "name")
@@ -51,7 +53,7 @@ def parse_csv_tickets(content: str) -> tuple[list[ImportRow], list[ImportProblem
     problems: list[ImportProblem] = []
     reader = csv.reader(io.StringIO(content))
     headers: list[str] | None = None
-    for line_no, raw_cells in enumerate(reader, start=1):
+    for line_no, raw_cells in enumerate(_readable_records(reader), start=1):
         if not any(cell.strip() for cell in raw_cells):
             continue
         if headers is None:
@@ -72,6 +74,15 @@ def parse_csv_tickets(content: str) -> tuple[list[ImportRow], list[ImportProblem
         elif row is not None:
             rows.append(row)
     return rows, problems
+
+
+def _readable_records(reader: Iterator[list[str]]) -> Iterator[list[str]]:
+    line_no = 0
+    try:
+        for line_no, cells in enumerate(reader, start=1):  # noqa: B007
+            yield cells
+    except csv.Error as error:
+        raise InvalidInputError(f"Line {line_no + 1} cannot be read as CSV: {error}.") from error
 
 
 def _stable_title_key(title: str) -> str:

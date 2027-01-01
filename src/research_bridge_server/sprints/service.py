@@ -186,6 +186,8 @@ class SprintService:
         move_note = f"Moved from {sprint.title} to {dest_label}"
         for ticket_id in moved_ids:
             self._history.record_ticket(project.id, ticket_id, ChangeKind.MOVED, move_note)
+            if target is not None:
+                self.register_ticket_in_sprint(project.id, target, ticket_id)
         finished = replace(sprint, plan_state=SprintPlanState.FINISHED, finished_at=self._now)
         self._sprints.save(finished)
         count = len(moved_ids)

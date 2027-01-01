@@ -1,8 +1,6 @@
-"""Content-addressed file storage under FILES_DIR with size, type and backup support."""
+"""Content-addressed file storage under FILES_DIR with size and type rules."""
 
 import hashlib
-import os
-import tarfile
 from pathlib import Path
 
 from research_bridge_server.files.exceptions import FileTooLarge, UnsupportedFileType
@@ -29,14 +27,6 @@ _MIN_DIGEST_LEN = 4
 _BLOCKED_EXTENSIONS: frozenset[str] = frozenset(
     {".exe", ".dll", ".bat", ".cmd", ".com", ".msi", ".sh", ".ps1", ".dylib", ".so"}
 )
-
-
-def default_files_dir() -> Path:
-    """Return FILES_DIR from the environment, or ~/.research-bridge/files."""
-    raw = os.environ.get("FILES_DIR", "").strip()
-    if raw:
-        return Path(raw).resolve()
-    return Path.home() / ".research-bridge" / "files"
 
 
 def check_file_type(filename: str, content_type: str) -> None:
@@ -83,32 +73,3 @@ class FileStore:
         if len(digest) < _MIN_DIGEST_LEN or not all(ch in "0123456789abcdef" for ch in digest):
             raise ValueError("Invalid SHA-256 digest.")
         return self._root / digest[:2] / digest
-
-
-def backup_files(files_dir: Path, archive_path: Path) -> Path:
-    """Write a tar.gz backup containing all stored files under files_dir."""
-    archive_path.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive_path, "w:gz") as tar:
-        if files_dir.exists():
-            for entry in sorted(files_dir.rglob("*")):
-                if entry.is_file():
-                    tar.add(entry, arcname=str(entry.relative_to(files_dir)))
-    return archive_path
-
-
-def restore_files(archive_path: Path, files_dir: Path) -> None:
-    """Extract a backup archive safely into files_dir."""
-    files_dir.mkdir(parents=True, exist_ok=True)
-    root = files_dir.resolve()
-    with tarfile.open(archive_path, "r:gz") as tar:
-        for member in tar.getmembers():
-            if not member.isfile():
-                continue
-            destination = (root / member.name).resolve()
-            if not destination.is_relative_to(root):
-                raise ValueError(f"Refusing unsafe path in backup archive: {member.name}")
-            extracted = tar.extractfile(member)
-            if extracted is None:
-                continue
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(extracted.read())

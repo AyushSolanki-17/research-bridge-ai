@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import Connection
@@ -37,9 +37,6 @@ class GuidelineNotFound(NotFoundError):
     """There is no such guideline in the person's organization."""
 
 
-_SEEDED_PROJECTS: set[str] = set()
-
-
 class TemplateService:
     """Manages project templates (seeded with 6 defaults) and short guidelines."""
 
@@ -56,28 +53,14 @@ class TemplateService:
         self._repo = TemplateRepository(connection, person.organization_id)
 
     def ensure_defaults(self, project_id: str) -> None:
-        """Seed the six default templates once per project."""
-        if project_id in _SEEDED_PROJECTS:
-            return
-        if self._repo.list_templates(project_id):
-            _SEEDED_PROJECTS.add(project_id)
-            return
-        for name, kind, text, must_have in DEFAULT_TEMPLATES:
-            self._repo.add_template(
-                Template(
-                    id=str(uuid4()),
-                    project_id=project_id,
-                    name=name,
-                    kind=kind,
-                    text=text,
-                    must_have=must_have,
-                    used=0,
-                    lives_in="here",
-                ),
-                created_by=self._person.id,
-                now=self._now,
-            )
-        _SEEDED_PROJECTS.add(project_id)
+        """Add the six default templates the first time a project needs templates."""
+        _seed_defaults(self._repo, project_id, self._person.id, self._now)
+
+    def template_for(self, project_id: str, kind: str) -> Template | None:
+        """Return the template an agent should write this kind of artifact with."""
+        self._projects.find(project_id)
+        self.ensure_defaults(project_id)
+        return self._repo.find_for_kind(project_id, kind)
 
     def list_templates(self, project_id: str, *, kind: str | None = None) -> list[Template]:
         """Return project templates, seeding defaults on first read."""
@@ -95,6 +78,7 @@ class TemplateService:
     def create_template(self, project_id: str, new: CreateTemplateRequest) -> Template:
         """Create a new template."""
         self._projects.lock(project_id)
+        self.ensure_defaults(project_id)
         name = _require_non_empty(new["name"], "Template name")
         kind = _require_valid_kind(new["kind"])
         text = _require_non_empty(new["text"], "Template text")
@@ -104,12 +88,11 @@ class TemplateService:
             name=name,
             kind=kind,
             text=text,
-            must_have=tuple(new.get("must_have", [])),
+            must_have=_headings(new.get("must_have", [])),
             used=0,
             lives_in=new.get("lives_in", "here").strip() or "here",
         )
         self._repo.add_template(item, created_by=self._person.id, now=self._now)
-        _SEEDED_PROJECTS.add(project_id)
         return item
 
     def update_template(self, template_id: str, changes: UpdateTemplateRequest) -> Template:
@@ -133,7 +116,7 @@ class TemplateService:
             kind=kind,
             text=text,
             must_have=(
-                tuple(changes["must_have"]) if "must_have" in changes else current.must_have
+                _headings(changes["must_have"]) if "must_have" in changes else current.must_have
             ),
             lives_in=changes.get("lives_in", current.lives_in).strip() or current.lives_in,
         )
@@ -220,12 +203,33 @@ def check_missing_parts(
 ) -> Sequence[str]:
     """Compare artifact headings against the project's template and bump its use count."""
     repo = TemplateRepository(connection, organization_id)
-    templates = repo.list_templates(project_id, kind=kind.value)
-    if not templates:
+    _seed_defaults(repo, project_id, "system", datetime.now(UTC))
+    template = repo.find_for_kind(project_id, kind.value)
+    if template is None:
         return ()
-    tpl = templates[0]
-    repo.save_template(replace(tpl, used=tpl.used + 1))
-    return missing_headings(content, tpl.must_have)
+    repo.save_template(replace(template, used=template.used + 1))
+    return missing_headings(content, template.must_have)
+
+
+def _seed_defaults(repo: TemplateRepository, project_id: str, by: str, now: datetime) -> None:
+    if not repo.claim_seeding(project_id):
+        return
+    for name, kind, text, must_have in DEFAULT_TEMPLATES:
+        item = Template(
+            id=str(uuid4()),
+            project_id=project_id,
+            name=name,
+            kind=kind,
+            text=text,
+            must_have=must_have,
+            used=0,
+            lives_in="here",
+        )
+        repo.add_template(item, created_by=by, now=now)
+
+
+def _headings(wanted: Sequence[str]) -> tuple[str, ...]:
+    return tuple(heading.strip() for heading in wanted if heading.strip())
 
 
 def _require_non_empty(value: str, label: str) -> str:

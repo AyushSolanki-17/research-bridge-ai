@@ -131,3 +131,11 @@ def test_idless_rows_escaped_pipe_title_limit_and_github_epic_import(work, clien
     assert client.post(f"/api/imports/{gp['id']}/confirm", json={}).json()["created"] == 1
     epics = client.get(f"{work.path}/epics").json()
     assert any(e["title"] == "Phase 1" for e in epics)
+
+
+def test_a_csv_field_that_is_too_large_is_a_clear_refusal(work, client):
+    content = "ID,Title,Description\nA,one," + "x" * 200_000 + "\n"
+
+    answer = client.post(f"{work.path}/imports/preview", json={"format": "csv", "content": content})
+
+    assert answer.status_code == 422

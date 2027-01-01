@@ -36,6 +36,18 @@ templates_table = Table(
     Index("templates_by_project", "organization_id", "project_id"),
 )
 
+template_seeds_table = Table(
+    "template_seeds",
+    metadata,
+    Column("organization_id", Text, primary_key=True),
+    Column("project_id", Text, primary_key=True),
+    ForeignKeyConstraint(
+        ["organization_id", "project_id"],
+        ["projects.organization_id", "projects.id"],
+        name="template_seeds_organization_id_project_id_fkey",
+    ),
+)
+
 guidelines_table = Table(
     "guidelines",
     metadata,

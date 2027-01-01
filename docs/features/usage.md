@@ -12,7 +12,9 @@ Records optional minutes, input/output tokens and cost for each ticket and summa
 
 - All numbers are optional; missing values remain `None` and are never treated as zero.
 - When any report is missing a number or has unknown billing, `is_complete` is `false` and `label` is `"at least"`.
-- Costs are summed separately per currency (`costs_by_currency`).
+- Costs are summed separately per currency (`costs_by_currency`). A currency is a code of three letters.
+- A date in `to` includes that whole day (UTC).
+- An agent sends `usage` with `report_result`. An unknown key or a value of the wrong type is refused, never dropped.
 - Subscription usage (`billing_kind="subscription"`) is kept separate from `own_key` cost and is never converted into money.
 
 ## Checks

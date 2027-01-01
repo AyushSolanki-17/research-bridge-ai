@@ -15,12 +15,11 @@ def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
         """Return the template for an artifact kind in this project."""
         with open_call() as call:
             _require_project(call, project_id)
-            items = build_template_service(
+            item = build_template_service(
                 call.connection, call.caller.person, call.now
-            ).list_templates(project_id, kind=kind)
-            if not items:
+            ).template_for(project_id, kind)
+            if item is None:
                 return None
-            item = items[0]
             return {
                 "id": item.id,
                 "name": item.name,

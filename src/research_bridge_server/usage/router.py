@@ -1,6 +1,6 @@
 """Web routes for time, tokens and cost reporting."""
 
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
@@ -43,9 +43,11 @@ def project_usage(
     usage: Usage,
     by: str = "ticket",
     start: Annotated[datetime | None, Query(alias="from")] = None,
-    end: Annotated[datetime | None, Query(alias="to")] = None,
+    end: Annotated[date | datetime | None, Query(alias="to")] = None,
 ) -> ProjectUsageResponse:
     """Return usage summary grouped by ticket, agent or model."""
+    if end is not None and not isinstance(end, datetime):
+        end = datetime.combine(end, time.max, tzinfo=UTC)
     summary, groups = usage.for_project(project_id, by=by, start=start, end=end)
     return ProjectUsageResponse(
         project_id=project_id,

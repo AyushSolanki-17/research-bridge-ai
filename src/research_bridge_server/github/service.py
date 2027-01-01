@@ -233,7 +233,7 @@ class GitHubService:
             checks_state=snap.checks_state,
             checks_detail=snap.checks_detail,
             head_sha=snap.head_sha,
-            commits=snap.commits,
+            commits=snap.commits or pr.commits,
             last_error=None,
             checked_at=self._now,
         )

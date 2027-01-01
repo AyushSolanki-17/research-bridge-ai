@@ -36,6 +36,29 @@ class ReportedUsage:
         )
 
 
+_NUMBERS = ("minutes", "cost_amount")
+_WHOLE_NUMBERS = ("tokens_in", "tokens_out")
+_TEXTS = ("cost_currency", "billing_kind")
+
+
+def parse_reported_usage(raw: dict[str, object]) -> ReportedUsage:
+    """Read what an agent sent. Anything that would be lost is refused, never dropped."""
+    unknown = sorted(set(raw) - {*_NUMBERS, *_WHOLE_NUMBERS, *_TEXTS})
+    if unknown:
+        raise InvalidInputError(f"Unknown usage field(s): {', '.join(unknown)}.")
+    sent = {key: value for key, value in raw.items() if value is not None}
+    for keys, wanted, label in (
+        (_NUMBERS, (int, float), "a number"),
+        (_WHOLE_NUMBERS, (int,), "a whole number"),
+        (_TEXTS, (str,), "text"),
+    ):
+        for key in keys:
+            value = sent.get(key)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, wanted)):
+                raise InvalidInputError(f"usage.{key} must be {label}.")
+    return ReportedUsage(**sent)  # type: ignore[arg-type]
+
+
 def save_reported_usage(
     call: ToolCall, task_id: str, attempt_id: str, usage: ReportedUsage
 ) -> None:

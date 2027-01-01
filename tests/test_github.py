@@ -296,3 +296,38 @@ def test_a_failed_check_on_a_later_page_is_not_reported_as_passed():
     snapshot = HttpGitHubClient(transport=transport).fetch_pull_request("o", "n", 1, None)
 
     assert snapshot.checks_state is ChecksState.FAILED
+
+
+def test_a_failed_status_on_a_later_page_is_not_reported_as_passed():
+    passed = {"context": "ok", "state": "success"}
+    failed = {"context": "bad", "state": "failure"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/status"):
+            page = int(request.url.params.get("page", "1"))
+            entries = [passed] * 100 if page == 1 else [failed]
+            return httpx.Response(200, json={"total_count": 101, "statuses": entries})
+        if request.url.path.endswith("/check-runs"):
+            return httpx.Response(200, json={"total_count": 0, "check_runs": []})
+        if request.url.path.endswith("/commits"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"state": "open", "head": {"sha": "abc", "ref": "b"}})
+
+    client = HttpGitHubClient(transport=httpx.MockTransport(answer))
+
+    assert client.fetch_pull_request("o", "n", 1, None).checks_state is ChecksState.FAILED
+
+
+def test_known_commits_are_kept_when_github_cannot_list_them(work, client, fake_gh, clock):
+    client.post(f"{work.path}/repositories", json={"address": "o/n"})
+    ticket = work.add("t")
+    fake_gh.snapshots[("o", "n", 1)] = _snap()
+    link = client.post(
+        f"/api/tickets/{ticket['id']}/pull-requests",
+        json={"url": "https://github.com/o/n/pull/1"},
+    ).json()
+    fake_gh.snapshots[("o", "n", 1)] = _snap(commits=())
+
+    refreshed = client.post(f"/api/pull-requests/{link['id']}/refresh").json()
+
+    assert refreshed["commits"] == ["abc123"]

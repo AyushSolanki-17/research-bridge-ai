@@ -33,6 +33,16 @@ def upgrade() -> None:
     )
     op.create_index("templates_by_project", "templates", ["organization_id", "project_id"])
     op.create_table(
+        "template_seeds",
+        sa.Column("organization_id", sa.Text, primary_key=True),
+        sa.Column("project_id", sa.Text, primary_key=True),
+        sa.ForeignKeyConstraint(
+            ["organization_id", "project_id"],
+            ["projects.organization_id", "projects.id"],
+            name="template_seeds_organization_id_project_id_fkey",
+        ),
+    )
+    op.create_table(
         "guidelines",
         sa.Column("id", sa.Text, primary_key=True),
         sa.Column("organization_id", sa.Text, nullable=False),
