@@ -5,6 +5,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 MAX_GUIDELINE_WORDS = 300
+ALLOWED_TEMPLATE_KINDS: frozenset[str] = frozenset(
+    {
+        "decision_record",
+        "spec",
+        "handover",
+        "report",
+        "bug_report",
+        "review_notes",
+        "diagram",
+        "guide",
+        "other",
+    }
+)
 _HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 
 

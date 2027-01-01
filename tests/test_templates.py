@@ -86,3 +86,35 @@ def test_template_and_guideline_crud_and_org_isolation(work, client, stranger):
     assert stranger.get(f"/api/guidelines/{g['id']}").status_code == 404
     assert client.patch(f"/api/guidelines/{g['id']}", json={"name": "Tiny PRs"}).status_code == 200
     assert client.delete(f"/api/guidelines/{g['id']}").status_code == 204
+
+
+def test_overlong_guideline_and_invalid_template_refused_and_delete_all_stays_empty(
+    work, client, store
+):
+    assert (
+        client.post(
+            f"{work.path}/guidelines",
+            json={"name": "Too long", "text": "word " * 305},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"{work.path}/templates",
+            json={"name": "", "kind": "nonsense", "text": ""},
+        ).status_code
+        == 422
+    )
+    defaults = client.get(f"{work.path}/templates").json()
+    assert len(defaults) == 6
+    # Saving an artifact bumps `used` on the matching template.
+    spec = next(t for t in defaults if t["kind"] == "spec")
+    client.post(
+        f"{work.path}/artifacts",
+        json={"name": "My spec", "kind": "spec", "content": "# Title\n\n## Goal\n"},
+    )
+    assert client.get(f"/api/templates/{spec['id']}").json()["used"] == 1
+
+    for tpl in defaults:
+        assert client.delete(f"/api/templates/{tpl['id']}").status_code == 204
+    assert client.get(f"{work.path}/templates").json() == []

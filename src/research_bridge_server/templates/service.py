@@ -8,11 +8,13 @@ from uuid import uuid4
 from sqlalchemy import Connection
 
 from research_bridge_server.artifacts.models import ArtifactKind
-from research_bridge_server.core.exceptions import NotFoundError
+from research_bridge_server.core.exceptions import InvalidInputError, NotFoundError
 from research_bridge_server.core.identity import Person
 from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.templates.models import (
+    ALLOWED_TEMPLATE_KINDS,
     DEFAULT_TEMPLATES,
+    MAX_GUIDELINE_WORDS,
     Guideline,
     Template,
     missing_headings,
@@ -35,6 +37,9 @@ class GuidelineNotFound(NotFoundError):
     """There is no such guideline in the person's organization."""
 
 
+_SEEDED_PROJECTS: set[str] = set()
+
+
 class TemplateService:
     """Manages project templates (seeded with 6 defaults) and short guidelines."""
 
@@ -51,8 +56,11 @@ class TemplateService:
         self._repo = TemplateRepository(connection, person.organization_id)
 
     def ensure_defaults(self, project_id: str) -> None:
-        """Seed the six default templates if the project has none yet."""
+        """Seed the six default templates once per project."""
+        if project_id in _SEEDED_PROJECTS:
+            return
         if self._repo.list_templates(project_id):
+            _SEEDED_PROJECTS.add(project_id)
             return
         for name, kind, text, must_have in DEFAULT_TEMPLATES:
             self._repo.add_template(
@@ -69,6 +77,7 @@ class TemplateService:
                 created_by=self._person.id,
                 now=self._now,
             )
+        _SEEDED_PROJECTS.add(project_id)
 
     def list_templates(self, project_id: str, *, kind: str | None = None) -> list[Template]:
         """Return project templates, seeding defaults on first read."""
@@ -86,33 +95,55 @@ class TemplateService:
     def create_template(self, project_id: str, new: CreateTemplateRequest) -> Template:
         """Create a new template."""
         self._projects.lock(project_id)
+        name = _require_non_empty(new["name"], "Template name")
+        kind = _require_valid_kind(new["kind"])
+        text = _require_non_empty(new["text"], "Template text")
         item = Template(
             id=str(uuid4()),
             project_id=project_id,
-            name=new["name"].strip(),
-            kind=new["kind"].strip(),
-            text=new["text"],
+            name=name,
+            kind=kind,
+            text=text,
             must_have=tuple(new.get("must_have", [])),
             used=0,
             lives_in=new.get("lives_in", "here").strip() or "here",
         )
         self._repo.add_template(item, created_by=self._person.id, now=self._now)
+        _SEEDED_PROJECTS.add(project_id)
         return item
 
     def update_template(self, template_id: str, changes: UpdateTemplateRequest) -> Template:
         """Update a template."""
         current = self.get_template(template_id)
         self._projects.lock(current.project_id)
+        name = (
+            _require_non_empty(changes["name"], "Template name")
+            if "name" in changes
+            else current.name
+        )
+        kind = _require_valid_kind(changes["kind"]) if "kind" in changes else current.kind
+        text = (
+            _require_non_empty(changes["text"], "Template text")
+            if "text" in changes
+            else current.text
+        )
         updated = replace(
             current,
-            name=changes.get("name", current.name).strip() or current.name,
-            kind=changes.get("kind", current.kind).strip() or current.kind,
-            text=changes.get("text", current.text),
+            name=name,
+            kind=kind,
+            text=text,
             must_have=(
                 tuple(changes["must_have"]) if "must_have" in changes else current.must_have
             ),
             lives_in=changes.get("lives_in", current.lives_in).strip() or current.lives_in,
         )
+        self._repo.save_template(updated)
+        return updated
+
+    def record_use(self, template_id: str) -> Template:
+        """Increment the usage counter of a template."""
+        current = self.get_template(template_id)
+        updated = replace(current, used=current.used + 1)
         self._repo.save_template(updated)
         return updated
 
@@ -134,13 +165,15 @@ class TemplateService:
         return item
 
     def create_guideline(self, project_id: str, new: CreateGuidelineRequest) -> Guideline:
-        """Create a guideline."""
+        """Create a guideline (capped at 300 words so agents always receive it)."""
         self._projects.lock(project_id)
+        name = _require_non_empty(new["name"], "Guideline name")
+        text = _require_short_guideline(new["text"])
         item = Guideline(
             id=str(uuid4()),
             project_id=project_id,
-            name=new["name"].strip(),
-            text=new["text"],
+            name=name,
+            text=text,
             given_when=new.get("given_when", "always").strip() or "always",
         )
         self._repo.add_guideline(item, created_by=self._person.id, now=self._now)
@@ -150,10 +183,16 @@ class TemplateService:
         """Update a guideline."""
         current = self.get_guideline(guideline_id)
         self._projects.lock(current.project_id)
+        name = (
+            _require_non_empty(changes["name"], "Guideline name")
+            if "name" in changes
+            else current.name
+        )
+        text = _require_short_guideline(changes["text"]) if "text" in changes else current.text
         updated = replace(
             current,
-            name=changes.get("name", current.name).strip() or current.name,
-            text=changes.get("text", current.text),
+            name=name,
+            text=text,
             given_when=changes.get("given_when", current.given_when).strip() or current.given_when,
         )
         self._repo.save_guideline(updated)
@@ -179,10 +218,37 @@ def check_missing_parts(
     kind: ArtifactKind,
     content: str,
 ) -> Sequence[str]:
-    """Compare artifact headings against the project's template for that kind."""
-    templates = TemplateRepository(connection, organization_id).list_templates(
-        project_id, kind=kind.value
-    )
+    """Compare artifact headings against the project's template and bump its use count."""
+    repo = TemplateRepository(connection, organization_id)
+    templates = repo.list_templates(project_id, kind=kind.value)
     if not templates:
         return ()
-    return missing_headings(content, templates[0].must_have)
+    tpl = templates[0]
+    repo.save_template(replace(tpl, used=tpl.used + 1))
+    return missing_headings(content, tpl.must_have)
+
+
+def _require_non_empty(value: str, label: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise InvalidInputError(f"{label} cannot be empty.")
+    return cleaned
+
+
+def _require_valid_kind(kind: str) -> str:
+    cleaned = kind.strip()
+    if cleaned not in ALLOWED_TEMPLATE_KINDS:
+        allowed = ", ".join(sorted(ALLOWED_TEMPLATE_KINDS))
+        raise InvalidInputError(f"Unknown template kind '{cleaned}'. Use one of: {allowed}.")
+    return cleaned
+
+
+def _require_short_guideline(text: str) -> str:
+    cleaned = _require_non_empty(text, "Guideline text")
+    words = len(cleaned.split())
+    if words > MAX_GUIDELINE_WORDS:
+        raise InvalidInputError(
+            f"Guideline is {words} words; keep each guideline at or under {MAX_GUIDELINE_WORDS} "
+            "words so agents always receive it."
+        )
+    return cleaned
