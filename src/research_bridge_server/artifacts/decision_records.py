@@ -190,7 +190,7 @@ def read_accepted_decision_records(
     ticket_id: str,
     changed_files: set[str],
 ) -> list[dict[str, object]]:
-    """Return up to 5 accepted decision records for a ticket briefing."""
+    """Return up to 5 accepted decision records with their content for a task briefing."""
     from datetime import UTC
 
     from research_bridge_server.artifacts.dependencies import build_artifact_service
@@ -202,7 +202,22 @@ def read_accepted_decision_records(
         connection, person, now, ProjectService(connection, person, now), artifacts
     )
     items = dr.accepted_for_ticket(project_id, ticket_id, changed_files)
-    return [
-        {"id": item.id, "name": item.name, "address": item.address, "version": item.version}
-        for item in items
-    ]
+    entries: list[dict[str, object]] = []
+    for item in items:
+        content = ""
+        if item.version > 0:
+            try:
+                _, data = artifacts.get_content(item.id, item.version)
+                content = data.decode("utf-8", errors="replace")
+            except ArtifactNotFound:
+                content = ""
+        entries.append(
+            {
+                "id": item.id,
+                "name": item.name,
+                "address": item.address,
+                "version": item.version,
+                "content": content,
+            }
+        )
+    return entries

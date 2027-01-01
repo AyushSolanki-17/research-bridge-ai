@@ -64,6 +64,23 @@ def list_decision_records(project_id: str, records: DecisionRecords) -> list[Art
     return [ArtifactResponse.of(item) for item in records.list_for_project(project_id)]
 
 
+@router.post("/projects/{project_id}/decision-records/sync")
+def sync_decision_records(
+    project_id: str,
+    records: DecisionRecords,
+    artifacts: Artifacts,
+) -> dict[str, object]:
+    """Check existing decision records in the project for duplicate MADR numbers."""
+    items = records.list_for_project(project_id)
+    from research_bridge_server.artifacts.decision_records import detect_duplicate_adr_numbers
+
+    dups = detect_duplicate_adr_numbers([item.address for item in items if item.address])
+    return {
+        "count": len(items),
+        "duplicate_numbers": {str(num): paths for num, paths in dups.items()},
+    }
+
+
 @router.post("/decision-records/{record_id}/accept")
 def accept_decision_record(
     record_id: str, body: AcceptDecisionRecordRequest, records: DecisionRecords

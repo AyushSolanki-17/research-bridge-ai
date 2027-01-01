@@ -144,6 +144,26 @@ def test_accepted_for_ticket_returns_at_most_five(work, app, clock, store):
         found = dr_svc.accepted_for_ticket(work.id, ticket["id"])
         assert len(found) == 5
 
+        import os
+
+        from research_bridge_server.artifacts.decision_records import (
+            read_accepted_decision_records,
+        )
+
+        old = os.environ.get("FILES_DIR")
+        os.environ["FILES_DIR"] = str(store.root)
+        try:
+            briefing = read_accepted_decision_records(
+                db, person.organization_id, work.id, ticket["id"], set()
+            )
+        finally:
+            if old is None:
+                os.environ.pop("FILES_DIR", None)
+            else:
+                os.environ["FILES_DIR"] = old
+        assert len(briefing) == 5
+        assert briefing[0]["content"].startswith("# ADR ")
+
 
 def test_a_record_has_one_replacement_waiting_at_a_time(work, client, store):
     old = client.post(
