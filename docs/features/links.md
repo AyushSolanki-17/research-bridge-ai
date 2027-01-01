@@ -23,6 +23,7 @@ The server keeps links in [traceability/](../../src/research_bridge_server/trace
 
 - Every link belongs to one organization and one project. Another organization gets `404`.
 - Only pairs in `ALLOWED_PAIRS` may be linked; other pairs return `409`.
+- An experiment can be linked to a claim that was written from it.
 - Both ends must belong to the same project; cross-project links return `409`.
 - A link is stored once and returned from both sides (`direction: "out"` or `"in"`).
 - A field that names another record counts as a link, without being stored in the links table: the research question of a hypothesis, decision, paper or claim, the hypothesis of an experiment, the paper behind a proof, and the claims in a section. It has `link_id: null` and is removed by changing that field. A stored link between the same two records is shown instead of it.

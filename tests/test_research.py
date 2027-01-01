@@ -300,3 +300,40 @@ def test_another_organization_sees_and_changes_nothing(client, stranger, project
         ).status_code
         == 404
     )
+
+
+def answer_with(client, question, behind):
+    return client.patch(
+        f"/api/questions/{question['id']}",
+        json={"state": "answered", "answer": "Yes.", "answer_behind": behind, "version": 1},
+    )
+
+
+def test_an_answer_keeps_the_experiments_behind_it(client, project):
+    question = create_question(client, project)
+    experiment = client.post(
+        f"/api/projects/{project['id']}/experiments", json={"title": "Bench"}
+    ).json()
+
+    answered = answer_with(client, question, [experiment["id"]])
+
+    assert answered.status_code == 200
+    shown = client.get(f"/api/questions/{question['id']}").json()
+    assert shown["answer_behind"] == [experiment["id"]]
+
+
+def test_an_answer_refuses_records_that_are_not_in_the_project(client, project):
+    question = create_question(client, project)
+    other = client.post(
+        "/api/projects",
+        json={"name": "Other", "short_name": "OTH", "goal": "g", "kind": "research"},
+    ).json()
+    elsewhere = client.post(
+        f"/api/projects/{other['id']}/experiments", json={"title": "Elsewhere"}
+    ).json()
+
+    for behind in (["nope"], [elsewhere["id"]]):
+        assert answer_with(client, question, behind).status_code == 404
+    for behind in ([""], ["x" * 10_000], ["nope"] * 101):
+        assert answer_with(client, question, behind).status_code == 422
+    assert client.get(f"/api/questions/{question['id']}").json()["state"] == "open"

@@ -192,6 +192,19 @@ class LinkService:
             for row in self._store.tickets_without_reason(project_id)
         ]
 
+    def require_in_project(
+        self, project_id: str, kinds: Collection[RecordKind], record_ids: Collection[str]
+    ) -> None:
+        """Raise LinkedRecordNotFound unless each ID is a record of these kinds in the project."""
+        found = {
+            record_id
+            for kind in kinds
+            for record_id, summary in self._records.summaries(kind, record_ids).items()
+            if summary.project_id == project_id
+        }
+        if not set(record_ids) <= found:
+            raise LinkedRecordNotFound("There is no such record in this project.")
+
     def _summaries(self, nodes: Iterable[Node]) -> dict[Node, RecordSummary]:
         ids: dict[RecordKind, set[str]] = defaultdict(set)
         for kind, record_id in nodes:

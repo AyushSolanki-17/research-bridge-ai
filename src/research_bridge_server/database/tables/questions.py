@@ -9,7 +9,9 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 from research_bridge_server.database.tables.metadata import metadata
 
@@ -26,6 +28,7 @@ questions_table = Table(
     Column("expected_output", Text, nullable=False),
     Column("assumptions", Text, nullable=False),
     Column("answer", Text),
+    Column("answer_behind", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("dropped_because", Text),
     Column("version", Integer, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),

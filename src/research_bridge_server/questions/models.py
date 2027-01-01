@@ -29,6 +29,7 @@ class Question:
     answer: str | None
     dropped_because: str | None
     version: int
+    answer_behind: tuple[str, ...] = ()
 
     def check_state(self) -> None:
         """Ensure an answered research question has an answer and a dropped one has a reason."""
