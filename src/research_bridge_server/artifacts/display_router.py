@@ -6,7 +6,6 @@ from fastapi import APIRouter, Request, Response
 
 from research_bridge_server.artifacts.dependencies import Artifacts, get_file_service
 from research_bridge_server.artifacts.display import (
-    DEFAULT_PERSONAL_ARTIFACTS_URL,
     VIEW_TOKEN_TTL,
     ViewTokenStore,
     content_type_for_display,
@@ -52,7 +51,7 @@ def create_view_address(
                 "Only download is available so untrusted pages cannot share the app origin."
             ),
         }
-    base = artifacts_url or DEFAULT_PERSONAL_ARTIFACTS_URL
+    base = artifacts_url or str(request.base_url).rstrip("/")
     grant = get_view_store(request).issue(
         person.organization_id, artifact_id, number, person.id, now
     )
@@ -81,7 +80,9 @@ def serve_view_token(token: str, request: Request) -> Response:
     if data is None:
         return Response(content="Artifact content missing.", status_code=404)
     public = getattr(request.app.state, "public_address", None)
-    app_origin = str(public.origin) if public is not None else "'self' http://127.0.0.1:8000"
+    app_origin = (
+        str(public.origin) if public is not None else "'self' http://127.0.0.1:* http://localhost:*"
+    )
     headers = safe_display_headers(app_origin)
     return Response(
         content=data,

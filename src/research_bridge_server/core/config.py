@@ -66,11 +66,17 @@ def read_settings(environment: Mapping[str, str]) -> Settings:
             artifacts_url=artifacts_url,
         )
     if raw_mode == AppMode.SERVER:
+        public_address = _read_public_address(environment.get("PUBLIC_URL", ""))
+        if artifacts_url and artifacts_url.lower() == public_address.origin.lower():
+            raise SettingsInvalid(
+                "ARTIFACTS_URL must be a different origin from PUBLIC_URL so agent-made pages "
+                "cannot share the app's cookies or session."
+            )
         return Settings(
             mode=AppMode.SERVER,
             database=parse_address(environment.get("DATABASE_URL", "")),
             web_folder=_read_web_folder(environment.get("WEB_DIR", "")),
-            public_address=_read_public_address(environment.get("PUBLIC_URL", "")),
+            public_address=public_address,
             artifacts_url=artifacts_url,
         )
     raise SettingsInvalid(

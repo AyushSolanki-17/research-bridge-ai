@@ -110,3 +110,59 @@ def test_another_organization_cannot_create_view_link(work, client, stranger, st
         json={"name": "Private", "kind": "report", "content": "secret"},
     ).json()
     assert stranger.post(f"/api/artifacts/{art['id']}/versions/1/view").status_code == 404
+
+
+def test_server_mode_refuses_artifacts_url_equal_to_public_url():
+    from research_bridge_server.core.config import SettingsInvalid, read_settings
+
+    with pytest.raises(SettingsInvalid):
+        read_settings(
+            {
+                "APP_MODE": "server",
+                "DATABASE_URL": "postgresql://u:p@127.0.0.1:5433/db",
+                "PUBLIC_URL": "https://lab.example.org",
+                "ARTIFACTS_URL": "https://lab.example.org",
+            }
+        )
+
+
+def test_server_mode_allows_view_on_artifacts_host(product_database, tmp_path):
+    from conftest import PeopleOfTheTest
+    from fastapi.testclient import TestClient
+
+    from research_bridge_server.app import create_app
+
+    server_app = create_app(
+        {
+            "APP_MODE": "server",
+            "DATABASE_URL": product_database.render_as_string(hide_password=False),
+            "PUBLIC_URL": "https://lab.example.org",
+            "ARTIFACTS_URL": "https://artifacts.example.org",
+        },
+        accounts=PeopleOfTheTest(),
+    )
+    server_app.state.file_store = FileStore(tmp_path / "srv_files")
+    app_client = TestClient(server_app, base_url="https://lab.example.org")
+    proj = app_client.post(
+        "/api/projects",
+        json={"name": "P", "short_name": "SRV", "goal": "g", "kind": "engineering"},
+    ).json()
+    art = app_client.post(
+        f"/api/projects/{proj['id']}/artifacts",
+        json={
+            "name": "Page",
+            "kind": "report",
+            "content_type": "text/html",
+            "content": "<p>ok</p>",
+        },
+    ).json()
+    view = app_client.post(f"/api/artifacts/{art['id']}/versions/1/view").json()
+    token = view["address"].rsplit("/", 1)[-1]
+
+    art_client = TestClient(server_app, base_url="https://artifacts.example.org")
+    resp = art_client.get(f"/view/{token}")
+    assert resp.status_code == 200
+    assert resp.text == "<p>ok</p>"
+    assert "frame-ancestors https://lab.example.org" in resp.headers["content-security-policy"]
+    # Non-/view paths remain blocked on the artifacts host.
+    assert art_client.get("/api/projects").status_code == 403

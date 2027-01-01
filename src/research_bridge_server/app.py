@@ -41,7 +41,9 @@ def create_app(
     app.state.accounts = accounts or _default_accounts(settings)
     app.state.clock = system_time
     connect_areas(app)
-    app.add_middleware(RequestGate, public_address=settings.public_address)
+    app.add_middleware(
+        RequestGate, public_address=settings.public_address, artifacts_url=settings.artifacts_url
+    )
     add_error_answers(app)
     mount_mcp(app, settings.mode, AGENT_TOOLS)
     add_routes(app)
