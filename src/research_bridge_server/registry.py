@@ -24,6 +24,7 @@ from research_bridge_server.core.identity import current_person
 from research_bridge_server.decisions.router import router as decisions
 from research_bridge_server.epics.router import router as epics
 from research_bridge_server.experiments.router import router as experiments
+from research_bridge_server.github.router import router as github
 from research_bridge_server.hypotheses.router import router as hypotheses
 from research_bridge_server.invitations.router import router as invitations
 from research_bridge_server.invitations.service import cancel_links_of
@@ -37,6 +38,7 @@ from research_bridge_server.questions.router import router as questions
 from research_bridge_server.run_ingestion.import_router import router as run_imports
 from research_bridge_server.run_ingestion.router import router as run_receive
 from research_bridge_server.run_scoring.router import router as run_answers
+from research_bridge_server.runs.commit_lookup import runs_for_commit
 from research_bridge_server.runs.provider import DatabaseResultProvider
 from research_bridge_server.runs.router import router as runs
 from research_bridge_server.script_keys.router import router as script_keys
@@ -78,6 +80,7 @@ SIGNED_IN_ROUTERS: tuple[APIRouter, ...] = (
     agent_connections,
     agent_tasks,
     suggestions,
+    github,
 )
 
 AGENT_TOOLS = (register_task_tools, register_research_tools)
@@ -103,3 +106,4 @@ def connect_areas(app: FastAPI) -> None:
     app.state.sprint_progress = TicketSprintProgress
     app.state.sprint_finish_guards = (refuse_finish_with_open_work,)
     app.state.timeline_sources = (paper_deadlines,)
+    app.state.runs_by_commit = runs_for_commit
