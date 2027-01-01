@@ -12,6 +12,8 @@ People and agents store reports, specs, diagrams, guides and links in one place 
 | `POST /api/artifacts/{id}/versions/{number}/view` | Return a 5-minute sandboxed view address (or download-only in server mode without `ARTIFACTS_URL`) |
 | `GET /view/{token}` | Serve one version under strict sandbox CSP headers with no app cookies |
 
+Known problem: a page that runs scripts can still open a WebRTC connection, which no policy in current Chrome blocks. It can send what is on the page, and it can read nothing of yours.
+
 A HTML or SVG page is put inside a second sandboxed frame, so it cannot send itself to another site. In server mode `ARTIFACTS_URL` must have another host name than `PUBLIC_URL`. In personal mode the page is served from the app's own address and the sandbox keeps it apart. A screen that frames a view address must not allow other sites in its own `frame-src`.
 
 ## How it works

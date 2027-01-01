@@ -13,6 +13,8 @@ from research_bridge_server.core.identity import Person
 from research_bridge_server.epics.service import EpicService
 from research_bridge_server.github.service import GitHubService
 from research_bridge_server.imports.models import (
+    NO_CHECKS_FROM_GITHUB,
+    PLACEHOLDER_CHECKS,
     ImportPreview,
     ImportProblem,
     ImportRow,
@@ -25,6 +27,7 @@ from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.sprints.service import SprintService
 from research_bridge_server.tickets.editor import TicketInProject
 from research_bridge_server.tickets.models import Side
+from research_bridge_server.tickets.schemas import UpdateTicketRequest
 from research_bridge_server.tickets.service import TicketFilter, TicketService
 
 _MAX_TITLE_LENGTH = 200
@@ -149,7 +152,7 @@ class ImportService:
                     title=issue.title,
                     description=issue.body,
                     side="engineering",
-                    checks=("Imported from GitHub issue",),
+                    checks=(NO_CHECKS_FROM_GITHUB,),
                     milestone=issue.milestone,
                     line=idx,
                 )
@@ -213,15 +216,14 @@ class ImportService:
                 continue
             ticket_id, _ = known[row.source_key]
             current = self._tickets.find(ticket_id).ticket
-            self._tickets.change(
-                ticket_id,
-                {
-                    "version": current.version,
-                    "title": row.title,
-                    "description": row.description,
-                    "checks": list(row.checks),
-                },
-            )
+            changes: UpdateTicketRequest = {
+                "version": current.version,
+                "title": row.title,
+                "description": row.description,
+            }
+            if row.checks not in PLACEHOLDER_CHECKS:
+                changes["checks"] = list(row.checks)
+            self._tickets.change(ticket_id, changes)
             self._repo.record_source(
                 str(uuid4()),
                 preview.project_id,

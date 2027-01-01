@@ -7,7 +7,7 @@ import re
 from collections.abc import Iterator
 
 from research_bridge_server.core.exceptions import InvalidInputError
-from research_bridge_server.imports.models import ImportProblem, ImportRow
+from research_bridge_server.imports.models import NO_CHECKS_IN_FILE, ImportProblem, ImportRow
 
 _TITLE_KEYS = ("title", "ticket", "name")
 _ID_KEYS = ("id", "key", "number")
@@ -107,7 +107,7 @@ def _to_import_row(
     raw_side = mapping.get("side", "engineering").strip().lower()
     side = raw_side if raw_side in {"engineering", "research", "shared"} else "engineering"
     raw_checks = mapping.get("checks", "") or mapping.get("done when", "")
-    checks = tuple(c.strip() for c in raw_checks.split(";") if c.strip()) or ("Imported check",)
+    checks = tuple(c.strip() for c in raw_checks.split(";") if c.strip()) or (NO_CHECKS_IN_FILE,)
     milestone = mapping.get("milestone", "").strip() or None
     return (
         ImportRow(

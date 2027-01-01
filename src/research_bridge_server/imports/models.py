@@ -14,6 +14,11 @@ class MilestoneMode(StrEnum):
     EPIC = "epic"
 
 
+NO_CHECKS_IN_FILE = "Imported check"
+NO_CHECKS_FROM_GITHUB = "Imported from GitHub issue"
+PLACEHOLDER_CHECKS = ((NO_CHECKS_IN_FILE,), (NO_CHECKS_FROM_GITHUB,))
+
+
 @dataclass(frozen=True, slots=True)
 class ImportRow:
     """One parsed ticket candidate from Markdown, CSV or GitHub."""

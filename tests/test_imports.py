@@ -1,6 +1,8 @@
 import pytest
 from work import Work
 
+from research_bridge_server.github.models import RepoAccess, permissions_for
+
 
 @pytest.fixture
 def work(client) -> Work:
@@ -139,3 +141,24 @@ def test_a_csv_field_that_is_too_large_is_a_clear_refusal(work, client):
     answer = client.post(f"{work.path}/imports/preview", json={"format": "csv", "content": content})
 
     assert answer.status_code == 422
+
+
+def test_overwriting_keeps_the_checks_a_person_wrote_when_the_source_has_none(work, client):
+    def preview(title):
+        body = {"format": "csv", "content": f"ID,Title\nA,{title}\n"}
+        return client.post(f"{work.path}/imports/preview", json=body).json()
+
+    client.post(f"/api/imports/{preview('one')['id']}/confirm", json={})
+    ticket = client.get(f"{work.path}/tickets").json()[0]
+    work.change(ticket, checks=["A person wrote this"])
+    again = preview("one renamed")
+
+    client.post(f"/api/imports/{again['id']}/confirm", json={"overwrite_changed": True})
+
+    shown = work.show(ticket)
+    assert shown["title"] == "one renamed"
+    assert "A person wrote this" in str(shown["checks"])
+
+
+def test_the_suggested_token_can_read_issues():
+    assert "issues:read" in permissions_for(RepoAccess.READ)
