@@ -39,11 +39,14 @@ def test_view_token_serves_strict_sandbox_headers_and_expires_after_5_minutes(
     assert viewed.status_code == 200
     assert 'srcdoc="&lt;script&gt;fetch(' in viewed.text
     csp = viewed.headers["content-security-policy"]
-    assert "sandbox allow-scripts" in csp
+    assert "sandbox;" in csp
+    assert "allow-scripts" not in csp
+    assert "script-src 'none'" in csp
     assert "default-src 'none'" in csp
     assert "connect-src 'none'" in csp
     assert "form-action 'none'" in csp
     assert "frame-ancestors" in csp
+    assert 'sandbox=""' in viewed.text
     assert viewed.headers["x-content-type-options"] == "nosniff"
     assert viewed.headers["referrer-policy"] == "no-referrer"
     assert "set-cookie" not in viewed.headers
@@ -83,7 +86,8 @@ def test_markdown_sent_as_plain_text_and_svg_sandboxed(work, client, store):
     )
     svg_resp = client.get(f"/view/{svg_token}")
     assert svg_resp.status_code == 200
-    assert "sandbox allow-scripts" in svg_resp.headers["content-security-policy"]
+    assert "script-src 'none'" in svg_resp.headers["content-security-policy"]
+    assert 'sandbox=""' in svg_resp.text
 
 
 def test_server_mode_without_artifacts_url_is_download_only(work, client, app, store):
@@ -178,7 +182,7 @@ def test_a_page_sits_in_an_inner_frame_so_it_cannot_walk_to_another_site(work, c
 
     viewed = client.get(f"/view/{address.rsplit('/', 1)[1]}")
 
-    assert '<iframe sandbox="allow-scripts" srcdoc="&lt;script&gt;location=' in viewed.text
+    assert '<iframe sandbox="" srcdoc="&lt;script&gt;location=' in viewed.text
     assert "<script>" not in viewed.text
     assert "default-src 'none'" in viewed.headers["content-security-policy"]
 

@@ -69,11 +69,11 @@ class ViewTokenStore:
 
 
 def safe_display_headers(app_origin: str) -> dict[str, str]:
-    """Return strict sandboxing headers isolating agent-made content."""
+    """Return strict sandboxing headers isolating agent-made content (scripts & WebRTC blocked)."""
     csp = (
-        "sandbox allow-scripts; "
+        "sandbox; "
         "default-src 'none'; "
-        "script-src 'unsafe-inline'; "
+        "script-src 'none'; "
         "style-src 'unsafe-inline'; "
         "img-src data:; "
         "font-src data:; "
@@ -83,6 +83,7 @@ def safe_display_headers(app_origin: str) -> dict[str, str]:
     )
     return {
         "Content-Security-Policy": csp,
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
     }
@@ -108,6 +109,6 @@ def page_for_display(content: bytes, media_type: str) -> tuple[bytes, str]:
     inner = html.escape(content.decode("utf-8", errors="replace"))
     outer = (
         f'<!doctype html><meta charset="utf-8"><style>{_FRAME_STYLE}</style>'
-        f'<iframe sandbox="allow-scripts" srcdoc="{inner}"></iframe>'
+        f'<iframe sandbox="" srcdoc="{inner}"></iframe>'
     )
     return outer.encode(), "text/html; charset=utf-8"
