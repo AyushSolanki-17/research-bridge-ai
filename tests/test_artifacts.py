@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -172,7 +172,7 @@ def test_guide_outdated_and_link_only_and_backup_restore(work, client, store, tm
 
 
 def test_guide_reports_may_be_outdated_when_linked_task_changes_described_code(
-    work, client, app, store
+    work, client, app, store, clock
 ):
     from sqlalchemy import update
 
@@ -198,11 +198,22 @@ def test_guide_reports_may_be_outdated_when_linked_task_changes_described_code(
         db.execute(
             update(agent_tasks_table)
             .where(agent_tasks_table.c.id == task["id"])
-            .values(changed_files=["src/auth/login.py"])
+            .values(changed_files=["src/auth/login.py"], last_seen_at=clock.now)
         )
 
     after = client.get(f"/api/artifacts/{guide['id']}").json()
     assert after["may_be_outdated"] is True
+
+    # Saving the guide again answers the change. Work on any ticket after that flags it again.
+    clock.now += timedelta(minutes=1)
+    client.post(f"/api/artifacts/{guide['id']}/versions", json={"commit_sha": "abc"})
+    assert client.get(f"/api/artifacts/{guide['id']}").json()["may_be_outdated"] is False
+
+    clock.now += timedelta(minutes=1)
+    client.patch(f"/api/artifacts/{guide['id']}", json={"links": {"tickets": []}})
+    with transaction(app.state.engine) as db:
+        db.execute(update(agent_tasks_table).values(last_seen_at=clock.now))
+    assert client.get(f"/api/artifacts/{guide['id']}").json()["may_be_outdated"] is True
 
 
 def test_agent_cannot_read_other_tickets_artifact_and_org_isolation(work, client, stranger, store):

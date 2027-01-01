@@ -12,7 +12,7 @@ People and agents store reports, specs, diagrams, guides and links in one place 
 | `POST /api/artifacts/{id}/versions/{number}/view` | Return a 5-minute sandboxed view address (or download-only in server mode without `ARTIFACTS_URL`) |
 | `GET /view/{token}` | Serve one version under strict sandbox CSP headers with no app cookies |
 
-Known problem: a page that runs scripts can still open a WebRTC connection, which no policy in current Chrome blocks. It can send what is on the page, and it can read nothing of yours.
+Scripts never run in a viewed page, because a script could reach the internet through WebRTC. Interactive pages therefore show without their behaviour.
 
 A HTML or SVG page is put inside a second sandboxed frame, so it cannot send itself to another site. In server mode `ARTIFACTS_URL` must have another host name than `PUBLIC_URL`. In personal mode the page is served from the app's own address and the sandbox keeps it apart. A screen that frames a view address must not allow other sites in its own `frame-src`.
 
@@ -28,9 +28,9 @@ A HTML or SVG page is put inside a second sandboxed frame, so it cannot send its
 - Locations (`lives_in`): `here` (content-addressed on disk), `github` (path + `last_seen_commit`), or `link` (name + address, never fetched).
 - Maximum file size is 20 MB. Executable extensions and disallowed media types are refused.
 - Linked tickets, runs, claims and decisions must exist in the same project. A name has at most 200 characters.
-- Files of a run are not kept in `FILES_DIR` yet, and nothing reads changed files or the last seen commit from GitHub, so `may_be_outdated` stays false.
+- Files of a run are not kept in `FILES_DIR` yet, and the last seen commit is not refreshed from GitHub.
 - Accepted decision records cannot be edited directly; create a replacement instead.
-- A guide reports `may_be_outdated: true` when changed files overlap `described_paths` without changing the guide itself.
+- A guide reports `may_be_outdated: true` when a task that was active since the guide was last saved changed files under `described_paths` and not the guide itself.
 
 ## Checks
 

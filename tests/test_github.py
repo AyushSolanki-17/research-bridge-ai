@@ -367,3 +367,39 @@ def test_known_commits_are_kept_when_github_cannot_list_them(work, client, fake_
     refreshed = client.post(f"/api/pull-requests/{link['id']}/refresh").json()
 
     assert refreshed["commits"] == ["abc123"]
+
+
+def _actions_only(pages: dict[int, list[dict]], total: int) -> HttpGitHubClient:
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/check-runs"):
+            return httpx.Response(403, json={})
+        if path.endswith("/status"):
+            return httpx.Response(200, json={"statuses": [], "total_count": 0})
+        if path.endswith("/actions/runs"):
+            page = int(request.url.params.get("page", "1"))
+            return httpx.Response(
+                200, json={"total_count": total, "workflow_runs": pages.get(page, [])}
+            )
+        if path.endswith("/commits"):
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json={"state": "open", "head": {"sha": "abc", "ref": "b"}})
+
+    return HttpGitHubClient(transport=httpx.MockTransport(answer))
+
+
+def _run(name: str, conclusion: str) -> dict:
+    return {"name": name, "event": "push", "status": "completed", "conclusion": conclusion}
+
+
+def test_a_failed_workflow_on_a_later_page_is_not_reported_as_passed():
+    passed = [_run(f"ci-{number}", "success") for number in range(100)]
+    github = _actions_only({1: passed, 2: [_run("late", "failure")]}, 101)
+
+    assert github.fetch_pull_request("o", "n", 1, None).checks_state is ChecksState.FAILED
+
+
+def test_only_the_newest_run_of_a_workflow_counts():
+    github = _actions_only({1: [_run("ci", "success"), _run("ci", "cancelled")]}, 2)
+
+    assert github.fetch_pull_request("o", "n", 1, None).checks_state is ChecksState.PASSED

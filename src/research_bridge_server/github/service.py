@@ -10,6 +10,7 @@ from sqlalchemy import Connection
 
 from research_bridge_server.core.identity import Person
 from research_bridge_server.github.builders import apply_snapshot, derive_part_number, new_pr
+from research_bridge_server.github.contents_client import ContentsReader
 from research_bridge_server.github.exceptions import (
     GitHubError,
     PullRequestAlreadyLinked,
@@ -50,6 +51,7 @@ class GitHubOptions:
     client: GitHubClient
     secrets_key: str
     runs_by_commit: RunsByCommit | None = None
+    contents: ContentsReader | None = None
 
 
 class GitHubService:
@@ -74,6 +76,19 @@ class GitHubService:
         self._client = options.client
         self._secrets_key = options.secrets_key
         self._runs_by_commit = options.runs_by_commit
+        self._contents = options.contents
+
+    def read_repository_file(self, project_id: str, path: str) -> str | None:
+        """Return a file from the first connected repository that has it, or None."""
+        if self._contents is None:
+            return None
+        for repo in self.list_repositories(project_id):
+            try:
+                token = decrypt_token(repo.encrypted_token, self._secrets_key)
+                return self._contents.read_file(repo.owner, repo.name, path, token=token).content
+            except GitHubError:
+                continue
+        return None
 
     def list_repositories(self, project_id: str) -> Sequence[Repository]:
         """Return repositories linked to a project."""

@@ -1,6 +1,11 @@
 """What can be refused about repositories and pull requests."""
 
-from research_bridge_server.core.exceptions import ConflictError, InvalidInputError, NotFoundError
+from research_bridge_server.core.exceptions import (
+    ConflictError,
+    ExternalServiceError,
+    InvalidInputError,
+    NotFoundError,
+)
 
 
 class RepositoryNotFound(NotFoundError):
@@ -23,7 +28,7 @@ class InvalidRepositoryAddress(InvalidInputError):
     """The repository address or pull request URL could not be understood."""
 
 
-class GitHubError(Exception):
+class GitHubError(ExternalServiceError):
     """GitHub could not answer cleanly."""
 
     def __init__(self, kind: str, message: str) -> None:

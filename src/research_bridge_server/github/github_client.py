@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from research_bridge_server.github.actions_runs import fetch_workflow_runs, to_check_item
 from research_bridge_server.github.exceptions import GitHubError
 from research_bridge_server.github.github_responses import get_json, get_json_list
 from research_bridge_server.github.models import (
@@ -17,8 +18,6 @@ from research_bridge_server.github.models import (
 _API_BASE = "https://api.github.com"
 _PAGE_SIZE = 100
 _MAX_CHECK_PAGES = 10
-_FAILED_CONCLUSIONS = frozenset({"failure", "cancelled", "timed_out", "action_required"})
-_PASSED_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,29 +161,15 @@ def _fetch_checks(
         return ChecksState.NOT_KNOWN, ()
     run_items, runs_ok = _fetch_check_runs(client, owner, name, sha, headers)
     status_items, status_ok = _fetch_commit_statuses(client, owner, name, sha, headers)
-    action_items, actions_ok = _fetch_workflow_runs(client, owner, name, sha, headers)
-    combined = run_items + status_items + action_items
+    # Fine-grained tokens are refused check runs on private repositories. Actions fills the gap.
+    if not runs_ok:
+        action_items, runs_ok = fetch_workflow_runs(client, owner, name, sha, headers)
+        run_items += action_items
+    combined = run_items + status_items
     state = summarize_checks(combined)
-    # On private repos fine-grained tokens get 403 on check-runs; Actions runs fill the gap.
-    has_runs_source = runs_ok or actions_ok
-    if (not has_runs_source or not status_ok) and state is ChecksState.PASSED:
+    if (not runs_ok or not status_ok) and state is ChecksState.PASSED:
         state = ChecksState.NOT_KNOWN
     return state, tuple(combined)
-
-
-def _fetch_workflow_runs(
-    client: httpx.Client, owner: str, name: str, sha: str, headers: dict[str, str]
-) -> tuple[list[CheckItem], bool]:
-    path = f"/repos/{owner}/{name}/actions/runs?head_sha={sha}&per_page={_PAGE_SIZE}"
-    try:
-        data = get_json(client, path, headers)
-    except GitHubError:
-        return [], False
-    raw = data.get("workflow_runs")
-    if not isinstance(raw, list):
-        return [], False
-    items = [_to_check_item(entry) for entry in raw if isinstance(entry, dict)]
-    return items, True
 
 
 def _fetch_check_runs(
@@ -201,7 +186,7 @@ def _fetch_check_runs(
         total = data.get("total_count")
         if not isinstance(raw_runs, list) or not isinstance(total, int):
             return items, False
-        items += [_to_check_item(entry) for entry in raw_runs if isinstance(entry, dict)]
+        items += [to_check_item(entry) for entry in raw_runs if isinstance(entry, dict)]
         if len(items) >= total:
             return items, True
         if not raw_runs:
@@ -244,21 +229,6 @@ def _to_status_item(entry: dict[str, Any]) -> CheckItem:
         name=str(entry.get("context") or "status"),
         state=_STATUS_MAP.get(str(entry.get("state") or "").lower(), ChecksState.NOT_KNOWN),
     )
-
-
-def _to_check_item(entry: dict[str, Any]) -> CheckItem:
-    name = str(entry.get("name") or "check")
-    status = str(entry.get("status") or "").lower()
-    conclusion = str(entry.get("conclusion") or "").lower()
-    if status in {"queued", "in_progress"}:
-        state = ChecksState.RUNNING
-    elif conclusion in _FAILED_CONCLUSIONS:
-        state = ChecksState.FAILED
-    elif status == "completed" and conclusion in _PASSED_CONCLUSIONS:
-        state = ChecksState.PASSED
-    else:
-        state = ChecksState.NOT_KNOWN
-    return CheckItem(name=name, state=state)
 
 
 def _fetch_commits(

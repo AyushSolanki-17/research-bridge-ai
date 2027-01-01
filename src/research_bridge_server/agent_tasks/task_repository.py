@@ -1,6 +1,7 @@
 """Reads and writes the tasks of one organization."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Connection, and_, insert, select, update
@@ -141,20 +142,15 @@ class TaskRepository:
         )
         return found is not None
 
-    def changed_files_for_tickets(self, ticket_ids: Sequence[str]) -> set[str]:
-        """Return union of changed_files reported on tasks for the given ticket IDs."""
-        if not ticket_ids:
-            return set()
+    def changed_files_since(self, project_id: str, since: datetime) -> list[set[str]]:
+        """Return the changed files of each task that was active since that time."""
         rows = self._conn.scalars(
             select(agent_tasks_table.c.changed_files)
             .where(agent_tasks_table.c.organization_id == self._org)
-            .where(agent_tasks_table.c.ticket_id.in_(ticket_ids))
+            .where(agent_tasks_table.c.project_id == project_id)
+            .where(agent_tasks_table.c.last_seen_at >= since)
         ).all()
-        files: set[str] = set()
-        for entry in rows:
-            if isinstance(entry, list):
-                files.update(str(path) for path in entry if path)
-        return files
+        return [{str(path) for path in entry if path} for entry in rows if entry]
 
 
 def _to_task(row: RowMapping) -> AgentTaskRow:

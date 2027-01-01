@@ -14,6 +14,8 @@ from research_bridge_server.projects.service import ProjectService
 from research_bridge_server.templates.models import (
     ALLOWED_TEMPLATE_KINDS,
     DEFAULT_TEMPLATES,
+    FILE_IN_FOLDER,
+    FOLDER,
     MAX_GUIDELINE_WORDS,
     Guideline,
     Template,
@@ -90,7 +92,7 @@ class TemplateService:
             text=text,
             must_have=_headings(new.get("must_have", [])),
             used=0,
-            lives_in=new.get("lives_in", "here").strip() or "here",
+            lives_in=_require_safe_place(new.get("lives_in", "here")),
         )
         self._repo.add_template(item, created_by=self._person.id, now=self._now)
         return item
@@ -118,7 +120,8 @@ class TemplateService:
             must_have=(
                 _headings(changes["must_have"]) if "must_have" in changes else current.must_have
             ),
-            lives_in=changes.get("lives_in", current.lives_in).strip() or current.lives_in,
+            lives_in=_require_safe_place(changes.get("lives_in", current.lives_in)).strip()
+            or current.lives_in,
         )
         self._repo.save_template(updated)
         return updated
@@ -230,6 +233,13 @@ def _seed_defaults(repo: TemplateRepository, project_id: str, by: str, now: date
 
 def _headings(wanted: Sequence[str]) -> tuple[str, ...]:
     return tuple(heading.strip() for heading in wanted if heading.strip())
+
+
+def _require_safe_place(place: str) -> str:
+    cleaned = place.strip() or "here"
+    if cleaned != "here" and not FILE_IN_FOLDER.fullmatch(cleaned):
+        raise InvalidInputError(f"lives_in is 'here' or a Markdown file in {FOLDER}.")
+    return cleaned
 
 
 def _require_non_empty(value: str, label: str) -> str:

@@ -3,6 +3,7 @@
 import base64
 from dataclasses import dataclass
 from http import HTTPStatus
+from typing import Protocol
 
 import httpx
 
@@ -32,6 +33,16 @@ class CommitRequest:
     content: str
     message: str
     sha: str | None = None
+
+
+class ContentsReader(Protocol):
+    """Port for reading one file of a repository."""
+
+    def read_file(
+        self, owner: str, name: str, path: str, *, ref: str = "", token: str | None = None
+    ) -> RepoFile:
+        """Return the file, or raise GitHubError."""
+        ...
 
 
 class HttpContentsClient:

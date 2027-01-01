@@ -1,6 +1,7 @@
 import pytest
 from work import Work
 
+from research_bridge_server.github.exceptions import GitHubError
 from research_bridge_server.github.models import RepoAccess, permissions_for
 
 
@@ -162,3 +163,17 @@ def test_overwriting_keeps_the_checks_a_person_wrote_when_the_source_has_none(wo
 
 def test_the_suggested_token_can_read_issues():
     assert "issues:read" in permissions_for(RepoAccess.READ)
+
+
+def test_a_refused_token_is_a_clear_answer_not_a_crash(work, client, app):
+    class _Refused:
+        def fetch_open_issues(self, owner, name, token):
+            raise GitHubError("unauthorized", "GitHub refused the token.")
+
+    app.state.github_client = _Refused()
+    repo = client.post(f"{work.path}/repositories", json={"address": "o/n"}).json()
+
+    answer = client.post(f"{work.path}/imports/preview", json={"repository_id": repo["id"]})
+
+    assert answer.status_code == 502
+    assert "refused the token" in answer.json()["detail"]

@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 MAX_GUIDELINE_WORDS = 300
+FOLDER = "docs/templates/"
+FILE_IN_FOLDER = re.compile(r"docs/templates/(?:[\w -][\w. -]*/)*[\w -][\w. -]*\.md")
 ALLOWED_TEMPLATE_KINDS: frozenset[str] = frozenset(
     {
         "decision_record",

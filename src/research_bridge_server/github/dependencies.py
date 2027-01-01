@@ -1,15 +1,20 @@
 """Builds the GitHub service for a request."""
 
 import os
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends, Request
+from sqlalchemy import Connection
 
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
+from research_bridge_server.core.identity import Person
+from research_bridge_server.github.contents_client import HttpContentsClient
 from research_bridge_server.github.github_client import GitHubClient, HttpGitHubClient
 from research_bridge_server.github.service import GitHubOptions, GitHubService
 from research_bridge_server.projects.dependencies import Projects
-from research_bridge_server.tickets.dependencies import Tickets
+from research_bridge_server.projects.service import ProjectService
+from research_bridge_server.tickets.dependencies import Tickets, build_ticket_services
 
 
 def github_options(request: Request) -> GitHubOptions:
@@ -23,7 +28,20 @@ def github_options(request: Request) -> GitHubOptions:
         client=client if client is not None else HttpGitHubClient(),
         secrets_key=secrets_key,
         runs_by_commit=runs_by_commit,
+        contents=getattr(request.app.state, "contents_client", None) or HttpContentsClient(),
     )
+
+
+def build_github_service(connection: Connection, person: Person, now: datetime) -> GitHubService:
+    """Build the service for an MCP tool, which has no web request."""
+    projects = ProjectService(connection, person, now)
+    options = GitHubOptions(
+        client=HttpGitHubClient(),
+        secrets_key=os.environ.get("SECRETS_KEY", ""),
+        contents=HttpContentsClient(),
+    )
+    tickets = build_ticket_services(connection, person, now, projects).tickets
+    return GitHubService(connection, person, now, projects, tickets, options)
 
 
 def github_service(

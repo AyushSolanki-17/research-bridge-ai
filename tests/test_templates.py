@@ -2,9 +2,12 @@ import importlib
 from datetime import timedelta
 
 import pytest
+from test_agent_queue import mcp_session
 from work import Work
 
 from research_bridge_server.files.store import FileStore
+from research_bridge_server.github import dependencies as github_dependencies
+from research_bridge_server.github.contents_client import RepoFile
 from research_bridge_server.templates.models import (
     Guideline,
     missing_headings,
@@ -180,3 +183,33 @@ def test_the_persons_newer_template_is_used_before_the_built_in_one(work, client
     new = {"name": "s", "kind": "spec", "content": "# Title\n"}
 
     assert client.post(f"{work.path}/artifacts", json=new).json()["missing_parts"] == ["Scope"]
+
+
+@pytest.mark.parametrize("place", ["docs/templates/../../secret", "docs/templates/a.md?ref=x"])
+def test_a_template_cannot_point_outside_the_templates_folder(work, client, place):
+    new = {"name": "t", "kind": "spec", "text": "# T", "lives_in": place}
+
+    assert client.post(f"{work.path}/templates", json=new).status_code == 422
+
+
+async def test_an_agent_gets_the_template_as_the_repository_has_it_now(
+    work, client, app, clock, monkeypatch
+):
+    class _Contents:
+        def read_file(self, owner, name, path, *, ref="", token=None):
+            return RepoFile(path=path, content="## Changed on GitHub\n", sha="abc")
+
+    monkeypatch.setattr(github_dependencies, "HttpContentsClient", _Contents)
+    client.get(f"{work.path}/templates")
+    clock.now += timedelta(minutes=1)
+    client.post(f"{work.path}/repositories", json={"address": "o/n"})
+    own = {"name": "t", "kind": "spec", "text": "# Old", "lives_in": "docs/templates/spec.md"}
+    client.post(f"{work.path}/templates", json=own)
+    expires = (clock.now + timedelta(days=1)).isoformat()
+    connection = {"name": "W", "project_ids": [work.id], "expires_at": expires}
+    token = client.post("/api/agents/connections", json=connection).json()["token"]
+
+    async with app.state.mcp.mcp.session_manager.run(), mcp_session(app, token=token) as session:
+        answer = await session.call_tool("get_template", {"project_id": work.id, "kind": "spec"})
+
+    assert "Changed on GitHub" in answer.content[0].text

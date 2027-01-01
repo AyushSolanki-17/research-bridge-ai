@@ -42,8 +42,8 @@ def refuse_finish_with_open_work(
         )
 
 
-def guide_changed_files(
-    connection: Connection, organization_id: str, ticket_ids: tuple[str, ...]
-) -> set[str]:
-    """Return changed file paths reported on agent tasks linked to this guide's tickets."""
-    return TaskRecords.of(connection, organization_id).tasks.changed_files_for_tickets(ticket_ids)
+def changed_files_since(
+    connection: Connection, organization_id: str, project_id: str, since: datetime
+) -> list[set[str]]:
+    """Return what each task that was active since that time says it changed."""
+    return TaskRecords.of(connection, organization_id).tasks.changed_files_since(project_id, since)

@@ -3,8 +3,10 @@
 from mcp.server import MCPServer
 
 from research_bridge_server.agent_tasks.exceptions import AgentForbidden
+from research_bridge_server.github.dependencies import build_github_service
 from research_bridge_server.mcp.tool_calls import OpenCall, ToolCall
 from research_bridge_server.templates.dependencies import build_template_service
+from research_bridge_server.templates.repository_file import refresh_from_repository
 
 
 def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
@@ -15,11 +17,12 @@ def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
         """Return the template for an artifact kind in this project."""
         with open_call() as call:
             _require_project(call, project_id)
-            item = build_template_service(
-                call.connection, call.caller.person, call.now
-            ).template_for(project_id, kind)
-            if item is None:
+            templates = build_template_service(call.connection, call.caller.person, call.now)
+            found = templates.template_for(project_id, kind)
+            if found is None:
                 return None
+            github = build_github_service(call.connection, call.caller.person, call.now)
+            item = refresh_from_repository(templates, github, found)
             return {
                 "id": item.id,
                 "name": item.name,
