@@ -25,11 +25,12 @@ Lists return newest first.
 - Every record belongs to one organization. Another organization gets `404`.
 - Engineering-only projects refuse new or changed research records with `409`. Existing records remain readable.
 - Research question state is `open`, `answered` (needs a non-empty `answer`), or `dropped` (needs a non-empty `dropped_because`).
+- An answer may name what is behind it in `answer_behind`: up to 100 IDs of experiments or runs of the same project. Any other ID returns `404`. The records are not checked again if they change later.
 - Hypothesis state is `untested`, `supported`, `not_supported`, or `unclear`. Only a person sets it.
 - Changing a research question or hypothesis requires its current `version`. An outdated or missing version returns `409`.
 - Decisions require a non-empty `reason` and keep any refused options (`{option, why}`).
 - Decisions are never edited or deleted; a database trigger enforces this. `POST /api/decisions/{id}/replace` creates a new decision pointing to the old one via `replaces`, and the old one reports `replaced_by`. Replacing the same decision twice returns `409`.
-- Links between records and agent suggestions are not part of this feature.
+- Links between records and agent suggestions are not part of this feature. See [links](links.md).
 
 ## Checks
 
