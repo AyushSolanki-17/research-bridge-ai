@@ -1,7 +1,13 @@
 """Web routes for templates and guidelines."""
 
-from fastapi import APIRouter, Response, status
+import os
 
+from fastapi import APIRouter, Request, Response, status
+
+from research_bridge_server.core.exceptions import InvalidInputError
+from research_bridge_server.github.contents_client import HttpContentsClient
+from research_bridge_server.github.dependencies import GitHub
+from research_bridge_server.github.secrets import decrypt_token
 from research_bridge_server.templates.dependencies import Templates
 from research_bridge_server.templates.schemas import (
     CreateGuidelineRequest,
@@ -50,6 +56,29 @@ def delete_template(template_id: str, templates: Templates) -> Response:
     """Delete a template."""
     templates.delete_template(template_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/templates/{template_id}/sync")
+def sync_template_from_repo(
+    template_id: str,
+    request: Request,
+    templates: Templates,
+    github: GitHub,
+    repository_id: str,
+) -> TemplateResponse:
+    """Read a template stored in docs/templates/ from GitHub and update it if changed."""
+    tpl = templates.get_template(template_id)
+    if not tpl.lives_in.startswith("docs/templates/"):
+        raise InvalidInputError("Only templates with lives_in under docs/templates/ can sync.")
+    repo = github.get_repository(tpl.project_id, repository_id)
+    secrets_key: str = getattr(request.app.state, "secrets_key", None) or os.environ.get(
+        "SECRETS_KEY", ""
+    )
+    token = decrypt_token(repo.encrypted_token, secrets_key)
+    client = getattr(request.app.state, "contents_client", None) or HttpContentsClient()
+    fetched = client.read_file(repo.owner, repo.name, tpl.lives_in, token=token)
+    updated = templates.update_template(template_id, {"text": fetched.content})
+    return TemplateResponse.of(updated)
 
 
 @router.get("/projects/{project_id}/guidelines")

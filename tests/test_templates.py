@@ -123,6 +123,31 @@ def test_overlong_guideline_and_invalid_template_refused_and_delete_all_stays_em
     assert client.get(f"{work.path}/templates").json() == []
 
 
+def test_sync_template_reads_changed_file_from_github(work, client, app):
+    from research_bridge_server.github.contents_client import RepoFile
+
+    class _FakeContents:
+        def read_file(self, owner, name, path, *, ref="", token=None):
+            return RepoFile(path=path, content="## Context\nUpdated from GitHub\n", sha="abc")
+
+    app.state.contents_client = _FakeContents()
+    repo = client.post(
+        f"{work.path}/repositories", json={"address": "octo/tpl", "access": "read"}
+    ).json()
+    tpl = client.post(
+        f"{work.path}/templates",
+        json={
+            "name": "ADR",
+            "kind": "decision_record",
+            "text": "## Context\nOld\n",
+            "lives_in": "docs/templates/adr.md",
+        },
+    ).json()
+    synced = client.post(f"/api/templates/{tpl['id']}/sync?repository_id={repo['id']}")
+    assert synced.status_code == 200
+    assert "Updated from GitHub" in synced.json()["text"]
+
+
 def test_deleted_defaults_stay_deleted_after_a_restart(work, client):
     for item in client.get(f"{work.path}/templates").json():
         client.delete(f"/api/templates/{item['id']}")
