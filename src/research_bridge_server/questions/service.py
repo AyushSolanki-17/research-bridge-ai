@@ -18,6 +18,8 @@ from research_bridge_server.questions.exceptions import (
 from research_bridge_server.questions.models import Question, QuestionState
 from research_bridge_server.questions.repository import QuestionRepository
 from research_bridge_server.questions.schemas import CreateQuestionRequest, UpdateQuestionRequest
+from research_bridge_server.traceability.models import RecordKind
+from research_bridge_server.traceability.service import LinkService
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +33,13 @@ class QuestionService:
         person: Person,
         now: datetime,
         projects: ProjectService,
+        links: LinkService,
     ) -> None:
         self._store = QuestionRepository(connection, person.organization_id)
         self._person = person
         self._now = now
         self._projects = projects
+        self._links = links
 
     def list_all(self, project_id: str) -> Sequence[Question]:
         """Return every research question in a project, newest first."""
@@ -64,6 +68,7 @@ class QuestionService:
             expected_output=new.get("expected_output", ""),
             assumptions=new.get("assumptions", ""),
             answer=None,
+            answer_behind=(),
             dropped_because=None,
             version=1,
         )
@@ -87,7 +92,23 @@ class QuestionService:
             raise QuestionChanged(
                 "This research question changed since you opened it. Reload the page and try again."
             )
-        updated = replace(
+        updated = self._apply(current, changes)
+        updated.check_state()
+        if not self._store.save(updated, expected_version=current.version):
+            raise QuestionChanged(
+                "This research question changed since you opened it. Reload the page and try again."
+            )
+        logger.info("research question changed", extra={"question_id": question_id})
+        return updated
+
+    def _apply(self, current: Question, changes: UpdateQuestionRequest) -> Question:
+        """Return the question as these changes leave it, one version later."""
+        behind = changes.get("answer_behind")
+        if behind is not None:
+            self._links.require_in_project(
+                current.project_id, (RecordKind.EXPERIMENT, RecordKind.RUN), behind
+            )
+        return replace(
             current,
             text=changes.get("text", current.text),
             state=changes.get("state", current.state),
@@ -96,16 +117,10 @@ class QuestionService:
             expected_output=changes.get("expected_output", current.expected_output),
             assumptions=changes.get("assumptions", current.assumptions),
             answer=changes.get("answer", current.answer),
+            answer_behind=current.answer_behind if behind is None else tuple(behind),
             dropped_because=changes.get("dropped_because", current.dropped_because),
             version=current.version + 1,
         )
-        updated.check_state()
-        if not self._store.save(updated, expected_version=current.version):
-            raise QuestionChanged(
-                "This research question changed since you opened it. Reload the page and try again."
-            )
-        logger.info("research question changed", extra={"question_id": question_id})
-        return updated
 
     def require_in_project(self, project_id: str, question_id: str) -> None:
         """Raise QuestionNotFound unless the project has this research question."""

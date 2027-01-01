@@ -1,8 +1,8 @@
 """Requests and responses of questions."""
 
-from typing import NotRequired, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
-from pydantic import BaseModel, with_config
+from pydantic import BaseModel, Field, with_config
 
 from research_bridge_server.core.schemas import STRICT, OptionalText, RequiredText
 from research_bridge_server.questions.models import Question, QuestionState
@@ -30,6 +30,7 @@ class UpdateQuestionRequest(TypedDict, total=False):
     expected_output: OptionalText
     assumptions: OptionalText
     answer: RequiredText | None
+    answer_behind: Annotated[list[RequiredText], Field(max_length=100)]
     dropped_because: RequiredText | None
     version: int
 
@@ -45,6 +46,7 @@ class QuestionResponse(BaseModel):
     expected_output: str
     assumptions: str
     answer: str | None
+    answer_behind: list[str]
     dropped_because: str | None
     version: int
 
@@ -60,6 +62,7 @@ class QuestionResponse(BaseModel):
             expected_output=question.expected_output,
             assumptions=question.assumptions,
             answer=question.answer,
+            answer_behind=list(question.answer_behind),
             dropped_because=question.dropped_because,
             version=question.version,
         )

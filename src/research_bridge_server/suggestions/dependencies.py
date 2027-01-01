@@ -26,7 +26,8 @@ from research_bridge_server.traceability.service import LinkService
 def build_research(connection: Connection, person: Person, now: datetime) -> ResearchAreas:
     """Factory: connect the research services for one transaction."""
     projects = ProjectService(connection, person, now)
-    questions = QuestionService(connection, person, now, projects)
+    links = LinkService(connection, person, now, projects)
+    questions = QuestionService(connection, person, now, projects, links)
     return ResearchAreas(
         projects=projects,
         questions=questions,
@@ -34,7 +35,7 @@ def build_research(connection: Connection, person: Person, now: datetime) -> Res
         # Suggestions never delete a paper, so nothing has to guard it here.
         papers=PaperService(connection, person, now, projects, questions, delete_guards=()),
         claims=ClaimService(connection, person, now, projects, questions, NoRunsProvider()),
-        links=LinkService(connection, person, now, projects),
+        links=links,
     )
 
 
