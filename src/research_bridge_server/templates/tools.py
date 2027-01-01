@@ -1,0 +1,44 @@
+"""MCP tools returning templates and short guidelines (max 300 words)."""
+
+from mcp.server import MCPServer
+
+from research_bridge_server.mcp.tool_calls import OpenCall
+from research_bridge_server.templates.dependencies import build_template_service
+
+
+def register_template_tools(mcp: MCPServer, open_call: OpenCall) -> None:
+    """Register get_template and get_guidelines MCP tools."""
+
+    @mcp.tool()
+    def get_template(project_id: str, kind: str) -> dict[str, object] | None:
+        """Return the template for an artifact kind in this project."""
+        with open_call() as call:
+            items = build_template_service(
+                call.connection, call.caller.person, call.now
+            ).list_templates(project_id, kind=kind)
+            if not items:
+                return None
+            item = items[0]
+            return {
+                "id": item.id,
+                "name": item.name,
+                "kind": item.kind,
+                "text": item.text,
+                "must_have": list(item.must_have),
+                "lives_in": item.lives_in,
+            }
+
+    @mcp.tool()
+    def get_guidelines(project_id: str, kind: str) -> dict[str, object]:
+        """Return guidelines matching this kind of work, capped at 300 words together."""
+        with open_call() as call:
+            items, truncated = build_template_service(
+                call.connection, call.caller.person, call.now
+            ).guidelines_for_work(project_id, kind)
+            return {
+                "guidelines": [
+                    {"id": g.id, "name": g.name, "text": g.text, "given_when": g.given_when}
+                    for g in items
+                ],
+                "truncated": truncated,
+            }

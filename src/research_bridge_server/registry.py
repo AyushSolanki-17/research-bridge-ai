@@ -49,6 +49,9 @@ from research_bridge_server.script_keys.router import router as script_keys
 from research_bridge_server.sprints.router import router as sprints
 from research_bridge_server.suggestions.router import router as suggestions
 from research_bridge_server.suggestions.tools import register_research_tools
+from research_bridge_server.templates.router import router as templates
+from research_bridge_server.templates.service import check_missing_parts
+from research_bridge_server.templates.tools import register_template_tools
 from research_bridge_server.tickets.router import router as tickets
 from research_bridge_server.tickets.sprint_progress import TicketSprintProgress
 from research_bridge_server.traceability.listeners import refuse_linked_paper
@@ -93,9 +96,15 @@ SIGNED_IN_ROUTERS: tuple[APIRouter, ...] = (
     github,
     artifacts,
     decision_records,
+    templates,
 )
 
-AGENT_TOOLS = (register_task_tools, register_research_tools, register_artifact_tools)
+AGENT_TOOLS = (
+    register_task_tools,
+    register_research_tools,
+    register_artifact_tools,
+    register_template_tools,
+)
 
 
 def add_routes(app: FastAPI) -> None:
@@ -119,3 +128,4 @@ def connect_areas(app: FastAPI) -> None:
     app.state.sprint_finish_guards = (refuse_finish_with_open_work,)
     app.state.timeline_sources = (paper_deadlines,)
     app.state.runs_by_commit = runs_for_commit
+    app.state.missing_parts_checker = check_missing_parts
