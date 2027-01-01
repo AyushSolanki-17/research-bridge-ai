@@ -12,7 +12,15 @@ def test_missing_parts_return_at_least_and_missing_is_never_zero(work, client):
     empty = client.get(f"/api/tickets/{ticket['id']}/usage").json()
     assert empty["summary"]["minutes"] is None
     assert empty["summary"]["tokens_in"] is None
-    assert empty["summary"]["is_complete"] is True
+    assert empty["summary"]["is_complete"] is False
+    assert empty["summary"]["label"] == "nothing reported"
+
+    # Huge costs that would overflow float sums are rejected cleanly with 422.
+    huge = client.post(
+        f"/api/tickets/{ticket['id']}/usage",
+        json={"billing_kind": "own_key", "cost_amount": 1e308, "cost_currency": "USD"},
+    )
+    assert huge.status_code == 422
 
     client.post(
         f"/api/tickets/{ticket['id']}/usage",

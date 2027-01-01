@@ -111,6 +111,11 @@ def _group_key(entry: UsageReport, by: str) -> str:
     return entry.ticket_id
 
 
+_MAX_REASONABLE_VALUE = 1e12
+
+
 def _check_non_negative(value: float | None, name: str) -> None:
-    if value is not None and (not math.isfinite(value) or value < 0):
+    if value is not None and (
+        not math.isfinite(value) or value < 0 or value > _MAX_REASONABLE_VALUE
+    ):
         raise InvalidInputError(f"{name} must be a non-negative finite number.")
