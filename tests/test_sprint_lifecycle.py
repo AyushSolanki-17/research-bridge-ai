@@ -20,10 +20,10 @@ def test_a_sprint_splits_into_nearly_equal_parts_for_8_9_and_17_tickets(work, cl
         assert [len(part["ticket_ids"]) for part in body["parts"]] == expected
         assert [part["number"] for part in body["parts"]] == list(range(1, len(expected) + 1))
 
-    # Parts stay fixed when another ticket is added later.
+    # A late addition joins the smallest existing part without re-splitting.
     work.add("Late addition", sprint_id=sprint["id"])
     after = client.get(f"/api/sprints/{sprint['id']}").json()
-    assert [len(part["ticket_ids"]) for part in after["parts"]] == [6, 6, 5]
+    assert [len(part["ticket_ids"]) for part in after["parts"]] == [6, 6, 6]
 
 
 def test_several_sprints_can_be_active_and_without_dates(work, client):
@@ -151,6 +151,53 @@ def test_another_organization_cannot_start_finish_or_read_timeline(work, client,
         == 404
     )
     assert stranger.get(f"{work.path}/timeline").status_code == 404
+
+
+def test_finishing_records_history_on_moved_tickets_and_blocks_adding_to_finished_sprint(
+    work, client
+):
+    sprint = work.add_sprint("Old Sprint")
+    ticket = work.add("Moved task", sprint_id=sprint["id"])
+    assert (
+        client.post(
+            f"/api/sprints/{sprint['id']}/finish", json={"move_unfinished_to": "backlog"}
+        ).status_code
+        == 200
+    )
+    history = client.get(f"/api/tickets/{ticket['id']}").json()["history"]
+    assert any("Old Sprint" in line["text"] and "backlog" in line["text"] for line in history)
+
+    # Cannot add a new ticket to a finished sprint.
+    refused = client.post(
+        f"{work.path}/tickets",
+        json={
+            "title": "Too late",
+            "side": "engineering",
+            "checks": ["ok"],
+            "sprint_id": sprint["id"],
+        },
+    )
+    assert refused.status_code == 409
+
+
+def test_late_added_ticket_and_empty_started_sprint_get_assigned_a_part(work, client):
+    empty = work.add_sprint("Empty start")
+    started = client.post(f"/api/sprints/{empty['id']}/start").json()
+    assert started["parts"] == []
+    first = work.add("First after start", sprint_id=empty["id"])
+    after = client.get(f"/api/sprints/{empty['id']}").json()
+    assert len(after["parts"]) == 1
+    assert first["id"] in after["parts"][0]["ticket_ids"]
+
+    # 9 tickets split 5+4; 10th goes into the smaller part (part 2 -> 5+5).
+    nine = work.add_sprint("Nine")
+    for idx in range(9):
+        work.add(f"T{idx}", sprint_id=nine["id"])
+    client.post(f"/api/sprints/{nine['id']}/start")
+    tenth = work.add("T9", sprint_id=nine["id"])
+    parts = client.get(f"/api/sprints/{nine['id']}").json()["parts"]
+    assert [len(p["ticket_ids"]) for p in parts] == [5, 5]
+    assert tenth["id"] in parts[1]["ticket_ids"]
 
 
 def test_unfinished_tickets_cannot_move_into_a_finished_sprint(work, client):

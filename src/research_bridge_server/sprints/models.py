@@ -116,3 +116,30 @@ def split_into_parts(
         parts.append(SprintPart(number=index + 1, ticket_ids=chunk))
         offset += size
     return tuple(parts)
+
+
+def part_of_ticket(parts: tuple[SprintPart, ...], ticket_id: str) -> int | None:
+    """Return the fixed part number that holds this ticket, or None."""
+    for part in parts:
+        if ticket_id in part.ticket_ids:
+            return part.number
+    return None
+
+
+def assign_ticket_to_part(
+    parts: tuple[SprintPart, ...], ticket_id: str, max_per_part: int = MAX_TICKETS_PER_PART
+) -> tuple[SprintPart, ...]:
+    """Place a late-added ticket into the smallest fixed part, or open a new one if full."""
+    if part_of_ticket(parts, ticket_id) is not None:
+        return parts
+    if not parts:
+        return (SprintPart(number=1, ticket_ids=(ticket_id,)),)
+    smallest_idx = min(range(len(parts)), key=lambda idx: len(parts[idx].ticket_ids))
+    if len(parts[smallest_idx].ticket_ids) >= max_per_part:
+        return (*parts, SprintPart(number=len(parts) + 1, ticket_ids=(ticket_id,)))
+    updated = list(parts)
+    chosen = updated[smallest_idx]
+    updated[smallest_idx] = SprintPart(
+        number=chosen.number, ticket_ids=(*chosen.ticket_ids, ticket_id)
+    )
+    return tuple(updated)

@@ -20,6 +20,6 @@ class SprintProgress(Protocol):
 
     def move_unfinished(
         self, project: Project, from_sprint_id: str, to_sprint_id: str | None
-    ) -> int:
-        """Move every unfinished ticket of one sprint to another sprint, or None for backlog."""
+    ) -> Sequence[str]:
+        """Move every unfinished ticket to another sprint (or None) and return moved IDs."""
         ...

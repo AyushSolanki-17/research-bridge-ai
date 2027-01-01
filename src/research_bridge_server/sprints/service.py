@@ -19,6 +19,7 @@ from research_bridge_server.sprints.models import (
     SprintOutlook,
     SprintPlanState,
     TimelineEntry,
+    assign_ticket_to_part,
     check_dates,
     split_into_parts,
 )
@@ -158,6 +159,18 @@ class SprintService:
         if sprint.plan_state is SprintPlanState.PLANNED:
             self.start(sprint_id)
 
+    def register_ticket_in_sprint(self, project_id: str, sprint_id: str, ticket_id: str) -> None:
+        """Refuse adding to a finished sprint, and place late tickets into an active part."""
+        sprint = self._get(project_id, sprint_id)
+        if sprint.plan_state is SprintPlanState.FINISHED:
+            raise SprintTransitionRefused(
+                "Cannot add or move a ticket into a finished sprint. Choose an open sprint."
+            )
+        if sprint.plan_state is SprintPlanState.ACTIVE:
+            updated_parts = assign_ticket_to_part(sprint.parts, ticket_id)
+            if updated_parts != sprint.parts:
+                self._sprints.save(replace(sprint, parts=updated_parts))
+
     def finish(self, sprint_id: str, request: FinishSprintRequest) -> SprintOutlook:
         """Finish a sprint and move any unfinished tickets to another sprint or backlog."""
         project = self._projects.lock(self._project_of(sprint_id))
@@ -166,11 +179,17 @@ class SprintService:
             raise SprintTransitionRefused("This sprint is already finished.")
         for guard in self._finish_guards:
             guard(self._connection, self._organization_id, sprint_id)
-        target = self._resolve_target(project.id, sprint_id, request["move_unfinished_to"])
-        moved = self._progress.move_unfinished(project, sprint_id, target)
+        sprints = self._sprints.list_all(project.id)
+        target = _resolve_target(sprints, sprint_id, request["move_unfinished_to"])
+        dest_label = "backlog" if target is None else self._get(project.id, target).title
+        moved_ids = self._progress.move_unfinished(project, sprint_id, target)
+        move_note = f"Moved from {sprint.title} to {dest_label}"
+        for ticket_id in moved_ids:
+            self._history.record_ticket(project.id, ticket_id, ChangeKind.MOVED, move_note)
         finished = replace(sprint, plan_state=SprintPlanState.FINISHED, finished_at=self._now)
         self._sprints.save(finished)
-        note = f"Finished sprint (moved {moved} unfinished)" if moved else "Finished sprint"
+        count = len(moved_ids)
+        note = f"Finished sprint (moved {count} unfinished)" if count else "Finished sprint"
         self._history.record_sprint(project.id, sprint_id, ChangeKind.MOVED, note)
         return self._outlook(project, sprint_id)
 
@@ -210,26 +229,6 @@ class SprintService:
         entries.sort(key=lambda entry: (entry.date, entry.kind, entry.title))
         return entries
 
-    def _resolve_target(self, project_id: str, sprint_id: str, destination: str) -> str | None:
-        cleaned = destination.strip()
-        if not cleaned:
-            raise InvalidInputError(
-                "Choose where unfinished tickets go: 'backlog' or another sprint ID."
-            )
-        if cleaned == "backlog":
-            return None
-        if cleaned == sprint_id:
-            raise InvalidInputError("Unfinished tickets cannot stay in the sprint you finish.")
-        targets = {entry.id: entry for entry in self._sprints.list_all(project_id)}
-        target = targets.get(cleaned)
-        if target is None:
-            raise SprintNotFound("There is no such destination sprint in this project.")
-        if target.plan_state is SprintPlanState.FINISHED:
-            raise SprintTransitionRefused(
-                "That sprint is finished. Choose an unfinished sprint or 'backlog'."
-            )
-        return cleaned
-
     def _get(self, project_id: str, sprint_id: str) -> Sprint:
         return next(entry for entry in self._sprints.list_all(project_id) if entry.id == sprint_id)
 
@@ -244,6 +243,26 @@ class SprintService:
 
     def _outlook(self, project: Project, sprint_id: str) -> SprintOutlook:
         return next(entry for entry in self._outlooks(project) if entry.sprint.id == sprint_id)
+
+
+def _resolve_target(sprints: Sequence[Sprint], sprint_id: str, destination: str) -> str | None:
+    cleaned = destination.strip()
+    if not cleaned:
+        raise InvalidInputError(
+            "Choose where unfinished tickets go: 'backlog' or another sprint ID."
+        )
+    if cleaned == "backlog":
+        return None
+    if cleaned == sprint_id:
+        raise InvalidInputError("Unfinished tickets cannot stay in the sprint you finish.")
+    target = next((entry for entry in sprints if entry.id == cleaned), None)
+    if target is None:
+        raise SprintNotFound("There is no such destination sprint in this project.")
+    if target.plan_state is SprintPlanState.FINISHED:
+        raise SprintTransitionRefused(
+            "That sprint is finished. Choose an unfinished sprint or 'backlog'."
+        )
+    return cleaned
 
 
 def _readable(sprint: Sprint) -> dict[str, Value]:
