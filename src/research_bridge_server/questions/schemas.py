@@ -30,6 +30,7 @@ class UpdateQuestionRequest(TypedDict, total=False):
     expected_output: OptionalText
     assumptions: OptionalText
     answer: RequiredText | None
+    answer_behind: list[str]
     dropped_because: RequiredText | None
     version: int
 
@@ -45,6 +46,7 @@ class QuestionResponse(BaseModel):
     expected_output: str
     assumptions: str
     answer: str | None
+    answer_behind: list[str]
     dropped_because: str | None
     version: int
 
@@ -60,6 +62,7 @@ class QuestionResponse(BaseModel):
             expected_output=question.expected_output,
             assumptions=question.assumptions,
             answer=question.answer,
+            answer_behind=list(question.answer_behind),
             dropped_because=question.dropped_because,
             version=question.version,
         )

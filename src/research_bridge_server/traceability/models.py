@@ -47,6 +47,7 @@ ALLOWED_PAIRS: set[tuple[RecordKind, RecordKind]] = {
     (RecordKind.PAPER, RecordKind.EXPERIMENT),
     (RecordKind.DECISION, RecordKind.EXPERIMENT),
     (RecordKind.EXPERIMENT, RecordKind.DECISION),
+    (RecordKind.EXPERIMENT, RecordKind.CLAIM),
     (RecordKind.QUESTION, RecordKind.CLAIM),
     (RecordKind.PAPER, RecordKind.CLAIM),
     (RecordKind.RUN, RecordKind.CLAIM),

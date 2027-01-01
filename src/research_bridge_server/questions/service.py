@@ -64,6 +64,7 @@ class QuestionService:
             expected_output=new.get("expected_output", ""),
             assumptions=new.get("assumptions", ""),
             answer=None,
+            answer_behind=(),
             dropped_because=None,
             version=1,
         )
@@ -96,6 +97,11 @@ class QuestionService:
             expected_output=changes.get("expected_output", current.expected_output),
             assumptions=changes.get("assumptions", current.assumptions),
             answer=changes.get("answer", current.answer),
+            answer_behind=(
+                tuple(changes["answer_behind"])
+                if "answer_behind" in changes
+                else current.answer_behind
+            ),
             dropped_because=changes.get("dropped_because", current.dropped_because),
             version=current.version + 1,
         )

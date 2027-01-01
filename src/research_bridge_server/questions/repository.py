@@ -51,6 +51,7 @@ class QuestionRepository:
                 expected_output=question.expected_output,
                 assumptions=question.assumptions,
                 answer=question.answer,
+                answer_behind=list(question.answer_behind),
                 dropped_because=question.dropped_because,
                 version=question.version,
                 created_at=created_at,
@@ -73,6 +74,7 @@ class QuestionRepository:
                 expected_output=question.expected_output,
                 assumptions=question.assumptions,
                 answer=question.answer,
+                answer_behind=list(question.answer_behind),
                 dropped_because=question.dropped_because,
                 version=question.version,
             )
@@ -91,6 +93,7 @@ def _to_question(row: Row[tuple[Any, ...]]) -> Question:
         expected_output=row.expected_output,
         assumptions=row.assumptions,
         answer=row.answer,
+        answer_behind=tuple(row.answer_behind or ()),
         dropped_because=row.dropped_because,
         version=row.version,
     )
