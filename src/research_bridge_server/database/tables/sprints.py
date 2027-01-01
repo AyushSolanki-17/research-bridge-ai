@@ -2,6 +2,7 @@
 
 from sqlalchemy import (
     Column,
+    Date,
     DateTime,
     ForeignKeyConstraint,
     Index,
@@ -9,7 +10,9 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 from research_bridge_server.database.tables.metadata import metadata
 
@@ -22,6 +25,12 @@ sprints_table = Table(
     Column("title", Text, nullable=False),
     Column("goal", Text, nullable=False),
     Column("position", Integer, nullable=False),
+    Column("start_date", Date),
+    Column("end_date", Date),
+    Column("plan_state", Text, nullable=False, server_default=text("'planned'")),
+    Column("started_at", DateTime(timezone=True)),
+    Column("finished_at", DateTime(timezone=True)),
+    Column("parts", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("created_at", DateTime(timezone=True), nullable=False),
     ForeignKeyConstraint(
         ["organization_id", "project_id"],

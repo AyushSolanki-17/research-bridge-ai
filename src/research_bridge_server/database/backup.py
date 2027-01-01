@@ -15,6 +15,7 @@ from typing import BinaryIO
 from sqlalchemy import URL, Connection, NullPool, create_engine
 from sqlalchemy.exc import DBAPIError, OperationalError
 
+from research_bridge_server.core.files_dir import default_files_dir
 from research_bridge_server.database.exceptions import (
     BackupFailed,
     DatabaseError,
@@ -23,6 +24,7 @@ from research_bridge_server.database.exceptions import (
     RestoreFailed,
     short_reason,
 )
+from research_bridge_server.database.files_backup import backup_files, restore_files
 from research_bridge_server.database.in_use import restore_runs
 from research_bridge_server.database.system_catalog import database_exists, is_connected
 from research_bridge_server.database.upgrade import upgrade_database
@@ -61,6 +63,8 @@ def back_up(address: URL, folder: Path) -> Path:
         # Also after Ctrl+C: half a backup must never look like a whole one.
         file.unlink()
         raise
+    if default_files_dir().is_dir():
+        backup_files(default_files_dir(), file.with_suffix(".files.tar.gz"))
     logger.info("backup written to %s", file)
     return file
 
@@ -89,6 +93,9 @@ def restore(address: URL, file: Path) -> None:
             _drop(server, new)
             raise
 
+    files_archive = file.with_suffix(".files.tar.gz")
+    if files_archive.is_file():
+        restore_files(files_archive, default_files_dir())
     logger.info("restored %s into database %s", file, address.database)
     if kept_old:
         logger.info(

@@ -30,6 +30,12 @@ Start here to find how anything works.
 | [Paper plans](features/manuscripts.md) | Working |
 | [Epics](features/epics.md) | Working |
 | [Tickets and sprints](features/tickets.md) | Working |
+| [GitHub repositories and pull requests](features/github.md) | Working |
+| [Artifacts with versions](features/artifacts.md) | Working |
+| [Decision records in the repository](features/decision-records.md) | Working |
+| [Templates and guidelines](features/templates.md) | Working |
+| [Time, tokens and cost](features/usage.md) | Working |
+| [Import a backlog and GitHub Issues](features/imports.md) | Working |
 | [Home page](features/home.md) | Working |
 | [Agent queue](features/agent-queue.md) | Working |
 | [Connect an agent](features/connect-an-agent.md) | Working |

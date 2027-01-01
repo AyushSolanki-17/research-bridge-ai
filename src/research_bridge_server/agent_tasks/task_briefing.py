@@ -1,6 +1,8 @@
 """What an agent reads before it starts: the task, and nothing about other work."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+
+from sqlalchemy import Connection
 
 from research_bridge_server.agent_tasks.access import TaskRecords
 from research_bridge_server.agent_tasks.input_rules import branch_from_title
@@ -8,6 +10,15 @@ from research_bridge_server.agent_tasks.models import AgentAttempt, AgentQuestio
 from research_bridge_server.comments.models import TicketComment
 from research_bridge_server.comments.service import CommentService
 from research_bridge_server.tickets.service import TicketService
+
+DecisionRecordReader = Callable[[Connection, str, str, str, set[str]], list[dict[str, object]]]
+_decision_record_reader: DecisionRecordReader | None = None
+
+
+def set_decision_record_reader(reader: DecisionRecordReader) -> None:
+    """Register the function that reads accepted decision records for a ticket."""
+    global _decision_record_reader
+    _decision_record_reader = reader
 
 
 class TaskBriefing:
@@ -53,6 +64,7 @@ class TaskBriefing:
             "reports": [_report_entry(attempt) for attempt in attempts if attempt.summary],
             "left_out": left_out,
             "answers": [answer_entry(q) for q in answered],
+            "decision_records": _accepted_records(self._records, row),
         }
 
 
@@ -85,6 +97,18 @@ def _comment_entry(comment: TicketComment) -> dict[str, object]:
         "kind": comment.kind,
         "created_at": comment.created_at.isoformat(),
     }
+
+
+def _accepted_records(records: TaskRecords, row: AgentTaskRow) -> list[dict[str, object]]:
+    if _decision_record_reader is None:
+        return []
+    return _decision_record_reader(
+        records.tasks._conn,
+        records.tasks._org,
+        row.project_id,
+        row.ticket_id,
+        set(row.changed_files),
+    )
 
 
 def _report_entry(attempt: AgentAttempt) -> dict[str, object]:

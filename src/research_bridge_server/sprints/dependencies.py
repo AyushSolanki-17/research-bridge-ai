@@ -7,7 +7,7 @@ from fastapi import Depends, Request
 from research_bridge_server.core.dependencies import CurrentPerson, CurrentTime, RequestTransaction
 from research_bridge_server.projects.dependencies import Projects
 from research_bridge_server.sprints.progress import SprintProgress
-from research_bridge_server.sprints.service import SprintService
+from research_bridge_server.sprints.service import SprintHooks, SprintService
 
 
 def sprint_progress(
@@ -21,6 +21,7 @@ def sprint_progress(
 
 
 def sprint_service(
+    request: Request,
     transaction: RequestTransaction,
     person: CurrentPerson,
     now: CurrentTime,
@@ -28,7 +29,11 @@ def sprint_service(
     progress: Annotated[SprintProgress, Depends(sprint_progress)],
 ) -> SprintService:
     """Give a route the service for this request."""
-    return SprintService(transaction, person, now, projects, progress)
+    hooks = SprintHooks(
+        finish_guards=getattr(request.app.state, "sprint_finish_guards", ()),
+        timeline_sources=getattr(request.app.state, "timeline_sources", ()),
+    )
+    return SprintService(transaction, person, now, projects, progress, hooks)
 
 
 type Sprints = Annotated[SprintService, Depends(sprint_service)]

@@ -7,7 +7,12 @@ from graphlib import TopologicalSorter
 from sqlalchemy import Connection
 
 from research_bridge_server.projects.models import Project
-from research_bridge_server.sprints.models import Sprint, SprintOutlook, SprintStatus
+from research_bridge_server.sprints.models import (
+    Sprint,
+    SprintOutlook,
+    SprintStatus,
+    StateCounts,
+)
 from research_bridge_server.tickets.graph import TicketGraph
 from research_bridge_server.tickets.models import Ticket, TicketState
 from research_bridge_server.tickets.repository import TicketRepository
@@ -22,6 +27,19 @@ class TicketSprintProgress:
     def outlooks(self, project: Project, sprints: Sequence[Sprint]) -> Sequence[SprintOutlook]:
         """Return every sprint in its order, with whether it can start."""
         return _outlooks(TicketGraph(project, self._tickets.list_all(project.id), sprints))
+
+    def ticket_ids_in(self, project: Project, sprint_id: str) -> Sequence[str]:
+        """Return the IDs of all shown tickets in this sprint, ordered by ticket number."""
+        graph = TicketGraph(project, self._tickets.list_all(project.id), ())
+        in_sprint = [ticket for ticket in graph.shown if ticket.sprint_id == sprint_id]
+        in_sprint.sort(key=lambda ticket: ticket.number)
+        return [ticket.id for ticket in in_sprint]
+
+    def move_unfinished(
+        self, project: Project, from_sprint_id: str, to_sprint_id: str | None
+    ) -> Sequence[str]:
+        """Move every unfinished ticket to another sprint (or None) and return moved IDs."""
+        return self._tickets.move_unfinished_in_sprint(project.id, from_sprint_id, to_sprint_id)
 
 
 def sprint_needs(sprint_ids: Iterable[str], tickets: Mapping[str, Ticket]) -> dict[str, set[str]]:
@@ -57,7 +75,7 @@ def _outlook(
     graph: TicketGraph, sprint: Sprint, tickets: Sequence[Ticket], place: tuple[Iterable[str], int]
 ) -> SprintOutlook:
     needs, column = place
-    done_count = sum(ticket.state is TicketState.DONE for ticket in tickets)
+    counts = _state_counts(tickets)
     waiting_for = _waiting_for(graph, sprint, tickets)
     return SprintOutlook(
         sprint=sprint,
@@ -66,8 +84,23 @@ def _outlook(
         needs=tuple(sorted(needs, key=lambda need: graph.sprints[need].order)),
         column=column,
         ticket_count=len(tickets),
-        done_count=done_count,
+        done_count=counts.done,
+        counts=counts,
     )
+
+
+def _state_counts(tickets: Sequence[Ticket]) -> StateCounts:
+    todo = in_progress = review = done = 0
+    for ticket in tickets:
+        if ticket.state is TicketState.TODO:
+            todo += 1
+        elif ticket.state is TicketState.IN_PROGRESS:
+            in_progress += 1
+        elif ticket.state is TicketState.REVIEW:
+            review += 1
+        elif ticket.state is TicketState.DONE:
+            done += 1
+    return StateCounts(todo=todo, in_progress=in_progress, review=review, done=done)
 
 
 def _waiting_for(graph: TicketGraph, sprint: Sprint, tickets: Sequence[Ticket]) -> tuple[str, ...]:

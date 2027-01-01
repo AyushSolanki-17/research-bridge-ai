@@ -123,6 +123,8 @@ class TicketService:
             state_since=self._editor.now,
         )
         require_valid_links(graph, ticket)
+        if ticket.sprint_id is not None:
+            self._editor.sprints.register_ticket_in_sprint(project_id, ticket.sprint_id, ticket.id)
         self._editor.add(ticket)
         return self._editor.show(ticket.id, project)
 
@@ -149,6 +151,10 @@ class TicketService:
             epic_id=changes.get("epic_id", ticket.epic_id),
         )
         require_valid_links(graph, changed)
+        if changed.sprint_id is not None and changed.sprint_id != ticket.sprint_id:
+            self._editor.sprints.register_ticket_in_sprint(
+                project.id, changed.sprint_id, changed.id
+            )
 
         after = TicketGraph(project, [*graph.shown, changed], graph.sprints.values())
         fields = compare(_readable(ticket, graph, epics), _readable(changed, after, epics))

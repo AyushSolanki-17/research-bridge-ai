@@ -8,8 +8,11 @@ A person plans work as tickets, groups them in sprints, and moves each ticket on
 | `GET`, `PATCH /api/tickets/{id}` | Show with its history, which names who did each change (`You` in personal mode), or change fields |
 | `POST /api/tickets/{id}/move` | `{to, before, version}`: one step, or another place in the column |
 | `POST`, `DELETE /api/tickets/{id}/block` | Say why it cannot go on, or let it go on |
-| `GET`, `POST /api/projects/{id}/sprints` | List in order, or add |
-| `GET`, `PATCH /api/sprints/{id}` | Show, or change the title, goal or order |
+| `GET`, `POST /api/projects/{id}/sprints` | List in order, or add (with optional `start_date` and `end_date`) |
+| `GET`, `PATCH /api/sprints/{id}` | Show, or change the title, goal, dates or order |
+| `POST /api/sprints/{id}/start` | Start a planned sprint and fix its pull-request parts |
+| `POST /api/sprints/{id}/finish` | `{move_unfinished_to}`: finish a sprint and move unfinished tickets to another sprint or `backlog` |
+| `GET /api/projects/{id}/timeline` | Dated sprints, milestones and paper deadlines in order of date |
 
 ## How it works
 
@@ -40,6 +43,15 @@ A person plans work as tickets, groups them in sprints, and moves each ticket on
 | `ready` | Otherwise, also when it is empty |
 
 Nobody sets the status. It is worked out each time, so finishing one sprint frees the next. `column` is the time step for the diagram. A waiting sprint can still have a ticket that can start.
+
+### Sprint lifecycle and parts
+
+- A sprint has a `plan_state` of `planned`, `active` or `finished`, with optional `start_date` and `end_date` (`end_date` cannot be before `start_date`).
+- Several sprints can be `active` at once. An agent that takes a ticket in a `planned` sprint starts it automatically.
+- Each sprint reports `counts` for `todo`, `in_progress`, `review` and `done`.
+- When a sprint starts, its pull-request `parts` are fixed. Up to 8 tickets form 1 part. Above 8 tickets, they split into nearly equal parts of at most 8 (e.g. 9 -> 5, 4; 17 -> 6, 6, 5).
+- Finishing a sprint requires `move_unfinished_to` (another sprint ID in the same project, or `"backlog"`). Unfinished tickets move there; Done tickets stay in the finished sprint. A finished sprint cannot be the destination. Finishing is refused with 409 while an agent actively works on a ticket in that sprint.
+- `GET /api/projects/{id}/timeline` returns dated sprints, milestones and paper deadlines ordered by date.
 
 ## A part that is turned off
 

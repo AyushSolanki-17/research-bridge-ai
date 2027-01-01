@@ -5,7 +5,9 @@ from fastapi import APIRouter
 from research_bridge_server.sprints.dependencies import Sprints
 from research_bridge_server.sprints.schemas import (
     CreateSprintRequest,
+    FinishSprintRequest,
     SprintResponse,
+    TimelineEntryResponse,
     UpdateSprintRequest,
 )
 
@@ -34,3 +36,21 @@ def show_sprint(sprint_id: str, sprints: Sprints) -> SprintResponse:
 def change_sprint(sprint_id: str, changes: UpdateSprintRequest, sprints: Sprints) -> SprintResponse:
     """Change only the fields that are sent."""
     return SprintResponse.of(sprints.change(sprint_id, changes))
+
+
+@router.post("/sprints/{sprint_id}/start")
+def start_sprint(sprint_id: str, sprints: Sprints) -> SprintResponse:
+    """Start a sprint and fix its pull-request parts."""
+    return SprintResponse.of(sprints.start(sprint_id))
+
+
+@router.post("/sprints/{sprint_id}/finish")
+def finish_sprint(sprint_id: str, request: FinishSprintRequest, sprints: Sprints) -> SprintResponse:
+    """Finish a sprint and move unfinished tickets to another sprint or backlog."""
+    return SprintResponse.of(sprints.finish(sprint_id, request))
+
+
+@router.get("/projects/{project_id}/timeline")
+def project_timeline(project_id: str, sprints: Sprints) -> list[TimelineEntryResponse]:
+    """Return dated sprints, milestones and paper deadlines in order of date."""
+    return [TimelineEntryResponse.of(entry) for entry in sprints.timeline(project_id)]

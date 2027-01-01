@@ -36,10 +36,16 @@ class RequestGate:
     hold a person's text.
     """
 
-    def __init__(self, app: ASGIApp, public_address: PublicAddress | None = None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        public_address: PublicAddress | None = None,
+        artifacts_url: str | None = None,
+    ) -> None:
         self._app = app
         self._limited_app = LimitedBody(app)
         self._public_address = public_address
+        self._artifacts_host = urlsplit(artifacts_url).hostname if artifacts_url else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Handle one request from start to end."""
@@ -84,7 +90,7 @@ class RequestGate:
                 "Use a signed-in session for this address.",
             )(scope, receive, send)
             return
-        refusal = _why_refused(scope, self._public_address)
+        refusal = _why_refused(scope, self._public_address, self._artifacts_host)
         if refusal:
             await error_answer(403, refusal)(scope, receive, send)
             return
@@ -100,10 +106,20 @@ def _script_key_refused(scope: Scope, headers: Headers) -> bool:
     return not (scope["method"] == "POST" and scope["path"] == RECEIVING_PATH)
 
 
-def _why_refused(scope: Scope, public_address: PublicAddress | None) -> str:
+def _why_refused(
+    scope: Scope, public_address: PublicAddress | None, artifacts_host: str | None = None
+) -> str:
     """Return why this request may not enter, or an empty string."""
     headers = Headers(scope=scope)
     host = headers.get("host", "")
+    # Allow GET /view/{token} on the configured separate artifacts origin.
+    if (
+        artifacts_host is not None
+        and scope["method"] == "GET"
+        and scope["path"].startswith("/view/")
+        and _host_name(host) == artifacts_host
+    ):
+        return ""
     if public_address is not None:
         return _why_server_refused(scope, headers, host, public_address)
     return _why_personal_refused(scope, headers, host)

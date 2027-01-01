@@ -23,8 +23,11 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+      # Outside the container, so uploaded files stay and `make backup` finds them.
+      - ${HOME}/.research-bridge/files:/files
     environment:
       APP_MODE: server
+      FILES_DIR: /files
       PUBLIC_URL: ${PUBLIC_URL:-}
       DATABASE_URL: postgresql://research_bridge:local-only@database:5432/research_bridge
       # Its own folder, so the .venv of this computer in /app is left alone.

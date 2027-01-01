@@ -13,6 +13,7 @@ from research_bridge_server.agent_tasks.models import (
     TaskState,
     WorkReport,
 )
+from research_bridge_server.agent_tasks.usage_hook import parse_reported_usage, save_reported_usage
 from research_bridge_server.agent_tasks.work_service import AgentWorkService
 from research_bridge_server.mcp.tool_calls import OpenCall, ToolCall
 
@@ -86,6 +87,8 @@ def _register_working(mcp: MCPServer, open_call: OpenCall) -> None:
 
 
 def _register_finishing(mcp: MCPServer, open_call: OpenCall) -> None:
+    _register_give_back(mcp, open_call)
+
     @mcp.tool()
     def report_result(  # noqa: PLR0913, PLR0917 (MCP tool schema exposes flat fields for agents)
         task_id: str,
@@ -100,8 +103,9 @@ def _register_finishing(mcp: MCPServer, open_call: OpenCall) -> None:
         artifacts: list[str] | None = None,
         pull_requests: list[str] | None = None,
         changed_files: list[str] | None = None,
+        usage: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Report your work and move the ticket to Review. Only a person can mark it Done."""
+        """Report work. usage: minutes, tokens_in/out, cost_amount/currency, billing_kind."""
         report = WorkReport(
             summary=summary,
             checks=_parse_checks(checks or ()),
@@ -114,10 +118,14 @@ def _register_finishing(mcp: MCPServer, open_call: OpenCall) -> None:
             pull_requests=tuple(pull_requests or ()),
         )
         with open_call() as call:
-            return _work(call).report(
+            result = _work(call).report(
                 task_id, attempt_id, report, changed_files=changed_files or ()
             )
+            save_reported_usage(call, task_id, attempt_id, parse_reported_usage(usage or {}))
+            return result
 
+
+def _register_give_back(mcp: MCPServer, open_call: OpenCall) -> None:
     @mcp.tool()
     def give_back_task(task_id: str, attempt_id: str, reason: str = "") -> dict[str, object]:
         """Return a task you hold back to the queue."""

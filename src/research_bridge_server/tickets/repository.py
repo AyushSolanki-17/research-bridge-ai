@@ -130,6 +130,21 @@ class TicketRepository:
             .values(position=tickets_table.c.position + 1)
         )
 
+    def move_unfinished_in_sprint(
+        self, project_id: str, from_sprint_id: str, to_sprint_id: str | None
+    ) -> list[str]:
+        """Move every unfinished ticket from one sprint to another, returning moved ticket IDs."""
+        rows = self._connection.execute(
+            update(tickets_table)
+            .where(tickets_table.c.organization_id == self._organization_id)
+            .where(tickets_table.c.project_id == project_id)
+            .where(tickets_table.c.sprint_id == from_sprint_id)
+            .where(tickets_table.c.state != TicketState.DONE)
+            .values(sprint_id=to_sprint_id, version=tickets_table.c.version + 1)
+            .returning(tickets_table.c.id)
+        ).all()
+        return [str(row.id) for row in rows]
+
     def next_number(self, project_id: str) -> int:
         """Return the number for a new ticket. Lock the project first."""
         highest = self._connection.scalar(

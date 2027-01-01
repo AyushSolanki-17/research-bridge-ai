@@ -39,6 +39,15 @@ class RefusedOptionResponse(BaseModel):
         return cls(option=refused.option, why=refused.why)
 
 
+class LinkedDecisionRecordResponse(BaseModel):
+    """An engineering decision record linked to this research decision."""
+
+    id: str
+    name: str
+    address: str
+    state: str
+
+
 class DecisionResponse(BaseModel):
     """A decision as a caller gets it."""
 
@@ -51,9 +60,14 @@ class DecisionResponse(BaseModel):
     decided_on: datetime
     replaced_by: str | None
     replaces: str | None
+    decision_records: list[LinkedDecisionRecordResponse] = []
 
     @classmethod
-    def of(cls, decision: Decision) -> "DecisionResponse":
+    def of(
+        cls,
+        decision: Decision,
+        decision_records: list[LinkedDecisionRecordResponse] | None = None,
+    ) -> "DecisionResponse":
         """Build the answer for a decision."""
         return cls(
             id=decision.id,
@@ -65,4 +79,5 @@ class DecisionResponse(BaseModel):
             decided_on=decision.decided_on,
             replaced_by=decision.replaced_by,
             replaces=decision.replaces,
+            decision_records=decision_records or [],
         )
