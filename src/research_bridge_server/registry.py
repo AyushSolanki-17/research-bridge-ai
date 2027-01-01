@@ -10,7 +10,9 @@ from research_bridge_server.agent_tasks.listeners import (
     refuse_finish_with_open_work,
 )
 from research_bridge_server.agent_tasks.router import router as agent_tasks
+from research_bridge_server.agent_tasks.task_briefing import set_decision_record_reader
 from research_bridge_server.agent_tasks.tools import register_task_tools
+from research_bridge_server.artifacts.decision_records import read_accepted_decision_records
 from research_bridge_server.artifacts.decision_records_router import router as decision_records
 from research_bridge_server.artifacts.display_router import router as artifact_display
 from research_bridge_server.artifacts.router import router as artifacts
@@ -133,3 +135,4 @@ def connect_areas(app: FastAPI) -> None:
     app.state.timeline_sources = (paper_deadlines,)
     app.state.runs_by_commit = runs_for_commit
     app.state.missing_parts_checker = check_missing_parts
+    set_decision_record_reader(read_accepted_decision_records)

@@ -60,32 +60,46 @@ def test_accept_without_write_returns_copy_text_and_replace_links_both(
             state=ArtifactState.PROPOSED,
         )
 
-    # Without write right, changed text is returned for manual copy.
-    accepted = client.post(
+    # Without write right, changed text is returned for manual copy and record stays proposed.
+    blocked = client.post(
         f"/api/decision-records/{rec.id}/accept",
         json={"text": "# Use PostgreSQL 17", "can_write": False},
     )
-    assert accepted.status_code == 200
-    body = accepted.json()
-    assert body["record"]["state"] == "accepted"
+    assert blocked.status_code == 200
+    body = blocked.json()
+    assert body["record"]["state"] == "proposed"
     assert body["needs_manual_copy"] is True
     assert body["copy_text"] == "# Use PostgreSQL 17"
+
+    # Accepting cleanly with write access marks it accepted and immutable.
+    accepted = client.post(
+        f"/api/decision-records/{rec.id}/accept",
+        json={"text": "# Use PostgreSQL 17", "can_write": True},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["record"]["state"] == "accepted"
 
     # Accepted record cannot be edited directly.
     edit = client.post(f"/api/artifacts/{rec.id}/versions", json={"content": "hack"})
     assert edit.status_code == 409
 
-    # Replace links both records to each other.
+    # Replace keeps the old record accepted until the replacement is accepted.
     replaced = client.post(
         f"/api/decision-records/{rec.id}/replace",
         json={"name": "Use SQLite", "content": "# Use SQLite"},
     )
     assert replaced.status_code == 200
     pair = replaced.json()
-    assert pair["replaced"]["state"] == "replaced"
-    assert pair["replaced"]["replaced_by_id"] == pair["replacement"]["id"]
+    assert pair["replaced"]["state"] == "accepted"
     assert pair["replacement"]["replaces_id"] == rec.id
     assert pair["replacement"]["state"] == "proposed"
+
+    # Accepting the replacement atomically marks the old record replaced.
+    done = client.post(f"/api/decision-records/{pair['replacement']['id']}/accept", json={}).json()
+    assert done["record"]["state"] == "accepted"
+    old_after = client.get(f"/api/artifacts/{rec.id}").json()
+    assert old_after["state"] == "replaced"
+    assert old_after["replaced_by_id"] == pair["replacement"]["id"]
 
     # Another org gets 404.
     assert stranger.get(f"{work.path}/decision-records").status_code == 404

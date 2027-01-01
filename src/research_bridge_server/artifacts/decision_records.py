@@ -81,10 +81,9 @@ class DecisionRecordService:
                 f"Only a proposed decision record can be accepted (current: {current.state.value})."
             )
         if text is not None and not can_write:
-            updated = replace(current, state=ArtifactState.ACCEPTED)
-            self._repo.save(updated, self._now)
+            # Keep proposed so changed wording is never silently lost as the old text.
             return AcceptResult(
-                record=self._require_record(record_id),
+                record=current,
                 needs_manual_copy=True,
                 copy_text=text,
             )
@@ -92,6 +91,13 @@ class DecisionRecordService:
             self._artifacts.add_version(record_id, {"content": text, "note": "Accepted edit"})
         updated = replace(self._require_record(record_id), state=ArtifactState.ACCEPTED)
         self._repo.save(updated, self._now)
+        if updated.replaces_id is not None:
+            old = self._repo.find(updated.replaces_id)
+            if old is not None and old.state is ArtifactState.ACCEPTED:
+                self._repo.save(
+                    replace(old, state=ArtifactState.REPLACED, replaced_by_id=updated.id),
+                    self._now,
+                )
         return AcceptResult(
             record=self._require_record(record_id),
             needs_manual_copy=False,
@@ -140,9 +146,7 @@ class DecisionRecordService:
             state=ArtifactState.PROPOSED,
         )
         self._repo.save(replace(new_record, replaces_id=old.id), self._now)
-        self._repo.save(
-            replace(old, state=ArtifactState.REPLACED, replaced_by_id=new_record.id), self._now
-        )
+        # Old record stays accepted until the replacement itself is accepted.
         return self._require_record(old.id), self._require_record(new_record.id)
 
     def accepted_for_ticket(
@@ -167,3 +171,28 @@ class DecisionRecordService:
         if item.kind is not ArtifactKind.DECISION_RECORD:
             raise ArtifactNotFound("There is no such decision record.")
         return item
+
+
+def read_accepted_decision_records(
+    connection: Connection,
+    organization_id: str,
+    project_id: str,
+    ticket_id: str,
+    changed_files: set[str],
+) -> list[dict[str, object]]:
+    """Return up to 5 accepted decision records for a ticket briefing."""
+    from datetime import UTC
+
+    from research_bridge_server.artifacts.dependencies import build_artifact_service
+
+    person = Person(id="agent", organization_id=organization_id)
+    now = datetime.now(UTC)
+    artifacts = build_artifact_service(connection, person, now)
+    dr = DecisionRecordService(
+        connection, person, now, ProjectService(connection, person, now), artifacts
+    )
+    items = dr.accepted_for_ticket(project_id, ticket_id, changed_files)
+    return [
+        {"id": item.id, "name": item.name, "address": item.address, "version": item.version}
+        for item in items
+    ]
