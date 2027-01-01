@@ -43,6 +43,8 @@ class TicketProgressService:
         Raises TicketNotFound, TicketChangedMeanwhile, PartTurnedOff or MoveRefused.
         """
         project, graph, ticket = self._editor.lock(ticket_id, version)
+        if ticket.sprint_id is not None:
+            self._editor.sprints.start_if_planned(ticket.sprint_id)
         state = TicketState.IN_PROGRESS
         moved = ticket.move_to(state, graph.open_needs_ahead_of(ticket), self._editor.now)
         position = _place(graph, ticket, state, None)

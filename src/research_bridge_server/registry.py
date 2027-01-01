@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, FastAPI
 
 from research_bridge_server.agent_connections.router import router as agent_connections
 from research_bridge_server.agent_connections.service import revoke_tokens_of
-from research_bridge_server.agent_tasks.listeners import follow_board_move, list_run_under_task
+from research_bridge_server.agent_tasks.listeners import (
+    follow_board_move,
+    list_run_under_task,
+    refuse_finish_with_open_work,
+)
 from research_bridge_server.agent_tasks.router import router as agent_tasks
 from research_bridge_server.agent_tasks.tools import register_task_tools
 from research_bridge_server.authentication.dependencies import (
@@ -24,6 +28,7 @@ from research_bridge_server.hypotheses.router import router as hypotheses
 from research_bridge_server.invitations.router import router as invitations
 from research_bridge_server.invitations.service import cancel_links_of
 from research_bridge_server.manuscripts.router import router as manuscripts
+from research_bridge_server.manuscripts.timeline import paper_deadlines
 from research_bridge_server.paper_search.router import router as papers
 from research_bridge_server.people.router import router as people
 from research_bridge_server.project_papers.router import router as project_papers
@@ -96,3 +101,5 @@ def connect_areas(app: FastAPI) -> None:
     app.state.paper_delete_guards = (refuse_linked_paper, refuse_paper_used_as_proof)
     app.state.result_provider = DatabaseResultProvider
     app.state.sprint_progress = TicketSprintProgress
+    app.state.sprint_finish_guards = (refuse_finish_with_open_work,)
+    app.state.timeline_sources = (paper_deadlines,)

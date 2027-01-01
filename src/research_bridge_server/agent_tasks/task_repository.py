@@ -124,6 +124,23 @@ class TaskRepository:
             .values(version=agent_tasks_table.c.version + 1, **cleaned)
         )
 
+    def has_active_in_sprint(self, sprint_id: str) -> bool:
+        """Return whether any agent is actively working on a ticket in this sprint."""
+        from research_bridge_server.agent_tasks.models import ACTIVE_STATES
+        from research_bridge_server.database.tables.tickets import tickets_table
+
+        active_values = [state.value for state in ACTIVE_STATES]
+        found = self._conn.scalar(
+            select(agent_tasks_table.c.id)
+            .join(tickets_table, tickets_table.c.id == agent_tasks_table.c.ticket_id)
+            .where(agent_tasks_table.c.organization_id == self._org)
+            .where(tickets_table.c.organization_id == self._org)
+            .where(tickets_table.c.sprint_id == sprint_id)
+            .where(agent_tasks_table.c.state.in_(active_values))
+            .limit(1)
+        )
+        return found is not None
+
 
 def _to_task(row: RowMapping) -> AgentTaskRow:
     return AgentTaskRow(

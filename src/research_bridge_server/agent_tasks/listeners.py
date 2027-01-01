@@ -9,6 +9,7 @@ from research_bridge_server.agent_tasks.access import TaskRecords
 from research_bridge_server.agent_tasks.dependencies import build_agent_task_services
 from research_bridge_server.core.identity import Person
 from research_bridge_server.runs.events import RunReceived
+from research_bridge_server.sprints.exceptions import SprintHasOpenAgentWork
 
 
 def list_run_under_task(connection: Connection, event: RunReceived) -> None:
@@ -27,3 +28,15 @@ def follow_board_move(
 ) -> None:
     """Listener: keep a ticket's task in step after a person moved the ticket."""
     build_agent_task_services(connection, AgentCaller(person), now).review.follow_ticket(ticket_id)
+
+
+def refuse_finish_with_open_work(
+    connection: Connection, organization_id: str, sprint_id: str
+) -> None:
+    """Guard: refuse to finish a sprint while an agent is actively working on one of its tickets."""
+    records = TaskRecords.of(connection, organization_id)
+    if records.tasks.has_active_in_sprint(sprint_id):
+        raise SprintHasOpenAgentWork(
+            "Cannot finish this sprint while an agent is actively working on a ticket in it. "
+            "Wait for the agent to finish or take the task back first."
+        )
